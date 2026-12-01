@@ -379,6 +379,13 @@ async function configAuth(dir: string, command: string | undefined, args: readon
       await writeAuth(dir, { ...account, token });
       return finish(0);
     }
+    // `FAKE_GH_LOGIN_NO_CODE=<text>`: prints that (or nothing when empty) and no code, then waits (a gh that never shows one).
+    if (process.env['FAKE_GH_LOGIN_NO_CODE'] !== undefined) {
+      if (process.env['FAKE_GH_LOGIN_NO_CODE']) process.stderr.write(`${process.env['FAKE_GH_LOGIN_NO_CODE']}\n`);
+      // A pending promise alone would let the process exit: keep it alive until it is killed.
+      setInterval(() => undefined, 60_000);
+      await new Promise(() => undefined);
+    }
     process.stderr.write(`! First copy your one-time code: ${process.env['FAKE_GH_DEVICE_CODE'] ?? 'ABCD-1234'}\nOpen this URL to continue in your web browser: https://github.com/login/device\n`);
     if (process.env['FAKE_GH_LOGIN_HANG'] === '1') {
       await new Promise(() => undefined);

@@ -581,7 +581,8 @@ function GitHubDialog({ profile, active, onClose, onChanged }: { readonly profil
           } else if (state === 'failed') setError(W.githubFailed(next.login?.error ?? ''));
           else if (state === 'cancelled') setError(W.githubCancelled);
         },
-        () => undefined,
+        // 2026-12-01: a status check that fails is said (it was silent: the dialog stayed on "Starting gh…").
+        (caught: unknown) => setError(errorText(caught)),
       );
     }, 1000);
     return () => clearInterval(timer);

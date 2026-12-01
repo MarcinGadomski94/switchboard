@@ -134,4 +134,26 @@ describe('D190 · GitHubBindings', () => {
     expect(await other.bindings.merge('peer', [{ profile: 'p1', clock: '000000000000001.000001.peer', token: TOKEN }])).toBe(0);
     expect(await exists(other.bindings.dirOf('p1'))).toBe(false);
   }, 30_000);
+
+  it('2026-12-01: a gh that prints no code fails after a while and says what it printed (never stuck on "Starting gh…")', async () => {
+    const w = world({}, null);
+    w.bindings.close();
+    const run = async (said: string): Promise<string | null> => {
+      const made = new GitHubBindings({ store: (w.bindings as unknown as { readonly store?: Store }).store ?? ({ settings: { get: async () => null, set: async () => undefined }, sessions: { get: async () => null } } as unknown as Store), profiles: { get: async () => ({ id: 'p1', name: 'Ann', github: null }), authorizeGitHub: async () => ({ id: 'p1' }), selfMachineId: () => 'self' } as unknown as UserProfileService, dataDir: path.join(tmp, `data-${said.length}`), gh: fakeGhCommand(), env: { ...process.env, FAKE_GH_LOGIN_NO_CODE: said }, codeTimeoutMs: 300 });
+      bindings = made;
+      expect((await made.connect('p1', {}, 'p1')).login?.state).toBe('starting');
+      for (let i = 0; i < 50; i++) {
+        const login = (await made.view('p1')).login;
+        if (login?.state === 'failed') {
+          made.close();
+          return login.error;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      made.close();
+      return null;
+    };
+    expect(await run('unknown flag: --insecure-storage')).toBe('gh printed no sign-in code. It said: unknown flag: --insecure-storage');
+    expect(await run('')).toMatch(/^gh printed nothing and gave no sign-in code/);
+  }, 30_000);
 });

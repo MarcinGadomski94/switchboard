@@ -2,7 +2,9 @@ import { type ChildProcess, spawn } from 'node:child_process';
 import { chmod, mkdir, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import {
+  GITHUB_CODE_TIMEOUT_MS,
   GITHUB_LOGIN_TIMEOUT_MS,
+  noCodeReason,
   type GitHubBindingView,
   type GitHubIdentity,
   type GitHubLoginState,
@@ -88,6 +90,8 @@ export interface GitHubBindingsOptions {
   readonly dataDir: string;
   /** `SWITCHBOARD_GH_BIN` as an argv prefix. */
   readonly gh: readonly string[];
+  /** Tests: how long gh may take to print its code (default {@link GITHUB_CODE_TIMEOUT_MS}). */
+  readonly codeTimeoutMs?: number;
   /** Base environment of gh (default `process.env`). */
   readonly env?: NodeJS.ProcessEnv;
   /** The hub: a profile change cleans up deleted profiles' sign-ins and offers the sign-ins again. */
@@ -287,6 +291,15 @@ export class GitHubBindings {
       child.kill();
     }, GITHUB_LOGIN_TIMEOUT_MS);
     entry.timer.unref();
+    // 2026-12-01: gh that prints no code (an old gh, another program named gh, a prompt it waits on) must not
+    // leave the dialog on "Starting gh…" for 15 minutes: give up after a while and say what gh printed.
+    const noCode = setTimeout(() => {
+      if (entry.state.state !== 'starting') return;
+      entry.state = { ...entry.state, state: 'failed', error: noCodeReason(entry.output) };
+      child.kill();
+    }, this.#o.codeTimeoutMs ?? GITHUB_CODE_TIMEOUT_MS);
+    noCode.unref();
+    child.once('close', () => clearTimeout(noCode));
     child.once('error', (error) => {
       if (entry.timer) clearTimeout(entry.timer);
       entry.state = { ...entry.state, state: 'failed', error: `gh could not start: ${error.message}` };

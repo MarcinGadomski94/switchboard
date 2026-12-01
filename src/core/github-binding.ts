@@ -142,3 +142,14 @@ export interface GitHubBindingView {
 
 /** How long a device-code sign-in may wait for the developer (GitHub's codes last 15 minutes). */
 export const GITHUB_LOGIN_TIMEOUT_MS = 15 * 60 * 1000;
+
+/** 2026-12-01: how long gh may take to print its one-time code before Connect gives up and shows what gh printed. */
+export const GITHUB_CODE_TIMEOUT_MS = 20_000;
+
+/** Why gh printed no one-time code: its last lines (the reason, e.g. an old gh or another program named gh), else a hint. */
+export function noCodeReason(output: string): string {
+  const last = output.trim().split(/\r?\n/).filter((line) => line.trim() !== '').slice(-3).join(' · ').slice(0, 300);
+  return last
+    ? `gh printed no sign-in code. It said: ${last}`
+    : 'gh printed nothing and gave no sign-in code. Check that gh 2.40 or later is installed and on the PATH Switchboard runs with (gh --version).';
+}
