@@ -2534,6 +2534,10 @@ export const STRAY_WORDS = {
   restored: (branch: string) => `${branch} restored.`,
   errors: 'Could not read:',
   temp: 'Switchboard’s data folder',
+  computer: 'Computer',
+  thisComputer: 'This computer',
+  otherComputer: 'that computer',
+  olderComputer: (name: string) => `${name} runs an older Switchboard: update it, or open Clean-up on ${name} itself.`,
 } as const;
 
 /** D183 (`docs/mcp.md` → *Don't ask again*): an MCP server's sign-in, muted or asked for; the claude.ai connectors in Settings. */

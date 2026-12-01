@@ -686,12 +686,12 @@ export const api = {
   /** D84: removes the ticked items (202; poll {@link cleanupRun}); 422 `confirmation-required`, 409 `busy`. */
   startCleanup: (body: CleanupRunRequest) => request<CleanupRun>('POST', '/api/cleanup/runs', body),
   cleanupRun: (id: string) => request<CleanupRun>('GET', `/api/cleanup/runs/${enc(id)}`),
-  /** D191: stray worktrees and leftovers (read-only scan) and the branches still restorable. */
-  strayScan: () => request<{ readonly scan: StrayScan; readonly restorable: readonly StrayRestorable[] }>('GET', '/api/cleanup/strays'),
+  /** D191: stray worktrees and leftovers (read-only scan) and the branches still restorable; `machine` = a paired computer's (its peer API). */
+  strayScan: (machine: string | null = null) => request<{ readonly scan: StrayScan; readonly restorable: readonly StrayRestorable[] }>('GET', onMachine(machine, '/api/cleanup/strays')),
   /** D191: cleans the ticked items (`force` = risky ones too, confirmed); 409 `busy`. */
-  cleanStrays: (body: StrayCleanRequest) => request<StrayCleanResult>('POST', '/api/cleanup/strays/clean', body),
+  cleanStrays: (body: StrayCleanRequest, machine: string | null = null) => request<StrayCleanResult>('POST', onMachine(machine, '/api/cleanup/strays/clean'), body),
   /** D191: puts a deleted branch back at its tip. */
-  restoreStray: (body: StrayRestoreRequest) => request<{ readonly restorable: readonly StrayRestorable[] }>('POST', '/api/cleanup/strays/restore', body),
+  restoreStray: (body: StrayRestoreRequest, machine: string | null = null) => request<{ readonly restorable: readonly StrayRestorable[] }>('POST', onMachine(machine, '/api/cleanup/strays/restore'), body),
   /** D85: the tutorial's state on this machine (docs/tutorial.md). */
   tutorial: () => request<TutorialState>('GET', '/api/tutorial'),
   /** D85: a tour (`main` or a What's-new feature id) was finished or skipped. */

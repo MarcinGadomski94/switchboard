@@ -5,7 +5,7 @@ import type { InstallKind } from '../../core/updates.ts';
 import { ACCOUNT_HINT, ADD_ACCOUNT_ACTION, type AddAccountTarget } from '../../core/account-hint.ts';
 import type { UserMessageOrigin } from '../../core/event-payload.ts';
 import { type MergeKind, type ParentMerged, parentMergedMessage, parentMergedTitle, rebaseCommand } from '../../core/stacking.ts';
-import { STRAY_SNOOZE_MS, strayNoticeTitle } from '../../core/strays.ts';
+import { STRAY_CLEANUP_ROUTE, STRAY_SNOOZE_MS, strayNoticeTitle } from '../../core/strays.ts';
 import type { ScheduleRecord, ScheduleRunRecord } from '../db/repos/schedules.ts';
 import type { SystemItemCreate, SystemItemRecord } from '../db/repos/system-items.ts';
 import type { WorktreeRecord } from '../db/repos/worktrees.ts';
@@ -156,7 +156,7 @@ export const ACCOUNT_HINT_ACTIONS: readonly InboxAction[] = [
 export const STRAY_WORKTREES = 'stray-worktrees';
 /** D191: **Review**: a link to Settings › Advanced › Clean-up (`payload.route`). */
 export const STRAY_REVIEW = 'open-leftovers';
-export const STRAY_WORKTREES_ROUTE = '/settings/advanced/cleanup';
+export const STRAY_WORKTREES_ROUTE = STRAY_CLEANUP_ROUTE;
 export const STRAY_WORKTREES_ACTIONS: readonly InboxAction[] = [
   { id: STRAY_REVIEW, label: 'Review' },
   { id: 'dismiss', label: 'Dismiss' },

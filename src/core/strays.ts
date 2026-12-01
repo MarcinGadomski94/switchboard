@@ -105,6 +105,9 @@ export const STRAY_IDLE_MS = 30 * 60_000;
 export const STRAY_CHECK_EVERY_MS = 24 * 3_600_000;
 /** A dismissed notice is not raised again for this long. */
 export const STRAY_SNOOZE_MS = 7 * 24 * 3_600_000;
+
+/** D191: the page the notice's Review opens (Settings › Advanced › Clean-up); a paired computer's adds `?machine=<id>`. */
+export const STRAY_CLEANUP_ROUTE = '/settings/advanced/cleanup';
 /** A temp folder is a leftover once this old. */
 export const STRAY_TEMP_AGE_MS = 24 * 3_600_000;
 /** The settings keys (per install). */

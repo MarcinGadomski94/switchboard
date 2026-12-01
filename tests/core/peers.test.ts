@@ -158,6 +158,12 @@ describe('D48 peer wire mapping', () => {
     expect(peerRoute(MACHINE, '/sessions/s1')).toBe('/inbox');
   });
 
+  it("opens a stray worktrees notice's Review on Clean-up with that machine picked (D191 follow-up)", () => {
+    const item = { id: 's1', kind: 'system', sessionId: null, route: '/settings/advanced/cleanup', actions: [{ id: 'open-leftovers', label: 'Review' }] } as unknown as InboxItem;
+    expect(peerInboxItem(MACHINE, item).route).toBe('/settings/advanced/cleanup?machine=abcdefghijkl');
+    expect(peerRoute(MACHINE, '/settings/advanced/other')).toBe('/inbox');
+  });
+
   it('maps hub events; worktree and system events are not forwarded (D52: schedule runs are, namespaced)', () => {
     expect(peerHubEvent(MACHINE, 'activity', { sessionId: 's1', activity: null })).toEqual({ sessionId: 'r~abcdefghijkl~s1', activity: null });
     expect(peerHubEvent(MACHINE, 'questionBatch', { sessionId: 's1', batchId: 'b1', questions: [] })).toEqual({ sessionId: 'r~abcdefghijkl~s1', batchId: 'r~abcdefghijkl~b1', questions: [] });

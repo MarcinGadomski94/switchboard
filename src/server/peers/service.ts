@@ -254,6 +254,9 @@ export const PEER_API_ALLOW: ReadonlyArray<readonly [method: string, path: RegEx
   // D110: the target's folder picker and the verification of the chosen folders (read-only; folders only, inside the home / saved folders).
   ['POST', /^\/api\/takeover\/target\/(?:folders|verify)$/],
   ['GET', /^\/api\/takeover\/leftovers$/],
+  // D191 follow-up 2026-12-01: that computer's stray worktrees and leftovers (its Inbox notice's Review opens its list): scan, clean, restore there.
+  ['GET', /^\/api\/cleanup\/strays$/],
+  ['POST', /^\/api\/cleanup\/strays\/(?:clean|restore)$/],
   // D68: a session's todo list (read, add, edit / tick, reorder, delete, clear done) and every session's (the Todos page).
   ['GET', /^\/api\/sessions\/[^/]+\/todos$/],
   ['POST', /^\/api\/sessions\/[^/]+\/todos(?:\/clear-done)?$/],

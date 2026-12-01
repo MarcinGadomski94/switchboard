@@ -12,6 +12,7 @@ import type { Artifact, ArtifactDetail, ArtifactListItem, ArtifactSaveResult, Hu
 import { type SessionMachine, parseRemoteId, remoteId } from './peers.ts';
 // Plans (D99) hook (docs/plans-removal.md).
 import type { Plan } from './plans.ts';
+import { STRAY_CLEANUP_ROUTE } from './strays.ts';
 import { DEFAULT_TODO_PRIORITY, TODO_NO_PLAN, checkTodoEstimate, isTodoPriority, todoStateOf } from './todos.ts';
 
 /** The machine whose answers are mapped. */
@@ -119,12 +120,14 @@ export function peerInboxItem(machine: PeerMachineRef, item: InboxItem): InboxIt
 /**
  * D102: a peer's Inbox item route: a plan page (`/plans/<id>`) names the plan by its remote id; a
  * memory item's Review (`/memory?scope=<folder>`, D107) keeps the folder and adds `machine=<id>`
- * (the Memory page picks that machine; v2's Needs you reads that machine's proposed notes); any
- * other route is dropped.
+ * (the Memory page picks that machine; v2's Needs you reads that machine's proposed notes); D191's
+ * Clean-up (`/settings/advanced/cleanup`) adds `?machine=<id>`; any other route is dropped.
  */
 export function peerRoute(machine: PeerMachineRef, route: string): string {
   const plan = /^\/plans\/([^/?#]+)$/.exec(route);
   if (plan) return `/plans/${ns(machine, decodeURIComponent(plan[1] as string))}`;
+  // D191 follow-up 2026-12-01: the stray worktrees notice's Review opens Clean-up with that machine picked.
+  if (route === STRAY_CLEANUP_ROUTE) return `${STRAY_CLEANUP_ROUTE}?machine=${encodeURIComponent(machine.id)}`;
   const memory = /^\/memory\?(.+)$/.exec(route);
   const scope = memory ? new URLSearchParams(memory[1]).get('scope') : null;
   return scope ? `/memory?scope=${encodeURIComponent(scope)}&machine=${encodeURIComponent(machine.id)}` : '/inbox';

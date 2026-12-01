@@ -1,19 +1,31 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { type StrayCleanResult, type StrayItem, type StrayRestorable, type StrayScan, strayBytes, strayKindLabel, straySafe } from '../../../core/strays.ts';
 import { api } from '../../api/client.ts';
+import { useApi } from '../../api/useApi.ts';
 import { ConfirmDialog } from '../agent/dialogs.tsx';
-import { Button, Card, Checkbox, Chip, useToast } from '../components/index.ts';
+import { Button, Card, Checkbox, Chip, Select, useToast } from '../components/index.ts';
 import { STRAY_WORDS as W } from '../glossary.ts';
+import { useV2Router } from '../nav.tsx';
+import { strayFailure, strayMachineOf } from './stray-model.ts';
+
 
 /**
  * D191 (`docs/worktrees.md` → *Stray worktrees*): Settings › Advanced › Clean-up's card for the
  * worktrees no open agent uses and the leftovers (stale records, agent branches, temp folders).
  * "Find leftovers now" scans (nothing changes); the list is grouped by repository; the safe items
  * are ticked, the risky ones (work found nowhere else) are not and need a second confirmation;
- * the deleted branches can be restored for 7 days.
+ * the deleted branches can be restored for 7 days. With paired computers online, a Computer picker
+ * (`?machine=<id>` picks one) shows and cleans that computer's, through its peer API.
  */
 export function StrayWorktreesCard() {
   const toast = useToast();
+  const { search } = useV2Router();
+  const asked = useMemo(() => strayMachineOf(search), [search]);
+  const [machine, setMachine] = useState<string | null>(asked);
+  useEffect(() => setMachine(asked), [asked]);
+  const machines = useApi(() => api.machines().catch(() => null), []);
+  const peers = (machines.data?.machines ?? []).filter((entry) => entry.state === 'online' || entry.id === machine);
+  const machineName = machine ? (machines.data?.machines.find((entry) => entry.id === machine)?.name ?? W.otherComputer) : null;
   const [scan, setScan] = useState<StrayScan | null>(null);
   const [restorable, setRestorable] = useState<readonly StrayRestorable[]>([]);
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
@@ -21,11 +33,11 @@ export function StrayWorktreesCard() {
   const [confirm, setConfirm] = useState(false);
   const [result, setResult] = useState<StrayCleanResult | null>(null);
 
-  const fail = (error: unknown): void => toast({ text: error instanceof Error ? error.message : 'It did not work.', tone: 'error' });
+  const fail = (error: unknown): void => toast({ text: strayFailure(error, machineName), tone: 'error' });
 
   const find = (): void => {
     setBusy('scan');
-    api.strayScan().then(
+    api.strayScan(machine).then(
       (view) => {
         setScan(view.scan);
         setRestorable(view.restorable);
@@ -63,7 +75,7 @@ export function StrayWorktreesCard() {
   const clean = (force: boolean): void => {
     setConfirm(false);
     setBusy('clean');
-    api.cleanStrays({ ids: tickedItems.map((item) => item.id), force }).then(
+    api.cleanStrays({ ids: tickedItems.map((item) => item.id), force }, machine).then(
       (answer) => {
         setResult(answer);
         setRestorable(answer.restorable);
@@ -78,7 +90,7 @@ export function StrayWorktreesCard() {
   };
 
   const restore = (entry: StrayRestorable): void => {
-    api.restoreStray({ repo: entry.repo, branch: entry.branch, sha: entry.sha }).then(
+    api.restoreStray({ repo: entry.repo, branch: entry.branch, sha: entry.sha }, machine).then(
       (answer) => {
         setRestorable(answer.restorable);
         toast({ text: W.restored(entry.branch), tone: 'ok' });
@@ -86,6 +98,14 @@ export function StrayWorktreesCard() {
       fail,
     );
   };
+
+  // Another computer: what was shown is that one's no longer.
+  useEffect(() => {
+    setScan(null);
+    setRestorable([]);
+    setTicked(new Set());
+    setResult(null);
+  }, [machine]);
 
   const count = (what: 'removed' | 'skipped' | 'failed'): number => result?.outcomes.filter((o) => o.result === what).length ?? 0;
 
@@ -98,6 +118,16 @@ export function StrayWorktreesCard() {
         </Button>
       </div>
       <p className="v2-muted v2-set-small">{W.sub}</p>
+      {peers.length > 0 ? (
+        <Select
+          label={W.computer}
+          value={machine ?? ''}
+          options={[{ value: '', label: W.thisComputer }, ...peers.map((entry) => ({ value: entry.id, label: entry.name }))]}
+          onChange={(event) => setMachine(event.currentTarget.value === '' ? null : event.currentTarget.value)}
+          disabled={busy !== null}
+          data-testid="v2-stray-computer"
+        />
+      ) : null}
       {result ? (
         <p className="v2-set-small" role="status" data-testid="v2-stray-result">
           {W.result(count('removed'), count('skipped'), count('failed'), result.freedBytes > 0 ? strayBytes(result.freedBytes) : '')}

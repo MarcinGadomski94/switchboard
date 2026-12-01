@@ -109,6 +109,8 @@ Safe = nothing found nowhere else (`straySafe`); risky ones need `force` (the di
 
 **The idle notice:** a one-minute tick; once no open session's agent works for 30 minutes and the last check is a day old (`cleanup.strays.lastCheck`), it scans: nothing → any open notice closes; else a system item (`stray-worktrees`, Review = `open-leftovers` → `/settings/advanced/cleanup`), deduped on the items' ids; Dismiss keeps it away for a week. A clean that leaves nothing closes it.
 
+**On a paired computer (2026-12-01).** Another computer shows the notice too (its Inbox), so Review must open *that* computer's list: `peerRoute` turns `/settings/advanced/cleanup` into `/settings/advanced/cleanup?machine=<id>`, the card picks that computer (a Computer picker shows with paired computers online) and its scan, clean and restore go through the peer API (`GET /api/cleanup/strays`, `POST …/clean`, `POST …/restore` on `PEER_API_ALLOW`; the rest of `/api/cleanup` stays local). A computer older than this answers 403 / 404: the card says it runs an older Switchboard. Phones stay refused (`/api/cleanup/*` is local-only for devices).
+
 ## Remove (gap #3)
 `remove(worktreeId)` (the Inbox "Remove worktree" action, M3.3):
 - **uncommitted** = any line of `git status --porcelain --untracked-files=all` in the worktree (modified, staged or untracked) → refused, `409 uncommitted`;
