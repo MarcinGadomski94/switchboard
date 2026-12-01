@@ -11,9 +11,17 @@ describe('stray worktrees card: the computer', () => {
   });
 
   it('says a paired computer without the route is older; other failures as they are', () => {
-    expect(strayFailure(new ApiError(403, 'no'), 'Desk')).toBe('Desk runs an older Switchboard: update it, or open Clean-up on Desk itself.');
-    expect(strayFailure(new ApiError(404, 'no'), 'Desk')).toContain('older Switchboard');
-    expect(strayFailure(new ApiError(404, 'gone'), null)).toBe('gone');
+    const older = 'Desk runs an older Switchboard: update it, or open Clean-up on Desk itself.';
+    // An older computer: the route refused (peer-forbidden) or missing (Fastify's own 404).
+    expect(strayFailure(new ApiError(403, 'no', { error: 'peer-forbidden', message: 'no' }), 'Desk')).toBe(older);
+    expect(strayFailure(new ApiError(404, 'Route GET:/api/cleanup/strays not found', { error: 'Not Found', message: 'Route GET:/api/cleanup/strays not found', statusCode: 404 }), 'Desk')).toBe(older);
+    expect(strayFailure(new ApiError(404, 'no body'), 'Desk')).toBe(older);
+    // The server's own answers keep their message.
+    expect(strayFailure(new ApiError(404, 'not a branch it deleted', { error: 'not-found', message: 'not a branch it deleted' }), 'Desk')).toBe('not a branch it deleted');
+    expect(strayFailure(new ApiError(404, 'no paired machine m1', { error: 'not-found', message: 'no paired machine m1' }), 'Desk')).toBe('no paired machine m1');
+    expect(strayFailure(new ApiError(403, 'not allowed on this computer', { error: 'not-allowed-here', message: 'not allowed on this computer' }), 'Desk')).toBe('not allowed on this computer');
+    // This computer: always the message.
+    expect(strayFailure(new ApiError(404, 'gone', { error: 'Not Found' }), null)).toBe('gone');
     expect(strayFailure(new Error('busy'), 'Desk')).toBe('busy');
   });
 });

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { type StrayCleanResult, type StrayItem, type StrayRestorable, type StrayScan, strayBytes, strayKindLabel, straySafe } from '../../../core/strays.ts';
 import { api } from '../../api/client.ts';
 import { useApi } from '../../api/useApi.ts';
@@ -29,22 +29,30 @@ export function StrayWorktreesCard() {
   const [scan, setScan] = useState<StrayScan | null>(null);
   const [restorable, setRestorable] = useState<readonly StrayRestorable[]>([]);
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
-  const [busy, setBusy] = useState<'scan' | 'clean' | null>(null);
+  const [busy, setBusy] = useState<'scan' | 'clean' | 'restore' | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [result, setResult] = useState<StrayCleanResult | null>(null);
+
+  // The computer shown now: an answer of a request made for another one (the picker or the address changed) is dropped.
+  const shown = useRef(machine);
+  shown.current = machine;
+  const stale = (asked: string | null): boolean => shown.current !== asked;
 
   const fail = (error: unknown): void => toast({ text: strayFailure(error, machineName), tone: 'error' });
 
   const find = (): void => {
+    const on = machine;
     setBusy('scan');
-    api.strayScan(machine).then(
+    api.strayScan(on).then(
       (view) => {
+        if (stale(on)) return;
         setScan(view.scan);
         setRestorable(view.restorable);
         setTicked(new Set(view.scan.items.filter(straySafe).map((item) => item.id)));
         setBusy(null);
       },
       (error: unknown) => {
+        if (stale(on)) return;
         setBusy(null);
         fail(error);
       },
@@ -74,15 +82,18 @@ export function StrayWorktreesCard() {
 
   const clean = (force: boolean): void => {
     setConfirm(false);
+    const on = machine;
     setBusy('clean');
-    api.cleanStrays({ ids: tickedItems.map((item) => item.id), force }, machine).then(
+    api.cleanStrays({ ids: tickedItems.map((item) => item.id), force }, on).then(
       (answer) => {
+        if (stale(on)) return;
         setResult(answer);
         setRestorable(answer.restorable);
         setBusy(null);
         find();
       },
       (error: unknown) => {
+        if (stale(on)) return;
         setBusy(null);
         fail(error);
       },
@@ -90,12 +101,20 @@ export function StrayWorktreesCard() {
   };
 
   const restore = (entry: StrayRestorable): void => {
-    api.restoreStray({ repo: entry.repo, branch: entry.branch, sha: entry.sha }, machine).then(
+    const on = machine;
+    setBusy('restore');
+    api.restoreStray({ repo: entry.repo, branch: entry.branch, sha: entry.sha }, on).then(
       (answer) => {
+        if (stale(on)) return;
+        setBusy(null);
         setRestorable(answer.restorable);
         toast({ text: W.restored(entry.branch), tone: 'ok' });
       },
-      fail,
+      (error: unknown) => {
+        if (stale(on)) return;
+        setBusy(null);
+        fail(error);
+      },
     );
   };
 
@@ -105,6 +124,7 @@ export function StrayWorktreesCard() {
     setRestorable([]);
     setTicked(new Set());
     setResult(null);
+    setBusy(null);
   }, [machine]);
 
   const count = (what: 'removed' | 'skipped' | 'failed'): number => result?.outcomes.filter((o) => o.result === what).length ?? 0;
@@ -201,7 +221,7 @@ export function StrayWorktreesCard() {
               <span className="v2-grow">
                 <b>{entry.branch}</b> <span className="v2-muted">· {entry.repo} · {entry.sha.slice(0, 8)}</span>
               </span>
-              <Button size="sm" icon="undo" onClick={() => restore(entry)} data-testid="v2-stray-restore">
+              <Button size="sm" icon="undo" disabled={busy !== null} onClick={() => restore(entry)} data-testid="v2-stray-restore">
                 {W.restore}
               </Button>
             </div>
