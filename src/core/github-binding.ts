@@ -108,9 +108,13 @@ export function boundEnv(identity: GitHubIdentity, configDir: string, gh: readon
   };
 }
 
-/** `gh auth login --web`'s device code (`ABCD-1234`) and the page to enter it on, from its output so far. */
+/**
+ * `gh auth login --web`'s device code (`ABCD-1234`) and the page to enter it on, from its output so far.
+ * Both of gh's wordings: `! First copy your one-time code: ABCD-1234` (older gh) and
+ * `! One-time code (ABCD-1234) copied to clipboard` (gh 2.101 and later, 2026-12-01).
+ */
 export function parseDeviceLogin(output: string): { readonly code: string | null; readonly url: string | null } {
-  const code = /one-time code:\s*([A-Z0-9]{4}-[A-Z0-9]{4})/i.exec(output)?.[1]?.toUpperCase() ?? null;
+  const code = /one-time code\s*(?::|\()\s*([A-Z0-9]{4}-[A-Z0-9]{4})/i.exec(output)?.[1]?.toUpperCase() ?? null;
   const url = /(https:\/\/github\.com\/login\/device)\b/.exec(output)?.[1] ?? null;
   return { code, url };
 }

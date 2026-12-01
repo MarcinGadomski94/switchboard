@@ -41,6 +41,8 @@ describe('D190 · GitHub binding helpers', () => {
 
   it('reads gh’s device code and page', () => {
     expect(parseDeviceLogin('! First copy your one-time code: AB12-CD34\nOpen this URL to continue in your web browser: https://github.com/login/device\n')).toEqual({ code: 'AB12-CD34', url: 'https://github.com/login/device' });
+    // gh 2.101 and later.
+    expect(parseDeviceLogin('! One-time code (A8A4-A26F) copied to clipboard\nOpen this URL to continue in your web browser: https://github.com/login/device\n')).toEqual({ code: 'A8A4-A26F', url: 'https://github.com/login/device' });
     expect(parseDeviceLogin('nothing yet')).toEqual({ code: null, url: null });
   });
 
