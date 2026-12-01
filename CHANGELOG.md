@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.5.18 (2026-12-01)
+
+### Profiles
+- **Connect GitHub works with gh 2.101 and later:** newer gh prints its sign-in code as "One-time code (ABCD-1234) copied to clipboard"; Switchboard now reads it (Connect stayed on "Starting gh…").
+
+### Clean-up
+- **Review opens the right computer:** the stray worktrees notice from a paired computer opens Settings › Advanced › Clean-up for that computer (it did nothing); the Clean-up card has a computer picker, and Find, Clean and Restore run on the computer picked. Phones still can't. See `docs/worktrees.md`.
+- **The leftovers scan only reads:** its `git status` no longer takes a worktree's lock or rewrites its index.
 ## 2.5.17 (2026-12-01)
 
 ### Profiles
