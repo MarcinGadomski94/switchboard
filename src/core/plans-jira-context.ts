@@ -21,8 +21,8 @@ export const JIRA_RUN_EPIC_MAX = 3_000;
 export const JIRA_ASK_EPIC_MAX = 30_000;
 /** The tool's answer (comments trimmed first): large, but bounded. */
 export const JIRA_TOOL_MAX = 120_000;
-/** A sub-task's description, cut to this in a context. */
-export const JIRA_SUBTASK_DESCRIPTION_MAX = 1_000;
+/** A sub-task's description, cut to this in a context. 2026-12-01: 20,000 (was 1,000); the tool's answer stays bounded by {@link JIRA_TOOL_MAX}. */
+export const JIRA_SUBTASK_DESCRIPTION_MAX = 20_000;
 /** The most comments read per issue (the newest are kept). */
 export const JIRA_COMMENTS_READ_MAX = 500;
 /** The most sub-tasks read per issue. */

@@ -31,8 +31,8 @@ Every session has a todo list: things that still need doing. The developer keeps
 
 ## Title, description and plan (D69)
 - **title**: one short line, 1–120 characters (a line break is refused; the form turns one into a space).
-- **description**: for the developer: plain, brief Markdown, at most 4,000 characters; optional.
-- **plan**: the **handover plan for an AI agent**: context, relevant files, steps, acceptance criteria, enough to pick the item up cold without the conversation it came from. Markdown, at most 8,000 characters; ~~optional~~ D70: mandatory (`No plan` when there is nothing to plan).
+- **description**: for the developer: plain, brief Markdown; optional. At most 1,000,000 characters (2026-12-01; was 4,000): a plan item's brief is not cut in practice.
+- **plan**: the **handover plan for an AI agent**: context, relevant files, steps, acceptance criteria, enough to pick the item up cold without the conversation it came from. Markdown, at most 1,000,000 characters (2026-12-01; was 8,000); ~~optional~~ D70: mandatory (`No plan` when there is nothing to plan).
 - Migration **0027** renames `text` to `title` and adds `description` and `plan`. An existing text with a line break or over 120 characters keeps all of it as the description; its title is its first line, cut to 119 characters + `…`.
 - **Compatibility:** `text` is accepted for `title` on input, and every item still carries `text` (= title), so a paired machine on 1.7.0 keeps working through the peer proxy (it drops the description and plan: it has no columns for them).
 - **The agent fills all three.** When asked to add something, the agent writes the title, a short description, and a handover plan drafted from what has been discussed: the tools' JSON-schema descriptions, the server's `instructions` and the standing instruction all say so. `todo_list` stays compact (id, state, title, `· has description, plan`); `todo_get` reads one item in full before the agent starts on it.

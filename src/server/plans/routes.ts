@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Plan } from '../../core/plans.ts';
-import { AGENT_SESSION_HEADER } from '../../core/todos.ts';
+import { AGENT_SESSION_HEADER, TODO_BODY_MAX } from '../../core/todos.ts';
 import { PEER_REQUEST_HEADER } from '../peers/service.ts';
 import type { ApiContext } from '../routes.ts';
 import { PlanError, type PlanService } from './service.ts';
@@ -66,7 +66,7 @@ export async function registerPlanRoutes(app: FastifyInstance, plans: PlanServic
     }
   });
 
-  app.post('/api/plans', async (request, reply) => {
+  app.post('/api/plans', { bodyLimit: TODO_BODY_MAX }, async (request, reply) => {
     try {
       return reply.code(201).send(await plans.create(request.body));
     } catch (error) {
@@ -102,7 +102,7 @@ export async function registerPlanRoutes(app: FastifyInstance, plans: PlanServic
     }
   });
 
-  app.post<{ Params: { id: string } }>('/api/plans/:id/items', async (request, reply) => {
+  app.post<{ Params: { id: string } }>('/api/plans/:id/items', { bodyLimit: TODO_BODY_MAX }, async (request, reply) => {
     try {
       return reply.code(201).send(await plans.addItem(request.params.id, request.body, 'developer'));
     } catch (error) {
@@ -110,7 +110,7 @@ export async function registerPlanRoutes(app: FastifyInstance, plans: PlanServic
     }
   });
 
-  app.put<{ Params: { id: string; itemId: string } }>('/api/plans/:id/items/:itemId', async (request, reply) => {
+  app.put<{ Params: { id: string; itemId: string } }>('/api/plans/:id/items/:itemId', { bodyLimit: TODO_BODY_MAX }, async (request, reply) => {
     try {
       return await plans.updateItem(request.params.id, request.params.itemId, request.body);
     } catch (error) {
@@ -218,7 +218,7 @@ export async function registerPlanRoutes(app: FastifyInstance, plans: PlanServic
     }
   });
 
-  app.post('/agent/v1/plans', async (request, reply) => {
+  app.post('/agent/v1/plans', { bodyLimit: TODO_BODY_MAX }, async (request, reply) => {
     try {
       const plan = await plans.create({ ...body(request), sourceSessionId: agentSession(request) });
       // D115 follow-ups: a plan whose agent picks each item's repositories names the workspace's solutions (the tool's answer tells the agent).
@@ -237,7 +237,7 @@ export async function registerPlanRoutes(app: FastifyInstance, plans: PlanServic
     }
   });
 
-  app.post<{ Params: { planId: string } }>('/agent/v1/plans/:planId/items', async (request, reply) => {
+  app.post<{ Params: { planId: string } }>('/agent/v1/plans/:planId/items', { bodyLimit: TODO_BODY_MAX }, async (request, reply) => {
     try {
       const plan = await plans.agentPlan(agentSession(request), request.params.planId);
       await plans.agentItemCheck(agentSession(request), plan, request.body);
@@ -288,7 +288,7 @@ export async function registerPlanRoutes(app: FastifyInstance, plans: PlanServic
   });
 
   // D129: the agent edits items already in its plan through the developer's service methods (the same checks and refusals).
-  app.put<{ Params: { planId: string; item: string } }>('/agent/v1/plans/:planId/items/:item', async (request, reply) => {
+  app.put<{ Params: { planId: string; item: string } }>('/agent/v1/plans/:planId/items/:item', { bodyLimit: TODO_BODY_MAX }, async (request, reply) => {
     try {
       await plans.agentPlan(agentSession(request), request.params.planId);
       const itemId = await plans.resolveItem(request.params.planId, request.params.item);

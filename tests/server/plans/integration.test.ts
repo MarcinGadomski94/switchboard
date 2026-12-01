@@ -22,7 +22,7 @@ import { planEnvironment } from '../../../src/server/plans/environment.ts';
 import { PlanGit } from '../../../src/server/plans/git.ts';
 import { PlanService } from '../../../src/server/plans/service.ts';
 import type { AgentApi } from '../../../src/hook/sb-mcp.ts';
-import { planAddItem, planCreate, planStart } from '../../../src/hook/sb-plan-tools.ts';
+import { planAddItem, planCreate, planStart, planUpdateItem } from '../../../src/hook/sb-plan-tools.ts';
 import { agentTokenFor } from '../../../src/server/todos/agent-token.ts';
 import { BranchMergeGit } from '../../../src/server/worktrees/branch-merge.ts';
 import { TodoService } from '../../../src/server/todos/service.ts';
@@ -30,7 +30,7 @@ import { generateToken } from '../../../src/server/token.ts';
 import type { WorktreeManager } from '../../../src/server/worktrees/manager.ts';
 import { fakeGhCommand } from '../../../tools/fake-gh/command.ts';
 import { type GitWorld, makeGitWorld } from '../../helpers/git.ts';
-import { type SupervisorWorld, makeSupervisorWorld, until } from '../../helpers/supervisor.ts';
+import { type SupervisorWorld, makeSupervisorWorld, readFakeLog, until } from '../../helpers/supervisor.ts';
 
 const PORT = 4879; // inject() opens no socket; the port feeds the Host check only
 const HOST = `127.0.0.1:${PORT}`;
@@ -514,6 +514,30 @@ describe('D99 · a plan on the real path', () => {
     expect(await plan(id)).toMatchObject({ state: 'running', mergeMode: 'agents', allowProtectedTarget: true, targetBranch: 'main' });
     expect((await call('POST', `/api/plans/${id}/cancel`)).statusCode).toBe(200);
   }, 60_000);
+
+  it('D69 / D185 follow-up 2026-12-01: a 100,000-character brief (todo route, plan_update_item) is stored whole and reaches the run whole', async () => {
+    const r = await setup();
+    const created = await makePlan(r, { 'PROJ-1': [], 'PROJ-2': [] });
+    const long = (tag: string): string => `Brief ${tag} begins. ${'lorem ipsum '.repeat(8_400)}Brief ${tag} ends.`;
+    const viaTodo = long('one');
+    const viaTool = long('two');
+    expect(viaTodo.length).toBeGreaterThan(100_000);
+    const one = await itemOf(created.id, 'PROJ-1');
+    const put = await call('PUT', `/api/sessions/${r.source.id}/todos/${one.todoId}`, { description: viaTodo });
+    expect(put.statusCode, put.body.slice(0, 200)).toBe(200);
+    const updated = await planUpdateItem(helperApi(r.source.id), { plan_id: created.id, item: 'PROJ-2', description: viaTool });
+    expect(updated.isError, (updated.content[0] as { text: string }).text.slice(0, 200)).toBeFalsy();
+    const two = await itemOf(created.id, 'PROJ-2');
+    expect((await r.s.store.todos.get(one.todoId))?.description).toBe(viaTodo);
+    expect((await r.s.store.todos.get(two.todoId))?.description).toBe(viaTool);
+    await startPlan(created.id, 'agents');
+    await settledItem(created.id, 'PROJ-1', 'running');
+    await settledItem(created.id, 'PROJ-2', 'running', TWO_STARTS_MS);
+    // Each run's first message (fake claude's stdin) carries its description whole.
+    for (const text of [viaTodo, viaTool]) {
+      await until(async () => ((await readFakeLog(r.s.logFile)).some((line) => line.kind === 'stdin' && typeof line.line === 'string' && line.line.includes(text)) ? true : undefined), `${text.slice(0, 16)} in a first message`);
+    }
+  }, 90_000);
 
   it('D120: an item whose agent ended its turn without finishing turns stopped: one "Stopped" Inbox item, waiting-you, the slot held, the dependent waiting; a reply makes it run again and closes the item', async () => {
     const r = await setup({ stoppedGraceMs: 300 });

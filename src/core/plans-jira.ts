@@ -618,17 +618,17 @@ function cut(text: string, max: number): string {
   return text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`;
 }
 
-/** D118: the todo keeps the ticket's description cut to this (the full text comes from Jira when the run starts). */
-export const JIRA_TODO_DESCRIPTION_MAX = 1_200;
-/** D118: the todo keeps the acceptance criteria cut to this. */
-export const JIRA_TODO_ACCEPTANCE_MAX = 1_500;
+/** D118: the todo keeps the ticket's description up to this. 2026-12-01: the whole text (was cut to 1,200), within the todo's own limit. */
+export const JIRA_TODO_DESCRIPTION_MAX = TODO_DESCRIPTION_MAX;
+/** D118: the todo keeps the acceptance criteria up to this. 2026-12-01: whole (was cut to 1,500). */
+export const JIRA_TODO_ACCEPTANCE_MAX = TODO_DESCRIPTION_MAX;
 /** D118: the todo's last line. */
 export const JIRA_TODO_CONTEXT_LINE = 'The full Jira context (description, acceptance criteria, sub-tasks, comments, links, attachment names and the epic) is read from Jira when the run starts; plan_jira_context reads it any time.';
 
 /**
- * The todo an item becomes: title "KEY Summary"; description = a short summary (D118): the
- * ticket's description cut to {@link JIRA_TODO_DESCRIPTION_MAX}, its acceptance criteria cut to
- * {@link JIRA_TODO_ACCEPTANCE_MAX}, a line with the ticket's link, components and assignee, and
+ * The todo an item becomes: title "KEY Summary"; description (D118; 2026-12-01: whole, no longer a
+ * short summary): the ticket's description and its acceptance criteria (each up to
+ * {@link JIRA_TODO_DESCRIPTION_MAX}), a line with the ticket's link, components and assignee, and
  * {@link JIRA_TODO_CONTEXT_LINE}. Always within the todo's limit: nothing is dropped silently,
  * since the run's first message carries the full text read from Jira at its start.
  */

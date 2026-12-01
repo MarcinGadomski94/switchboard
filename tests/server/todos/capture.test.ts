@@ -100,7 +100,7 @@ describe('the capture rules (D81)', () => {
 
   it('a selection is quoted as Markdown, blank lines kept, cut to a description', () => {
     expect(quoteNote('one\n\ntwo\r\nthree')).toBe('> one\n>\n> two\n> three');
-    expect(quoteNote('y'.repeat(5000)).length).toBe(TODO_DESCRIPTION_MAX);
+    expect(quoteNote('y'.repeat(TODO_DESCRIPTION_MAX + 10)).length).toBe(TODO_DESCRIPTION_MAX);
   });
 
   it('`todo <text>` in the palette (any case, a space after the word); anything else is not a command', () => {

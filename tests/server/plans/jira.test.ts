@@ -25,7 +25,7 @@ import type { BranchMergeInput, BranchMergePlan } from '../../../src/server/work
 import { type PlanEnvironment, PlanError, type PlanMergePort, PlanService } from '../../../src/server/plans/service.ts';
 import { TodoService } from '../../../src/server/todos/service.ts';
 import { FakeClock } from '../../helpers/clock.ts';
-import { type FakeIssue, type FakeJira, acmeEpic, commentText, startFakeJira } from '../../helpers/fake-jira.ts';
+import { type FakeIssue, type FakeJira, acmeEpic, adf, commentText, startFakeJira } from '../../helpers/fake-jira.ts';
 import { makeTempDir, removeTempDir } from '../../helpers/net.ts';
 import { openTempStore } from '../../helpers/store.ts';
 
@@ -296,6 +296,16 @@ describe('D99-Jira · import preview', () => {
 });
 
 describe('D99-Jira · create plan', () => {
+  it('D69 / D185 follow-up 2026-12-01: a 10,000-character ticket description is kept whole in the todo', async () => {
+    const long = `Receipt rules begin. ${'Each receipt lists the items and the total. '.repeat(230)}Receipt rules end.`;
+    expect(long.length).toBeGreaterThan(10_000);
+    const issues = acmeEpic().map((issue) => (issue.key === 'PROJ-15' ? { ...issue, description: adf(long) } : issue));
+    const r = await setup({ issues });
+    const { planId } = await importEpic(r, 'off');
+    const todo = await r.store.todos.get((await item(r, planId, 'PROJ-15')).todoId);
+    expect(todo?.description).toContain(long);
+  });
+
   it('creates a draft through the core seam: items, dependencies, external, todos with acceptance criteria', async () => {
     const r = await setup();
     const { planId, ids } = await importEpic(r, 'off');

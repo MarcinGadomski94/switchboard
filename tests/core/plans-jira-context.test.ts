@@ -239,9 +239,9 @@ describe('D118 · rendering and caps', () => {
 describe('D118 · the todo and the brief', () => {
   const item = { key: 'PROJ-1', summary: 'Cart', description: 'x'.repeat(10_000), acceptanceCriteria: '- AC', acceptanceSource: 'field' as const, components: ['acme-front'], status: 'To Do', statusCategory: 'new', assignee: null, estimateMinutes: null, url: `${BASE}/browse/PROJ-1`, unlinked: true };
 
-  it('the todo is a short summary that never drops the facts', () => {
+  it('the todo keeps the whole ticket description and never drops the facts', () => {
     const todo = jiraItemTodo(item);
-    expect(todo.description.length).toBeLessThan(3_000);
+    expect(todo.description).toContain(item.description!.trim());
     expect(todo.description).toContain('Acceptance criteria:\n- AC');
     expect(todo.description).toContain(`Jira: ${BASE}/browse/PROJ-1 · components acme-front`);
     expect(todo.description.endsWith(JIRA_TODO_CONTEXT_LINE)).toBe(true);

@@ -18,11 +18,21 @@ export const TODO_TEXT_MAX = 1_000;
 /** D69: the longest title (characters, after trimming; one line). */
 export const TODO_TITLE_MAX = 120;
 
-/** D69: the longest description (characters, after trimming). */
-export const TODO_DESCRIPTION_MAX = 4_000;
+/**
+ * D69: the longest description (characters, after trimming). 2026-12-01: 1,000,000 (was 4,000): a
+ * plan item's brief is never cut in practice; this is only a technical ceiling.
+ */
+export const TODO_DESCRIPTION_MAX = 1_000_000;
 
-/** D69: the longest handover plan (characters, after trimming). */
-export const TODO_PLAN_MAX = 8_000;
+/** D69: the longest handover plan (characters, after trimming). 2026-12-01: 1,000,000 (was 8,000), as the description. */
+export const TODO_PLAN_MAX = 1_000_000;
+
+/**
+ * 2026-12-01: the request body limit (bytes) of the routes that carry a todo's description and plan
+ * (the todo routes, the plan item routes, plan create, and the paired-computer proxy): two
+ * 1,000,000-character fields as JSON (escaping can grow them) fit; Fastify's default 1 MiB would not.
+ */
+export const TODO_BODY_MAX = 32 * 1024 * 1024;
 
 /** D70: the priorities, most pressing first (the order open items sort in). */
 export const TODO_PRIORITIES: readonly TodoPriority[] = ['urgent', 'high', 'medium', 'low'];

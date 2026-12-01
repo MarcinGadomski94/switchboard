@@ -6,6 +6,7 @@ import { ATTACHMENT_UPLOAD_BODY_MAX } from '../../core/attachments.ts';
 import { wantsDeltas } from '../../core/agent-delta.ts';
 import { ARTIFACT_SAVE_BODY_MAX } from '../../core/artifacts.ts';
 import { isTailscaleIPv4, parseIPv4 } from '../../core/peers.ts';
+import { TODO_BODY_MAX } from '../../core/todos.ts';
 import { LOOPBACK_HOST } from '../config.ts';
 import type { MachineRecord } from '../db/repos/machines.ts';
 import { bearerToken } from './tokens.ts';
@@ -198,6 +199,8 @@ export function buildPeerApp(options: { readonly host: string; readonly port: nu
   app.route({
     method: ['GET', 'POST', 'PUT', 'DELETE'],
     url: '/peer/v1/api/*',
+    // 2026-12-01: a todo or plan item from a paired computer carries a brief up to 1,000,000 characters per field.
+    bodyLimit: TODO_BODY_MAX,
     handler: api,
   });
   return app;

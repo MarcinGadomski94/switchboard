@@ -134,7 +134,7 @@ describe('migration 0027 (D69)', () => {
 });
 
 describe('the D69 field rules', () => {
-  it('title: trimmed, 1–120, one line; description ≤ 4,000 and plan ≤ 8,000, blank = none; text is the alias of title', () => {
+  it('title: trimmed, 1–120, one line; description and plan ≤ 1,000,000 each, blank = none; text is the alias of title', () => {
     expect(checkTodoTitle('  Fix it ')).toEqual({ ok: true, value: 'Fix it' });
     expect(checkTodoTitle('x'.repeat(TODO_TITLE_MAX))).toMatchObject({ ok: true });
     expect(checkTodoTitle('x'.repeat(TODO_TITLE_MAX + 1))).toMatchObject({ ok: false, message: expect.stringContaining('120') });
@@ -148,7 +148,7 @@ describe('the D69 field rules', () => {
     expect(checkTodoNote('d'.repeat(TODO_DESCRIPTION_MAX + 1), 'description')).toMatchObject({ ok: false });
     expect(checkTodoNote('p'.repeat(TODO_PLAN_MAX), 'plan')).toMatchObject({ ok: true });
     expect(checkTodoNote('p'.repeat(TODO_PLAN_MAX + 1), 'plan')).toMatchObject({ ok: false });
-    expect([TODO_TITLE_MAX, TODO_DESCRIPTION_MAX, TODO_PLAN_MAX]).toEqual([120, 4_000, 8_000]);
+    expect([TODO_TITLE_MAX, TODO_DESCRIPTION_MAX, TODO_PLAN_MAX]).toEqual([120, 1_000_000, 1_000_000]);
     // D70: an absent plan is "No plan", the priority medium, no estimate (an older caller).
     expect(checkNewTodo({ text: 'Old' })).toEqual({ ok: true, value: { title: 'Old', description: null, plan: 'No plan', priority: 'medium', estimateMinutes: null } });
     expect(checkNewTodo({ title: 'New', text: 'Old', plan: 'Steps' })).toEqual({ ok: true, value: { title: 'New', description: null, plan: 'Steps', priority: 'medium', estimateMinutes: null } });

@@ -145,11 +145,11 @@ describe('title, description and plan (D69)', () => {
     }
     expect(((await ui('PUT', `/api/sessions/${id}/todos/${item.id}`, { plan: 'No plan', title: 'Fix it' })).json() as SessionTodoList).todos[0]).toMatchObject({ title: 'Fix it', text: 'Fix it', plan: 'No plan' });
     expect(((await ui('PUT', `/api/sessions/${id}/todos/${legacy.id}`, { text: 'Renamed by 1.7.0' })).json() as SessionTodoList).todos[1]).toMatchObject({ title: 'Renamed by 1.7.0' });
-    // Limits: title 1–120, one line; description 4,000; plan 8,000.
-    for (const body of [{ title: 'x'.repeat(121) }, { title: 'two\nlines' }, { title: 'ok', description: 'd'.repeat(4_001) }, { title: 'ok', plan: 'p'.repeat(8_001) }, { title: 'ok', plan: 5 }]) {
+    // Limits: title 1–120, one line; description and plan 1,000,000 each (bodies up to 32 MiB, past Fastify's 1 MiB default).
+    for (const body of [{ title: 'x'.repeat(121) }, { title: 'two\nlines' }, { title: 'ok', description: 'd'.repeat(1_000_001) }, { title: 'ok', plan: 'p'.repeat(1_000_001) }, { title: 'ok', plan: 5 }]) {
       expect((await ui('POST', `/api/sessions/${id}/todos`, body)).statusCode, JSON.stringify(body).slice(0, 40)).toBe(422);
     }
-    expect((await ui('POST', `/api/sessions/${id}/todos`, { title: 'x'.repeat(120), description: 'd'.repeat(4_000), plan: 'p'.repeat(8_000) })).statusCode).toBe(201);
+    expect((await ui('POST', `/api/sessions/${id}/todos`, { title: 'x'.repeat(120), description: 'd'.repeat(1_000_000), plan: 'p'.repeat(1_000_000) })).statusCode).toBe(201);
     expect((await ui('PUT', `/api/sessions/${id}/todos/${item.id}`, { title: '' })).statusCode).toBe(422);
   });
 

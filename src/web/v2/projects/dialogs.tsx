@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { SessionTodo } from '../../../core/api.ts';
 import { planRunFolderDefault, runParentBody, runParentDefault, runParentOptions, runParentProblem } from '../../../core/plan-run-folder.ts';
 import type { SidebarLayout } from '../../../core/sidebar-layout.ts';
+import { TODO_DESCRIPTION_MAX } from '../../../core/todos.ts';
 import type { Plan, PlanItem, PlanMergeMode } from '../../../core/plans.ts';
 import type { JiraRelinkDiff, JiraSyncMode, PlanJiraState } from '../../../core/plans-jira.ts';
 import { api } from '../../api/client.ts';
@@ -311,7 +312,7 @@ export function EditStepDialog({ plan, item, todo, onClose, onSave }: { readonly
           label={PROJECT_WORDS.handoff}
           value={handoff}
           rows={8}
-          maxLength={20000}
+          maxLength={TODO_DESCRIPTION_MAX}
           onChange={(event) => setHandoff(event.currentTarget.value)}
           hint={PROJECT_WORDS.handoffHint}
           data-testid="v2-edit-step-handoff"

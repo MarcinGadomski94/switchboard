@@ -2464,7 +2464,8 @@ export class PlanService {
     if (!this.#contextSource) return null;
     try {
       // The brief keeps the todo's description unless the block replaces it; the rest of the cap is the block's (a branch name's slack kept).
-      return await this.#contextSource.itemContext({ planId: plan.id, itemId: item.id, todoDescription: todo.description, budget: PLAN_RUN_MESSAGE_MAX - briefLength - 200 });
+      // 2026-12-01: the brief is never cut (its limits are 1,000,000 characters each); a long brief no longer starves the block: it keeps at least half the cap.
+      return await this.#contextSource.itemContext({ planId: plan.id, itemId: item.id, todoDescription: todo.description, budget: PLAN_RUN_MESSAGE_MAX - Math.min(briefLength, PLAN_RUN_MESSAGE_MAX / 2) - 200 });
     } catch (error) {
       this.#onError(error);
       return null;

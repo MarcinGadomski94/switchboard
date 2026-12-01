@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { ATTACHMENT_UPLOAD_BODY_MAX } from '../../core/attachments.ts';
 import { parseRemoteId } from '../../core/peers.ts';
+import { TODO_BODY_MAX } from '../../core/todos.ts';
 import { PEER_REQUEST_HEADER, PeerError, type PeerService } from '../peers/service.ts';
 import type { ApiContext } from '../routes.ts';
 
@@ -149,6 +150,8 @@ export async function registerMachineRoutes(app: FastifyInstance, context: ApiCo
   app.route<{ Params: { id: string; '*': string } }>({
     method: ['GET', 'POST', 'PUT', 'DELETE'],
     url: '/api/machines/:id/api/*',
+    // 2026-12-01: a paired computer's todo or plan item carries a brief up to 1,000,000 characters per field.
+    bodyLimit: TODO_BODY_MAX,
     handler: async (request, reply) => machineApi(request, reply, request.params['*']),
   });
 }

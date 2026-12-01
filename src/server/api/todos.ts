@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { TodoGroup } from '../../core/api.ts';
-import { AGENT_SESSION_HEADER } from '../../core/todos.ts';
+import { AGENT_SESSION_HEADER, TODO_BODY_MAX } from '../../core/todos.ts';
 import { HookError } from '../hooks/service.ts';
 import { SupervisorError } from '../supervisor/supervisor.ts';
 import { TodoError, type TodoMessageSender, type TodoService } from '../todos/service.ts';
@@ -86,7 +86,7 @@ export async function registerTodoRoutes(app: FastifyInstance, context: ApiConte
     }
   });
 
-  app.post<{ Params: { id: string } }>('/api/sessions/:id/todos', async (request, reply) => {
+  app.post<{ Params: { id: string } }>('/api/sessions/:id/todos', { bodyLimit: TODO_BODY_MAX }, async (request, reply) => {
     try {
       const { list } = await todos.add(request.params.id, fields(request.body), 'developer');
       return reply.code(201).send(list);
@@ -111,7 +111,7 @@ export async function registerTodoRoutes(app: FastifyInstance, context: ApiConte
     }
   });
 
-  app.put<{ Params: { id: string; todoId: string } }>('/api/sessions/:id/todos/:todoId', async (request, reply) => {
+  app.put<{ Params: { id: string; todoId: string } }>('/api/sessions/:id/todos/:todoId', { bodyLimit: TODO_BODY_MAX }, async (request, reply) => {
     try {
       const { list } = await todos.update(request.params.id, request.params.todoId, fields(request.body));
       return list;
@@ -165,7 +165,7 @@ export async function registerTodoRoutes(app: FastifyInstance, context: ApiConte
     }
   });
 
-  app.post('/agent/v1/todos', async (request, reply) => {
+  app.post('/agent/v1/todos', { bodyLimit: TODO_BODY_MAX }, async (request, reply) => {
     try {
       const session = agentSession(request);
       const answer = await todos.add(session, fields(request.body), 'agent');
@@ -185,7 +185,7 @@ export async function registerTodoRoutes(app: FastifyInstance, context: ApiConte
     }
   });
 
-  app.put<{ Params: { todoId: string } }>('/agent/v1/todos/:todoId', async (request, reply) => {
+  app.put<{ Params: { todoId: string } }>('/agent/v1/todos/:todoId', { bodyLimit: TODO_BODY_MAX }, async (request, reply) => {
     try {
       const session = agentSession(request);
       // D76: a run session's agent may change its one linked item (in the source session's list); the answer

@@ -1163,7 +1163,11 @@ export interface PlanItemBriefInput {
   readonly omitDescription?: boolean;
 }
 
-/** D118: the longest first message of an item's run with a context block (the block gets what the brief leaves). */
+/**
+ * D118: the longest first message of an item's run with a context block (the block gets what the brief leaves).
+ * 2026-12-01: the budget of the Jira context block only: the brief itself is never cut, and the block keeps at
+ * least half of this whatever the brief's length, so a long brief makes the message longer than this.
+ */
 export const PLAN_RUN_MESSAGE_MAX = 40_000;
 
 /** The merge rule lines of a brief (also sent again when the plan's mode or the item's hold changes). */
