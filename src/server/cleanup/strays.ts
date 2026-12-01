@@ -296,7 +296,8 @@ export class StrayService {
   }
 
   async #worktreeItem(kind: StrayKind, repo: string, file: string, branch: string | null, head: string | null): Promise<StrayItem> {
-    const status = await runCommand(this.#git, ['status', '--porcelain', '--untracked-files=normal'], { cwd: file, env: this.#env, timeoutMs: 30_000, maxOutputBytes: 1024 * 1024 });
+    // `--no-optional-locks`: a read-only look never takes the worktree's index.lock nor rewrites its index.
+    const status = await runCommand(this.#git, ['--no-optional-locks', 'status', '--porcelain', '--untracked-files=normal'], { cwd: file, env: this.#env, timeoutMs: 30_000, maxOutputBytes: 1024 * 1024 });
     const uncommitted = succeeded(status) ? Math.min(STRAY_STATUS_CAP, status.stdout.split('\n').filter((line) => line.trim() !== '').length) : null;
     const uniqueCommits = await this.#uniqueCommits(repo, branch, head);
     const size = await this.#size(file);
