@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.5.17 (2026-12-01)
+
+### Profiles
+- **Connect GitHub never hangs on "Starting gh…":** when gh prints no sign-in code within 20 seconds (an old gh, or another program named gh on the PATH Switchboard runs with), Connect stops and shows what gh printed, so you know what to fix. A failed status check in the dialog is shown too.
 ## 2.5.16 (2026-12-01)
 
 ### Projects
