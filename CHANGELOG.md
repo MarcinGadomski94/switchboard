@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.5.16 (2026-12-01)
+
+### Projects
+- **No cap on a step's brief:** a task's description and handover plan (a project step's brief) can be up to a million characters (was 4,000 and 8,000), the step's agent receives it whole, and an imported Jira ticket keeps its whole description and acceptance criteria (was cut to 1,200 and 1,500 characters). See `docs/plans.md`.
 ## 2.5.15 (2026-11-26)
 
 ### Profiles
