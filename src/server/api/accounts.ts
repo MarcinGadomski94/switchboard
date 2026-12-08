@@ -1,5 +1,5 @@
 import path from 'node:path';
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { AccountsOverview, Session } from '../../core/api.ts';
 import { CLI_PROVIDERS, isCliProviderId } from '../../core/cli-providers.ts';
 import { peerOnlyAccounts } from '../../core/shared-accounts.ts';
@@ -29,15 +29,39 @@ function record(value: unknown): Record<string, unknown> {
  * - `POST /api/accounts/profiles { cli, name, shareSettings? }` → 201 profile; `PUT|DELETE /api/accounts/profiles/{id}`; `PUT /api/accounts/order { cli, order }`;
  * - `POST /api/accounts/profiles/{id}/check | sync-settings | signin | signout`; `GET|DELETE /api/accounts/signin/{id}`, `POST …/paste`;
  * - `POST /api/sessions/{id}/account { profileId }` (the Switch account action) and `PUT /api/sessions/{id}/profile-pin { pinned }`.
+ * - D192: `PUT /api/accounts/profiles/{id}/profile { userProfileId | null, password? }` binds an account to a profile;
+ *   another profile's accounts are left out of the lists and refused (403 `bound-elsewhere`) unless the request's profile is an admin.
  */
 export async function registerAccountRoutes(app: FastifyInstance, context: ApiContext): Promise<void> {
   const { accounts, signIn, store, supervisor } = context;
   const sharedAccounts = context.sharedAccounts ?? null;
+  const userProfiles = context.userProfiles ?? null;
+
+  // D192: who asks (the request's profile, and whether it is an admin: an admin sees and changes every account).
+  const viewerOf = async (request: FastifyRequest): Promise<{ readonly profile: string | null; readonly admin: boolean }> => {
+    const scope = request.userProfileScope as string | null | undefined;
+    const profile = typeof scope === 'string' && scope !== '*' ? scope : null;
+    return { profile, admin: userProfiles ? await userProfiles.isAdmin(scope) : true };
+  };
+  /**
+   * D192: another profile's account is refused (403) unless the request's profile is an admin; answers
+   * whether it refused (a boolean: a Fastify reply is thenable, so awaiting one would not answer it).
+   */
+  const guard = async (request: FastifyRequest, reply: FastifyReply, accountId: string): Promise<boolean> => {
+    const viewer = await viewerOf(request);
+    if (viewer.admin) return false;
+    const owner = await accounts.ownerOf(accountId);
+    if (owner === null || owner === viewer.profile) return false;
+    void reply.code(403).send({ error: 'bound-elsewhere', message: 'This account belongs to another profile: only that profile (or an admin) can use or change it.' });
+    return true;
+  };
+  /** D192: an account the request's profile may not see is refused as a choice (overall or a Project's). */
+  const guardChoice = async (request: FastifyRequest, reply: FastifyReply, accountId: string | null): Promise<boolean> => (accountId ? guard(request, reply, accountId) : false);
 
   // D98: this machine's accounts merged with the same ones on the paired machines, plus theirs that are not here;
   // a paired machine's request gets this machine's own facts only (it merges them itself; no chains).
-  const overview = async (refresh: boolean, fromPeer = false): Promise<AccountsOverview> => {
-    const profiles = await accounts.list({ refresh, ...(fromPeer ? { local: true } : {}) });
+  const overview = async (refresh: boolean, fromPeer = false, viewer?: { readonly profile: string | null; readonly admin: boolean }): Promise<AccountsOverview> => {
+    const profiles = await accounts.list({ refresh, ...(fromPeer ? { local: true } : {}), ...(viewer ? { viewer } : {}) });
     const settings = await accounts.settings();
     // D142: this machine's own fact, so also in the answer to a paired machine (its Machine picker shows it).
     const hintViews = (await context.accountHint?.views().catch(() => [])) ?? [];
@@ -46,11 +70,17 @@ export async function registerAccountRoutes(app: FastifyInstance, context: ApiCo
     if (!shared) return { profiles, settings, ...hints };
     const peers = await shared.peers();
     const now = Date.now();
-    const others = CLI_PROVIDERS.flatMap((cli) => peerOnlyAccounts(peers, cli, new Set(profiles.filter((p) => p.cli === cli && p.identity).map((p) => p.identity as string)), now));
+    const all = CLI_PROVIDERS.flatMap((cli) => peerOnlyAccounts(peers, cli, new Set(profiles.filter((p) => p.cli === cli && p.identity).map((p) => p.identity as string)), now));
+    // D192: a paired computer's account bound to another profile (by identity) is that profile's to see.
+    const others = [];
+    for (const other of all) {
+      const owner = other.identity !== null ? await accounts.identityOwner(other.identity) : null;
+      if (!viewer || viewer.admin || owner === null || owner === viewer.profile) others.push(other);
+    }
     return { profiles, settings, ...(others.length > 0 ? { others } : {}), ...hints };
   };
 
-  app.get<{ Querystring: { refresh?: string } }>('/api/accounts', async (request) => overview(request.query.refresh === '1', request.headers[PEER_REQUEST_HEADER] !== undefined));
+  app.get<{ Querystring: { refresh?: string } }>('/api/accounts', async (request) => overview(request.query.refresh === '1', request.headers[PEER_REQUEST_HEADER] !== undefined, await viewerOf(request)));
 
   // D98 (`docs/accounts.md` → *Shared across paired machines*): the exchange of a paired machine (its accounts and
   // shared names / order in, this machine's out). Without the peer header (this machine's own UI) it only answers.
@@ -66,6 +96,8 @@ export async function registerAccountRoutes(app: FastifyInstance, context: ApiCo
   });
 
   app.put('/api/accounts/settings', async (request, reply) => {
+    const asked = record(record(request.body)['choice']);
+    for (const id of Object.values(asked)) if (typeof id === 'string' && id !== '' && (await guardChoice(request, reply, id))) return reply;
     try {
       return await accounts.setSettings(request.body);
     } catch (error) {
@@ -98,6 +130,7 @@ export async function registerAccountRoutes(app: FastifyInstance, context: ApiCo
     const body = record(request.body);
     const input = choiceInput(body);
     if (typeof input === 'string') return reply.code(422).send({ error: 'invalid', errors: [{ field: 'cli', message: input }] });
+    if (await guardChoice(request, reply, input.profileId)) return reply;
     try {
       return await choice.setOverall(input.cli, input.profileId, { move: body['move'] !== false });
     } catch (error) {
@@ -108,8 +141,17 @@ export async function registerAccountRoutes(app: FastifyInstance, context: ApiCo
   app.post('/api/accounts/profiles', async (request, reply) => {
     const body = record(request.body);
     if (!isCliProviderId(body['cli'])) return reply.code(422).send({ error: 'invalid', errors: [{ field: 'cli', message: 'cli must be claude, codex or opencode' }] });
+    // D192: Settings › Profiles' Add account binds the new account to that profile (its password when it is another one's).
+    const bindTo = typeof body['userProfileId'] === 'string' && body['userProfileId'] !== '' ? body['userProfileId'] : null;
+    try {
+      if (bindTo !== null && userProfiles) await userProfiles.authorizeAccounts(bindTo, request.userProfileScope, body['password']);
+    } catch (error) {
+      const e = error as { status?: number; code?: string; message?: string };
+      return reply.code(e.status ?? 500).send({ error: e.code ?? 'error', message: e.message ?? String(error) });
+    }
     try {
       const created = await accounts.create({ cli: body['cli'], name: body['name'], ...(typeof body['shareSettings'] === 'boolean' ? { shareSettings: body['shareSettings'] } : {}) });
+      if (bindTo !== null) await accounts.bind(created.id, bindTo);
       return reply.code(201).send((await accounts.list({ check: false })).find((p) => p.id === created.id));
     } catch (error) {
       return refuse(reply, error);
@@ -117,6 +159,7 @@ export async function registerAccountRoutes(app: FastifyInstance, context: ApiCo
   });
 
   app.put<{ Params: { id: string } }>('/api/accounts/profiles/:id', async (request, reply) => {
+    if (await guard(request, reply, request.params.id)) return reply;
     try {
       const body = record(request.body);
       await accounts.update(request.params.id, { name: body['name'], enabled: body['enabled'], shareSettings: body['shareSettings'] });
@@ -127,6 +170,7 @@ export async function registerAccountRoutes(app: FastifyInstance, context: ApiCo
   });
 
   app.delete<{ Params: { id: string }; Querystring: { removeFiles?: string } }>('/api/accounts/profiles/:id', async (request, reply) => {
+    if (await guard(request, reply, request.params.id)) return reply;
     try {
       await accounts.remove(request.params.id, { removeFiles: request.query.removeFiles === '1', live: (profileId) => supervisor.liveSessions().some((s) => s.profileId === profileId) });
       return reply.code(204).send();
@@ -139,14 +183,26 @@ export async function registerAccountRoutes(app: FastifyInstance, context: ApiCo
     const body = record(request.body);
     if (!isCliProviderId(body['cli'])) return reply.code(422).send({ error: 'invalid', errors: [{ field: 'cli', message: 'cli must be claude, codex or opencode' }] });
     try {
-      await accounts.reorder(body['cli'], body['order']);
-      return overview(false);
+      // D192: a profile that is not an admin sends only the accounts it sees: the others keep their places.
+      const viewer = await viewerOf(request);
+      let order = body['order'];
+      if (!viewer.admin && Array.isArray(order)) {
+        const owners = await accounts.owners();
+        const all = (await store.profiles.list(body['cli'])).map((p) => p.id);
+        const hidden = new Set(all.filter((id) => { const owner = owners.get(id) ?? null; return owner !== null && owner !== viewer.profile; }));
+        if ((order as unknown[]).some((id) => typeof id === 'string' && hidden.has(id))) return reply.code(403).send({ error: 'bound-elsewhere', message: 'This account belongs to another profile.' });
+        const given = [...(order as unknown[])];
+        order = all.map((id) => (hidden.has(id) ? id : given.shift())).concat(given);
+      }
+      await accounts.reorder(body['cli'], order);
+      return overview(false, false, viewer);
     } catch (error) {
       return refuse(reply, error);
     }
   });
 
   app.post<{ Params: { id: string } }>('/api/accounts/profiles/:id/check', async (request, reply) => {
+    if (await guard(request, reply, request.params.id)) return reply;
     try {
       await accounts.check(request.params.id, { refresh: true });
       return (await accounts.list({ check: false })).find((p) => p.id === request.params.id);
@@ -156,6 +212,7 @@ export async function registerAccountRoutes(app: FastifyInstance, context: ApiCo
   });
 
   app.post<{ Params: { id: string } }>('/api/accounts/profiles/:id/sync-settings', async (request, reply) => {
+    if (await guard(request, reply, request.params.id)) return reply;
     try {
       return await accounts.syncShared(request.params.id);
     } catch (error) {
@@ -164,6 +221,7 @@ export async function registerAccountRoutes(app: FastifyInstance, context: ApiCo
   });
 
   app.post<{ Params: { id: string } }>('/api/accounts/profiles/:id/signin', async (request, reply) => {
+    if (await guard(request, reply, request.params.id)) return reply;
     const body = record(request.body);
     const text = (name: string): string | undefined => (typeof body[name] === 'string' && (body[name] as string).trim() !== '' ? (body[name] as string).trim() : undefined);
     try {
@@ -179,6 +237,7 @@ export async function registerAccountRoutes(app: FastifyInstance, context: ApiCo
   });
 
   app.post<{ Params: { id: string } }>('/api/accounts/profiles/:id/signout', async (request, reply) => {
+    if (await guard(request, reply, request.params.id)) return reply;
     try {
       const result = await signIn.signOut(request.params.id);
       return { ...result, profile: (await accounts.list({ check: true })).find((p) => p.id === request.params.id) };
@@ -188,6 +247,7 @@ export async function registerAccountRoutes(app: FastifyInstance, context: ApiCo
   });
 
   app.get<{ Params: { id: string } }>('/api/accounts/signin/:id', async (request, reply) => {
+    if (await guard(request, reply, request.params.id)) return reply;
     try {
       return signIn.get(request.params.id);
     } catch (error) {
@@ -196,6 +256,7 @@ export async function registerAccountRoutes(app: FastifyInstance, context: ApiCo
   });
 
   app.post<{ Params: { id: string } }>('/api/accounts/signin/:id/paste', async (request, reply) => {
+    if (await guard(request, reply, request.params.id)) return reply;
     try {
       return await signIn.paste(request.params.id, record(request.body)['value']);
     } catch (error) {
@@ -204,8 +265,31 @@ export async function registerAccountRoutes(app: FastifyInstance, context: ApiCo
   });
 
   app.delete<{ Params: { id: string } }>('/api/accounts/signin/:id', async (request, reply) => {
+    if (await guard(request, reply, request.params.id)) return reply;
     try {
       return await signIn.cancel(request.params.id);
+    } catch (error) {
+      return refuse(reply, error);
+    }
+  });
+
+  // D192: binds an account to a profile (`userProfileId`: a profile id, or null for Everyone). The account's own
+  // profile (or an admin) may change it; binding it to another profile needs that profile's password when it has one.
+  app.put<{ Params: { id: string } }>('/api/accounts/profiles/:id/profile', async (request, reply) => {
+    if (await guard(request, reply, request.params.id)) return reply;
+    const body = record(request.body);
+    const raw = body['userProfileId'];
+    if (raw !== null && (typeof raw !== 'string' || raw === '')) return reply.code(422).send({ error: 'invalid', errors: [{ field: 'userProfileId', message: 'userProfileId is a profile id, or null for Everyone' }] });
+    const to = raw as string | null;
+    try {
+      if (to !== null && userProfiles) await userProfiles.authorizeAccounts(to, request.userProfileScope, body['password']);
+    } catch (error) {
+      const e = error as { status?: number; code?: string; message?: string };
+      return reply.code(e.status ?? 500).send({ error: e.code ?? 'error', message: e.message ?? String(error) });
+    }
+    try {
+      await accounts.bind(request.params.id, to);
+      return (await accounts.list({ check: false })).find((p) => p.id === request.params.id);
     } catch (error) {
       return refuse(reply, error);
     }
@@ -222,7 +306,7 @@ export async function registerAccountRoutes(app: FastifyInstance, context: ApiCo
       return await toSession(store, updated, supervisor.activity(updated.id));
     } catch (error) {
       if (error instanceof SupervisorError) {
-        const status = error.code === 'not-found' ? 404 : error.code === 'switch-failed' ? 502 : error.code === 'closing' ? 503 : 409;
+        const status = error.code === 'not-found' ? 404 : error.code === 'switch-failed' ? 502 : error.code === 'closing' ? 503 : error.code === 'bound-elsewhere' ? 422 : 409;
         return reply.code(status).send({ error: error.code, message: error.message });
       }
       throw error;

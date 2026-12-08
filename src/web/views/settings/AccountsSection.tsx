@@ -11,6 +11,8 @@ import type { PeerOnlyAccount } from '../../../core/shared-accounts.ts';
 import { currencyGlyph } from '../../../core/credits.ts';
 import { type AccountHintView, readAddAccountQuery } from '../../../core/account-hint.ts';
 import { useRouter } from '../../router.tsx';
+import type { UserProfile } from '../../../core/user-profiles.ts';
+import { bindNeedsPassword, boundToText } from '../../v2/settings/account-binding-model.ts';
 import './accounts.css';
 
 type Client = ReturnType<typeof accountsApi>;
@@ -217,6 +219,88 @@ export function SignInPanel({ profile, client, onFinished, onClose }: { readonly
   );
 }
 
+// ── the Switchboard profile an account is bound to (D192) ───────────────────
+
+/** D192: the Switchboard profiles and this browser's one (whether it is an admin). */
+export interface People {
+  readonly profiles: readonly UserProfile[];
+  readonly activeId: string | null;
+}
+
+/**
+ * D192 (`docs/accounts.md` → *Accounts bound to a profile*): the account's **Profile** choice:
+ * Everyone (shared) or one Switchboard profile, whose agents alone then use it. Binding it to another
+ * profile with a password asks for that password (an admin needs none). A Claude Code account
+ * follows its login to every paired computer; the others are bound on this computer only.
+ */
+export function BindRow({ profile, people, client, onChanged }: { readonly profile: AccountProfile; readonly people: People; readonly client: Client; readonly onChanged: () => void }) {
+  const [asking, setAsking] = useState<string | null>(null);
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const actor = people.profiles.find((p) => p.id === people.activeId) ?? null;
+  const bind = (to: string | null, pw?: string): void => {
+    setBusy(true);
+    setError(null);
+    client.bindToProfile(profile.id, to, pw).then(
+      () => {
+        setAsking(null);
+        setPassword('');
+        onChanged();
+      },
+      (caught: unknown) => setError(errorText(caught)),
+    ).finally(() => setBusy(false));
+  };
+  const choose = (value: string): void => {
+    const to = value === '' ? null : value;
+    const target = to === null ? null : people.profiles.find((p) => p.id === to) ?? null;
+    if (target && bindNeedsPassword(target, people.activeId, actor?.admin === true)) {
+      setAsking(target.id);
+      return;
+    }
+    bind(to);
+  };
+  const current = profile.boundTo?.id ?? '';
+  const asked = asking === null ? null : people.profiles.find((p) => p.id === asking) ?? null;
+  return (
+    <div className="sb-acc-bind" data-testid="account-bind" data-bound-to={current || undefined} data-tour="accounts-profile">
+      <label className="sb-acc-toggle">
+        <span>Profile</span>
+        <select className="sb-set-select" data-testid="account-bind-select" aria-label={`${profile.name} profile`} disabled={busy} value={asking ?? current} onChange={(event) => choose(event.target.value)}>
+          <option value="">Everyone</option>
+          {people.profiles.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+          {profile.boundTo && !people.profiles.some((p) => p.id === profile.boundTo?.id) ? <option value={profile.boundTo.id}>{profile.boundTo.name}</option> : null}
+        </select>
+      </label>
+      {profile.boundTo ? (
+        <span className="sb-acc-muted" data-testid="account-bound-to">
+          {boundToText(profile)}
+        </span>
+      ) : null}
+      {asked ? (
+        <span className="sb-acc-bind-password">
+          <input className="sb-set-input" type="password" data-testid="account-bind-password" aria-label={`${asked.name}'s password`} placeholder={`${asked.name}'s password`} value={password} onChange={(event) => setPassword(event.target.value)} />
+          <button type="button" className="sb-set-button" data-testid="account-bind-go" disabled={busy || password === ''} onClick={() => bind(asked.id, password)}>
+            Bind
+          </button>
+          <button type="button" className="sb-set-button" onClick={() => { setAsking(null); setPassword(''); }}>
+            Cancel
+          </button>
+        </span>
+      ) : null}
+      {error ? (
+        <span className="sb-set-error" role="alert" data-testid="account-bind-error">
+          {error}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 // ── one profile ──────────────────────────────────────────────────────────────
 
 type Pending = null | 'signout' | 'delete';
@@ -231,8 +315,11 @@ function ProfileCard({
   onDropOn,
   builtinName,
   selfName,
+  people,
 }: {
   readonly profile: AccountProfile;
+  /** D192: the Switchboard profiles (the Profile choice); `null` = not offered (a paired machine's accounts). */
+  readonly people: People | null;
   /** D98: this machine's name (the shared line's first machine); `null` when not known. */
   readonly selfName: string | null;
   /** The CLI's built-in account's current name (D67: it can be renamed). */
@@ -343,6 +430,7 @@ function ProfileCard({
           {shared}
         </div>
       ) : null}
+      {people ? <BindRow profile={profile} people={people} client={client} onChanged={onChanged} /> : null}
       <div className="sb-acc-controls">
         <label className="sb-acc-toggle">
           <span>Enabled</span>
@@ -768,6 +856,9 @@ export function AccountsSection() {
     setPrefill({ cli: asked.cli, name: asked.name, nonce: Date.now() });
   }, [asked]);
   const client = useMemo(() => accountsApi(machine), [machine]);
+  // D192: the Switchboard profiles for each account's Profile choice (this machine's accounts only).
+  const userProfiles = useApi(() => api.userProfiles().catch(() => null), []);
+  const people: People | null = machine === null && userProfiles.data ? { profiles: userProfiles.data.profiles, activeId: userProfiles.data.activeId } : null;
   const [overview, setOverview] = useState<AccountsOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const load = (refresh = false): void => {
@@ -851,6 +942,7 @@ export function AccountsSection() {
                     onDropOn={(dragged) => reorder(cli, droppedOrder(ids, dragged, profile.id))}
                     builtinName={builtinName}
                     selfName={selfName}
+                    people={people}
                   />
                 ))}
                 {(() => {

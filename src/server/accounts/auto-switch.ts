@@ -155,6 +155,8 @@ export class AutoSwitcher {
           title: `${profile.name} is using credits`,
           detail: `${profile.name} is past its plan limit, so its requests are paid from credits until ${clock(credits.until, new Date(now))}${money ? ` (${money})` : ''}. Switchboard moves its sessions to an account with allowance as soon as one has it (Settings → Accounts).`,
           dedupe: `credits:${key}:${credits.until.slice(0, 16)}`,
+          // D192: an account bound to a profile: only that profile's Inbox shows it.
+          profileId: profile.id,
         });
       }
       const pct = creditsLeftPct(credits);
@@ -165,6 +167,7 @@ export class AutoSwitcher {
           title: `${profile.name}: credits running low`,
           detail: `${money ?? 'Less than 20 % of the credit limit is left'}${credits.resetsAt ? `; the credits reset on ${creditsResetDay(credits.resetsAt)}` : ''}.`,
           dedupe: `credits-low:${key}:${period}`,
+          profileId: profile.id,
         });
       }
     }
@@ -190,7 +193,8 @@ export class AutoSwitcher {
         const settings = await accounts.settings();
         const now = this.#now();
         if (settings.enabled && settings.perCli[session.provider] && !session.profilePinned) {
-          const profiles = await accounts.snapshots(session.provider, { check: true });
+          // D192: only accounts the session's profile may use (and the one it is on).
+          const profiles = await accounts.snapshots(session.provider, { check: true, userProfile: session.userProfileId ?? 'default', keep: sessionProfileId(session) });
           const current = profiles.find((p) => p.id === sessionProfileId(session));
           const target = current && !hasAllowance(current, settings, 'hard', now) ? firstProfileWithAllowance(profiles, settings, now, current.id) : null;
           if (target) {
@@ -227,7 +231,8 @@ export class AutoSwitcher {
         cli: session.provider,
         trigger,
         // Each profile's sign-in is read first (cached 60 s): a signed-out account is never a target.
-        profiles: await accounts.snapshots(session.provider, { check: true }),
+        // D192: only accounts the session's profile may use (and the one it is on, which may be another profile's by now).
+        profiles: await accounts.snapshots(session.provider, { check: true, userProfile: session.userProfileId ?? 'default', keep: sessionProfileId(session) }),
         currentId: sessionProfileId(session),
         pinned: session.profilePinned,
         idle,

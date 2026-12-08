@@ -215,6 +215,8 @@ const V2_5_13 = '2.5.13';
 /** The version D188 (the Tasks page by agent) and D189 (one phone pairing for all the paired computers) ship in (adjust if it ships later). */
 const V2_5_14 = '2.5.14';
 const V2_5_15 = '2.5.15';
+/** The version D192 (AI accounts bound to a profile) ships in (the next release after 2.5.18; adjust if it ships later). */
+const V2_5_19 = '2.5.19';
 
 /** Team (D100): the steps on the Team page say this when it is not on screen (D132: Team is always on, so they point to its sidebar icon). */
 const TEAM_OPEN = 'Open Team in the sidebar (the ⚑ icon) to see this. ';
@@ -2366,6 +2368,34 @@ export const WHATS_NEW: readonly WhatsNewFeature[] = [
         anchors: ['v2-stray-worktrees'],
         v2Route: '/settings/advanced/cleanup',
         missing: 'Open Settings › Advanced › Clean-up: the card is there on a computer.',
+      },
+    ],
+  },
+  // D192: AI accounts bound to a profile (docs/accounts.md → Accounts bound to a profile).
+  {
+    id: 'profile-accounts',
+    decision: 'D192',
+    version: V2_5_19,
+    title: 'AI accounts per profile',
+    ui: 'v2',
+    steps: [
+      {
+        id: 'bind',
+        title: 'Bind an account to a profile',
+        what: 'Each Claude Code, Codex or OpenCode account can belong to one profile: only that profile’s agents use it (new agents, automatic switching, Switch account, schedules), and the other profiles don’t see it. Everyone keeps it shared. A Claude Code account follows its login to the paired computers; a Codex or OpenCode one is bound on this computer only.',
+        todo: ['Open Settings › Advanced › Accounts and pick a Profile on an account.'],
+        anchors: ['accounts-profile'],
+        v2Route: '/settings/advanced/accounts',
+        missing: 'Open Settings › Advanced › Accounts: every account has a Profile choice. ',
+      },
+      {
+        id: 'profiles',
+        title: 'A profile’s own accounts',
+        what: 'Settings › Profiles lists each profile’s accounts. Accounts… unbinds one, or adds a new account already bound to that profile; sign it in under Accounts. Another profile’s password is asked when it has one.',
+        todo: ['Open Settings › Profiles and press Accounts… on a profile.'],
+        anchors: ['v2-profile-accounts'],
+        v2Route: '/settings/profiles',
+        missing: 'Open Settings › Profiles: every profile lists its accounts.',
       },
     ],
   },

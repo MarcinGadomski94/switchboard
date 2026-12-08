@@ -852,7 +852,8 @@ Each CLI can have several account profiles; a session moves to another one when 
 | POST | /api/accounts/profiles | { cli, name, shareSettings? } | 201 AccountProfile; 422 `name` / `cli`; 409 duplicate name |
 | PUT | /api/accounts/profiles/{id} | { name?, enabled?, shareSettings? } | AccountProfile; 404; 409 name; 422 (the Default is what others share: no `shareSettings` on it; D67: it can be renamed) |
 | DELETE | /api/accounts/profiles/{id}[?removeFiles=1] | | 204; 404; 409 `builtin` / `in-use` (a process runs on it); its sessions go back to the Default; a folder is removed only with `removeFiles` and only inside `<dataDir>/profiles/` |
-| PUT | /api/accounts/order | { cli, order: string[] } | AccountsOverview; 422 (ids must be that CLI's, each once) |
+| PUT | /api/accounts/order | { cli, order: string[] } | AccountsOverview; 422 (ids must be that CLI's, each once); D192: 403 `bound-elsewhere` when a non-admin names an account hidden from it (hidden ones keep their places) |
+| PUT | /api/accounts/profiles/{id}/profile | { userProfileId: string \| null, password? } | D192: binds the account to a Switchboard profile (`null` = Everyone): AccountProfile with `boundTo`; 401 `wrong-password` (another profile with a password, not an admin); 403 `bound-elsewhere` (hidden from the caller); 404; 422. Local and phones; not on the peer allow-list (`docs/accounts.md` → *Accounts bound to a profile (D192)*) |
 | POST | /api/accounts/profiles/{id}/check | | AccountProfile (status read again) |
 | POST | /api/accounts/profiles/{id}/sync-settings | | { shared: string[], mcp } (links the Default's settings again) |
 | POST | /api/accounts/profiles/{id}/signin | { email?, deviceCode?, provider?, apiKey? } | AccountSignIn (`waiting` with the `url` once the CLI printed it); 404; 409 `builtin` |

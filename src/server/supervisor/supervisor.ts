@@ -441,7 +441,11 @@ export type SupervisorErrorCode =
   /** D171: a hooked terminal session started outside Switchboard (it already runs in its own terminal). */
   | 'hooked'
   /** D171: the session moved to another computer. */
-  | 'moved';
+  | 'moved'
+  /** D192: the account is bound to another Switchboard profile (only that profile's agents use it). */
+  | 'bound-elsewhere'
+  /** D192: no account of the CLI here may be used by the agent's profile (each is bound to another). */
+  | 'no-account';
 
 /** A refusal of the supervisor. */
 export class SupervisorError extends Error {
@@ -966,7 +970,7 @@ export class SessionSupervisor {
       // D62: the CLI it runs on (validated by the caller; Claude Code when none is named).
       provider: input.provider ?? 'claude',
       // D63: the chosen account profile, else the rule's pick (the first with allowance); null = the Default.
-      profileId: input.profileId ?? (await this.#accounts?.pick(input.provider ?? 'claude')) ?? null,
+      profileId: await this.#accountFor(input.provider ?? 'claude', input.profileId),
     });
     await this.#store.agents.create({
       sessionId: session.id,
@@ -1012,7 +1016,7 @@ export class SessionSupervisor {
       model: input.model ?? null,
       effort: input.effort ?? null,
       provider: input.provider,
-      profileId: input.profileId ?? (await this.#accounts?.pick(input.provider)) ?? null,
+      profileId: await this.#accountFor(input.provider, input.profileId),
       kind: 'chat',
       lookAt: [...input.lookAt],
     });
@@ -1573,7 +1577,7 @@ export class SessionSupervisor {
       await this.#switchStep(sessionId, state, 'starting');
       // Each CLI has its own models and its own context: both start over (a switch back to a CLI reopens its own conversation).
       session =
-        (await this.#store.sessions.update(sessionId, { provider: to, profileId: (await this.#accounts?.pick(to)) ?? null, profilePinned: false, model: null, effort: null, modelOptions: null, context: null, remoteEnabled: false, status: 'idle' })) ?? session;
+        (await this.#store.sessions.update(sessionId, { provider: to, profileId: await this.#accountFor(to, null, session.userProfileId ?? 'default'), profilePinned: false, model: null, effort: null, modelOptions: null, context: null, remoteEnabled: false, status: 'idle' })) ?? session;
       await this.#setMainAgentStatus(sessionId, 'idle');
       const claudeRan = to === 'claude' && (await this.#store.providers.nativeId(sessionId, 'claude')) !== null;
       const start: ClaudeStart = to === 'claude' && !claudeRan ? { kind: 'new', claudeSessionId: session.claudeSessionId } : { kind: 'resume', claudeSessionId: session.claudeSessionId };
@@ -2060,6 +2064,25 @@ export class SessionSupervisor {
    * (hooked, no profiles, a profile of another CLI or a disabled one), `switching`
    * (one runs, or it already runs on that profile), `switch-failed`, `closing`.
    */
+  /**
+   * D192: the account a new session of `cli` starts on: the one asked for when the session's profile
+   * (`userProfile`, else the profile {@link SessionRepository.create} gives it) may use it, else the
+   * rule's pick among the accounts that profile may use (`null` = the Default).
+   * @throws {SupervisorError} `no-account` when no account here may be used by that profile.
+   */
+  async #accountFor(cli: CliProviderId, asked: string | null | undefined, userProfile?: string): Promise<string | null> {
+    const accounts = this.#accounts;
+    if (!accounts) return asked ?? null;
+    const profile = userProfile ?? this.#store.sessions.profileFor();
+    if (asked && (await accounts.usableBy(asked, cli, profile))) return asked;
+    try {
+      return await accounts.pick(cli, { userProfile: profile });
+    } catch (error) {
+      if ((error as { code?: unknown }).code === 'no-account') throw new SupervisorError('no-account', (error as Error).message);
+      throw error;
+    }
+  }
+
   async switchAccount(sessionId: string, toProfileId: string, options: AccountSwitchOptions): Promise<SessionRecord> {
     await this.#gate;
     this.#assertOpen();
@@ -2075,6 +2098,8 @@ export class SessionSupervisor {
     const to = await accounts.find(toProfileId);
     if (!to || to.cli !== session.provider) throw new SupervisorError('not-available', `no ${CLI_LABELS[session.provider]} account ${toProfileId}`);
     if (!to.enabled) throw new SupervisorError('not-available', `the account ${to.name} is disabled`);
+    // D192: never onto an account bound to another profile (a manual switch, the automatic rules, a choice that moves sessions).
+    if (!(await accounts.usableBy(toProfileId, session.provider, session.userProfileId ?? 'default'))) throw new SupervisorError('bound-elsewhere', `the account ${to.name} belongs to another profile`);
     const from = await accounts.find(fromId);
     const fromName = from?.name ?? 'Default';
     this.#accountSwitches.add(sessionId);

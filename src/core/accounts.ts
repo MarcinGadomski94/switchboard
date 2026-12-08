@@ -89,6 +89,11 @@ export interface AccountProfile {
   readonly usageFrom?: string;
   /** Additive (D139, `docs/accounts.md` → *The account needs you*): the account waits for the developer (omitted when it does not). */
   readonly needsYou?: ProfileNeedsYou;
+  /**
+   * Additive (D192, `docs/accounts.md` → *Accounts bound to a profile*): the Switchboard profile the
+   * account is bound to (only its agents use it); omitted = Everyone.
+   */
+  readonly boundTo?: import('./account-bindings.ts').AccountBoundTo;
 }
 
 /** Where the settings live (`settings` table, one JSON value). */

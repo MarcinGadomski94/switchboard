@@ -1,6 +1,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import type { InboxItem } from '../../core/api.ts';
+import { filterBoundAccounts } from '../../core/account-bindings.ts';
+import type { InboxItem, SystemInfo } from '../../core/api.ts';
 import { type ProfileScope, scopeSees } from '../../core/user-profiles.ts';
 import type { SidebarLayout } from '../../core/sidebar-layout.ts';
 import type { HubMessage } from '../hub/bus.ts';
@@ -329,6 +330,8 @@ export const LIST_FILTERS: Readonly<Record<string, ListFilter>> = {
     };
   },
   '/api/sidebar': (body, sees, { scope, resolvers }) => filterLayout(body as SidebarLayout, sees, (folderId) => scopeSees(scope, resolvers.folderProfile?.(folderId) ?? 'default')),
+  // D192: the footer's accounts: another profile's bound ones are left out (an admin sees them all).
+  '/api/system': (body, _sees, { scope, profiles }) => (typeof body !== 'object' || body === null || profiles.isAdminSync(scope) ? body : filterBoundAccounts(body as SystemInfo, (owner) => scopeSees(scope, owner))),
   // D173: the paired computers a profile may use (the status pill, Settings › Computers, the move dialog's targets).
   '/api/machines': (body, _sees, { scope, profiles }) => {
     if (typeof scope !== 'string' || scope === '*' || typeof body !== 'object' || body === null) return body;
@@ -379,6 +382,8 @@ export function hubTransform(profiles: UserProfileService, scope: ProfileScope):
   return (message) => {
     const payload = message.payload as unknown as Record<string, unknown> | null;
     if (message.name === 'sessionUpdated') return sees(str(payload?.['id'])) ? message : null;
+    // D192: the footer's accounts: another profile's bound ones are left out (an admin sees them all).
+    if (message.name === 'system') return profiles.isAdminSync(scope) ? message : ({ ...message, payload: filterBoundAccounts(message.payload as unknown as SystemInfo, (owner) => scopeSees(scope, owner)) } as HubMessage);
     // D173: a paired computer the client's profile may not use is not shown to it.
     if (message.name === 'machineState') return typeof scope === 'string' && !profiles.allowedOn(scope, str(payload?.['id'])) ? null : message;
     if (message.name === 'sidebarLayoutChanged') {
@@ -390,8 +395,8 @@ export function hubTransform(profiles: UserProfileService, scope: ProfileScope):
     }
     // D178: a toast goes to its agent's profile (`sessionId`, else the session its link opens): an Inbox notice links to /inbox, so the link alone let every profile's pages show another's.
     if (message.name === 'notice') {
-      const notice = (payload ?? {}) as { sessionId?: unknown; userProfileId?: unknown; url?: unknown };
-      const seen = profiles.seesNotice(scope, { sessionId: str(notice.sessionId) ?? undefined, userProfileId: str(notice.userProfileId) ?? undefined, url: str(notice.url) ?? '' });
+      const notice = (payload ?? {}) as { sessionId?: unknown; userProfileId?: unknown; url?: unknown; accountOnly?: unknown };
+      const seen = profiles.seesNotice(scope, { sessionId: str(notice.sessionId) ?? undefined, userProfileId: str(notice.userProfileId) ?? undefined, url: str(notice.url) ?? '', accountOnly: notice.accountOnly === true });
       return seen ? message : null;
     }
     // The Inbox count of this client's profile (the map never leaves the server). D178: every publisher sends the map

@@ -9,6 +9,7 @@ import type { ApiContext } from '../routes.ts';
 import { readModelOptionsSetting } from '../settings/models.ts';
 import { type TaskWorktree, WorktreeError } from '../worktrees/manager.ts';
 import { buildFirstTurn } from './first-turn.ts';
+import { currentProfileForCreate } from '../user-profiles/context.ts';
 import { chatCarryOverBlock } from '../chats/carry.ts';
 import { linkChatContinuation } from '../chats/link.ts';
 import { CLI_LABELS, type CliProviderId, isCliProviderId, supports } from '../../core/cli-providers.ts';
@@ -64,6 +65,9 @@ export async function resolveSessionProfile(
   if (!profile) return invalid('no such account profile');
   if (profile.cli !== provider) return invalid(`that account belongs to ${CLI_LABELS[profile.cli]}, not ${CLI_LABELS[provider]}`);
   if (!profile.enabled) return invalid(`the account ${profile.name} is disabled`);
+  // D192: an account bound to another profile is not this agent's to use (the profile the request works in).
+  const userProfile = currentProfileForCreate();
+  if (userProfile !== null && context.supervisor.accounts && !(await context.supervisor.accounts.usableBy(profile.id, provider, userProfile))) return invalid(`the account ${profile.name} belongs to another profile`);
   return { ok: true, profileId: profile.id };
 }
 

@@ -133,10 +133,21 @@ export class AccountChoice {
   }
 
   async #selection(cli: CliProviderId, toId: string | null, planId: string | null): Promise<MoveSelection> {
-    if (planId === null) return selectSessionsToMove(await this.#candidates(cli, null), cli, toId, 'overall');
+    if (planId === null) return selectSessionsToMove(await this.#usableBy(await this.#candidates(cli, null), cli, toId), cli, toId, 'overall');
     const project = await this.#projects?.sessionsOf(planId);
     if (!project) throw new AccountError(404, 'not-found', `no project ${planId}`);
-    return selectSessionsToMove(await this.#candidates(cli, new Set(project.sessionIds)), cli, toId, 'project');
+    return selectSessionsToMove(await this.#usableBy(await this.#candidates(cli, new Set(project.sessionIds)), cli, toId), cli, toId, 'project');
+  }
+
+  /** D192: a choice moves only the sessions whose profile may use the chosen account (the others stay where they are). */
+  async #usableBy(candidates: readonly MoveCandidate[], cli: CliProviderId, toId: string | null): Promise<MoveCandidate[]> {
+    if (toId === null) return [...candidates];
+    const out: MoveCandidate[] = [];
+    for (const candidate of candidates) {
+      const session = await this.#o.store.sessions.get(candidate.id);
+      if (await this.#o.accounts.usableBy(toId, cli, session?.userProfileId ?? 'default')) out.push(candidate);
+    }
+    return out;
   }
 
   /**

@@ -70,6 +70,9 @@ const ERROR_STATUS: Record<SupervisorErrorCode, number> = {
   'cli-mode': 409,
   hooked: 409,
   moved: 409,
+  // D192: an account bound to another profile (422: an explicit choice); none here this profile may use.
+  'bound-elsewhere': 422,
+  'no-account': 409,
   // D33: closing a live / running / waiting session needs `{ confirm: true }`; a closed session takes no message, Resume or Attach.
   'close-needs-confirm': 409,
   closed: 409,

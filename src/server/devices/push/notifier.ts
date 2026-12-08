@@ -73,7 +73,8 @@ function sessionName(session: Session): string {
  */
 export function inboxNotice(item: InboxItem, agent: string | null = item.sessionId): PushNotice {
   const notice = inboxNoticeOf(item);
-  if (agent === null) return notice;
+  // D192: an account's item of no agent, the account bound to a profile: that profile's phones only (`accountOnly`).
+  if (agent === null) return item.sessionId === null && item.userProfileId && !item.machine ? { ...notice, payload: { ...notice.payload, userProfileId: item.userProfileId, accountOnly: true } } : notice;
   const hint = item.sessionId !== null && item.userProfileId ? { userProfileId: item.userProfileId } : {};
   return { ...notice, payload: { ...notice.payload, sessionId: agent, ...hint } };
 }

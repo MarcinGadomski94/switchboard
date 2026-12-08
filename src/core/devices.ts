@@ -170,6 +170,8 @@ export interface PushPayload {
   readonly sessionId?: string;
   /** D178: the agent's profile as a paired computer named it (used while that session is not known here). */
   readonly userProfileId?: string;
+  /** D192: an account's happening (no agent) for profile {@link userProfileId} only (the account is bound to it). */
+  readonly accountOnly?: boolean;
 }
 
 /**

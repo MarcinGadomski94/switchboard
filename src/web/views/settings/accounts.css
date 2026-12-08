@@ -223,3 +223,8 @@
   flex: 1 1 260px;
   min-width: 0;
 }
+
+/* D192: an account's Profile choice (Everyone or one Switchboard profile). */
+.sb-acc-bind { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+.sb-acc-bind-password { display: inline-flex; gap: 6px; align-items: center; }
+

@@ -1,3 +1,4 @@
+import { ACCOUNT_BINDINGS_KEY, type AccountBoundTo, type BindingProfile, accountOwner, accountUsableBy, readLocalBindings } from '../../core/account-bindings.ts';
 import { USER_PROFILE_ACCOUNTS_SETTING } from '../../core/user-profiles.ts';
 import { currentProfileForCreate } from '../user-profiles/context.ts';
 import { mkdir, rm } from 'node:fs/promises';
@@ -92,6 +93,21 @@ export interface SharedAccountsSource {
   changed(change: LocalAccountChange): Promise<void>;
 }
 
+/**
+ * D192 (`docs/accounts.md` → *Accounts bound to a profile*): the Switchboard profiles the accounts
+ * are bound to (the profiles service; set once it exists).
+ */
+export interface AccountBindingSource {
+  /** The live profiles with their bound identities, Default first. */
+  profiles(): Promise<readonly BindingProfile[]>;
+  /** A removed profile's live successor (`null`: none). */
+  liveOf(profileId: string): string | null;
+  /** A live profile's name (`null`: none). */
+  nameOf(profileId: string): Promise<string | null>;
+  /** Binds identity `identity` to profile `to` (`null`: Everyone), synced with the profiles. */
+  bindIdentity(identity: string, to: string | null): Promise<void>;
+}
+
 /** The environment variable that points each CLI at a profile's folder. */
 export const PROFILE_ENV: Readonly<Record<CliProviderId, string>> = { claude: 'CLAUDE_CONFIG_DIR', codex: 'CODEX_HOME', opencode: 'XDG_DATA_HOME' };
 
@@ -113,6 +129,7 @@ export class AccountService {
   /** D98: each profile's last known identity (setting `accounts.identities`), loaded on first use. */
   #identities: Map<string, { readonly identity: string; readonly account: string | null }> | null = null;
   #shared: SharedAccountsSource | null = null;
+  #bindings: AccountBindingSource | null = null;
 
   constructor(options: AccountServiceOptions) {
     this.#options = options;
@@ -121,6 +138,11 @@ export class AccountService {
   /** D98: the paired machines' accounts (set once the peer service exists). */
   useShared(shared: SharedAccountsSource | null): void {
     this.#shared = shared;
+  }
+
+  /** D192: the profiles accounts may be bound to (set once the profiles service exists). */
+  useBindings(bindings: AccountBindingSource | null): void {
+    this.#bindings = bindings;
   }
 
   /** D98: the paired machines' accounts, `null` when not shared. */
@@ -167,6 +189,8 @@ export class AccountService {
       } else {
         if (before?.identity === identity && before.account === account) return;
         map.set(id, { identity, account });
+        // D192: bound on this computer before its identity was known: now bound by identity (synced).
+        await this.#moveLocalBinding(id, identity).catch(() => undefined);
       }
     } else {
       return;
@@ -375,6 +399,12 @@ export class AccountService {
     await this.#store.profiles.delete(id);
     this.#checks.delete(id);
     if ((await this.#identityMap()).delete(id)) await this.#saveIdentities();
+    // D192: this computer's own binding of it goes with it (a binding by identity stays: the account may be elsewhere).
+    const local = await this.#localBindings();
+    if (local[id] !== undefined) {
+      delete local[id];
+      await this.#store.settings.set(ACCOUNT_BINDINGS_KEY, local);
+    }
     await this.#changed({ kind: 'list' });
     if (options.removeFiles === true && record.dir !== null && this.#inside(record.dir)) await rm(record.dir, { recursive: true, force: true });
   }
@@ -383,6 +413,87 @@ export class AccountService {
     const root = path.resolve(this.#options.dataDir, 'profiles');
     const relative = path.relative(root, path.resolve(dir));
     return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative);
+  }
+
+  // ── D192: accounts bound to a profile ──────────────────────────────────────
+
+  async #localBindings(): Promise<Record<string, string>> {
+    return readLocalBindings(await this.#store.settings.get(ACCOUNT_BINDINGS_KEY));
+  }
+
+  async #moveLocalBinding(id: string, identity: string): Promise<void> {
+    const local = await this.#localBindings();
+    const owner = local[id];
+    if (owner === undefined || !this.#bindings) return;
+    const profiles = await this.#bindings.profiles();
+    const live = this.#bindings.liveOf(owner);
+    if (live !== null && !profiles.some((profile) => profile.accounts?.includes(identity))) await this.#bindings.bindIdentity(identity, live);
+    delete local[id];
+    await this.#store.settings.set(ACCOUNT_BINDINGS_KEY, local);
+  }
+
+  /** D192: every account's owner (`account id → profile id`, `null` = Everyone), one read of the profiles. */
+  async owners(): Promise<Map<string, string | null>> {
+    const out = new Map<string, string | null>();
+    const records = await this.#store.profiles.list();
+    const profiles = (await this.#bindings?.profiles()) ?? [];
+    const local = await this.#localBindings();
+    for (const record of records) {
+      out.set(record.id, accountOwner({ accountId: record.id, identity: await this.identityOf(record.id), profiles, local, liveOf: (id) => this.#bindings?.liveOf(id) ?? null }));
+    }
+    return out;
+  }
+
+  /** D192: the profile an account identity is bound to (a paired computer's account not here: by identity only). */
+  async identityOwner(identity: string): Promise<string | null> {
+    return ((await this.#bindings?.profiles()) ?? []).find((profile) => profile.accounts?.includes(identity))?.id ?? null;
+  }
+
+  /** D192: the profile account `accountId` is bound to (`null` = Everyone, or an unknown account). */
+  async ownerOf(accountId: string): Promise<string | null> {
+    return (await this.owners()).get(accountId) ?? null;
+  }
+
+  /**
+   * D192: whether the agents of profile `userProfile` may run on account `accountId` (`null` = the
+   * Default of `cli`). `userProfile` `undefined`: no profile in question (every account).
+   */
+  async usableBy(accountId: string | null, cli: CliProviderId, userProfile: string | null | undefined): Promise<boolean> {
+    if (userProfile === undefined) return true;
+    return accountUsableBy(await this.ownerOf(accountId ?? defaultProfileId(cli)), userProfile);
+  }
+
+  async #boundView(accountId: string, owner: string | null): Promise<{ boundTo?: AccountBoundTo }> {
+    const boundTo = await this.boundTo(accountId, owner);
+    return boundTo ? { boundTo } : {};
+  }
+
+  /** D192: an account's binding as the API shows it (`null` = Everyone). */
+  async boundTo(accountId: string, owner?: string | null): Promise<AccountBoundTo | null> {
+    const id = owner === undefined ? await this.ownerOf(accountId) : owner;
+    if (id === null) return null;
+    return { id, name: (await this.#bindings?.nameOf(id)) ?? id, synced: (await this.identityOf(accountId)) !== null };
+  }
+
+  /**
+   * D192 · `PUT /api/accounts/{id}/profile`: binds account `accountId` to profile `to` (`null`:
+   * Everyone). An account with an identity (Claude Code) is bound by identity on the profile (synced
+   * to the paired computers); one without is bound on this computer only.
+   */
+  async bind(accountId: string, to: string | null): Promise<void> {
+    await this.#record(accountId);
+    const identity = await this.identityOf(accountId);
+    const local = await this.#localBindings();
+    if (identity !== null && this.#bindings) {
+      await this.#bindings.bindIdentity(identity, to);
+      delete local[accountId];
+    } else if (to === null) {
+      delete local[accountId];
+    } else {
+      local[accountId] = to;
+    }
+    await this.#store.settings.set(ACCOUNT_BINDINGS_KEY, local);
+    this.#localChanged();
   }
 
   // ── environment and folders ────────────────────────────────────────────────
@@ -538,10 +649,14 @@ export class AccountService {
    * cached sign-in statuses are used (no command runs: the footer's reads); with it every
    * enabled profile's status is read first (cached 60 s), so a profile that is signed out
    * is never picked as a target.
+   * D192: with `userProfile` only the accounts that profile's agents may use (`keep`: one more, the
+   * account a session already runs on, which stays even when it is bound to another profile now).
    */
-  async snapshots(cli: CliProviderId, options: { readonly check?: boolean } = {}): Promise<ProfileSnapshot[]> {
+  async snapshots(cli: CliProviderId, options: { readonly check?: boolean; readonly userProfile?: string | null; readonly keep?: string } = {}): Promise<ProfileSnapshot[]> {
     const out: ProfileSnapshot[] = [];
-    const records = await this.#store.profiles.list(cli);
+    const all = await this.#store.profiles.list(cli);
+    const owners = options.userProfile === undefined ? null : await this.owners();
+    const records = owners === null ? all : all.filter((record) => record.id === options.keep || accountUsableBy(owners.get(record.id) ?? null, options.userProfile));
     if (options.check === true) await Promise.all(records.filter((r) => r.enabled).map((r) => this.check(r.id).catch(() => null)));
     const now = this.#now();
     const blocks = await this.blocks();
@@ -581,21 +696,35 @@ export class AccountService {
    * preference: out of allowance, the automatic pick takes over.
    */
   /** D165: the active user profile's default account for `cli` (`undefined`: none set, or outside a request). */
-  async #profileDefault(cli: CliProviderId): Promise<string | undefined> {
-    const profile = currentProfileForCreate();
+  async #profileDefault(cli: CliProviderId, userProfile?: string): Promise<string | undefined> {
+    const profile = userProfile ?? currentProfileForCreate();
     if (!profile) return undefined;
     const all = (await this.#store.settings.get(USER_PROFILE_ACCOUNTS_SETTING)) as Record<string, Record<string, unknown>> | undefined;
     const id = all?.[profile]?.[cli];
     return typeof id === 'string' && (await this.#store.profiles.get(id))?.enabled ? id : undefined;
   }
 
-  async pick(cli: CliProviderId, options: { readonly check?: boolean; readonly preferred?: string | null } = {}): Promise<string | null> {
+  /**
+   * D192: `userProfile` = the Switchboard profile the new agent works in (absent: the request's;
+   * `null` / outside a request: no profile in question, every account). Only the accounts it may use
+   * are considered; when the pick falls back to the Default (`null`) and that one is bound to another
+   * profile, the first usable account is answered instead, and none at all is 409 `no-account`.
+   */
+  async pick(cli: CliProviderId, options: { readonly check?: boolean; readonly preferred?: string | null; readonly userProfile?: string | null } = {}): Promise<string | null> {
+    const userProfile = (options.userProfile !== undefined ? options.userProfile : currentProfileForCreate()) ?? undefined;
     const records = await this.#store.profiles.list(cli);
     // D165: without a chosen account, the default account of the profile the request works in (when it set one for this CLI).
-    const preferred = options.preferred === undefined ? await this.#profileDefault(cli) : options.preferred;
+    const preferred = options.preferred === undefined ? await this.#profileDefault(cli, userProfile) : options.preferred;
+    const scoped = userProfile === undefined ? {} : { userProfile };
     // One account (the Default only): nothing to choose between, and no status command to run.
-    if (records.filter((r) => r.enabled).length < 2) return pickProfileForNewSession(await this.settings(), cli, await this.snapshots(cli), this.#now(), preferred);
-    return pickProfileForNewSession(await this.settings(), cli, await this.snapshots(cli, options.check === false ? {} : { check: true }), this.#now(), preferred);
+    const snapshots = await this.snapshots(cli, records.filter((r) => r.enabled).length < 2 || options.check === false ? scoped : { ...scoped, check: true });
+    const picked = pickProfileForNewSession(await this.settings(), cli, snapshots, this.#now(), preferred);
+    if (picked !== null || userProfile === undefined) return picked;
+    if (snapshots.some((snapshot) => snapshot.id === defaultProfileId(cli))) return null;
+    // D192: the Default is another profile's: the first account this profile may use (spent or not).
+    const first = [...snapshots].filter((snapshot) => snapshot.enabled && snapshot.signedIn !== false).sort((a, b) => a.position - b.position)[0];
+    if (first) return first.id;
+    throw new AccountError(409, 'no-account', `No ${CLI_LABELS[cli]} account here may be used by this profile: every one is bound to another profile. Add one for it in Settings › Profiles, or bind one to it in Settings › Accounts.`);
   }
 
   // ── the API's view ──────────────────────────────────────────────────────────
@@ -605,9 +734,13 @@ export class AccountService {
    * D98: merged with the same accounts on paired machines (their newest reading,
    * their spent marks, where else each is) unless `local` (this machine's own facts:
    * the exchange, a paired machine's request).
+   * D192: each carries `boundTo` (its profile; absent = Everyone); with `viewer` (not an admin) another
+   * profile's accounts are left out.
    */
-  async list(options: { readonly refresh?: boolean; readonly check?: boolean; readonly local?: boolean } = {}): Promise<AccountProfile[]> {
-    const records = await this.#store.profiles.list();
+  async list(options: { readonly refresh?: boolean; readonly check?: boolean; readonly local?: boolean; readonly viewer?: { readonly profile: string | null; readonly admin: boolean } } = {}): Promise<AccountProfile[]> {
+    const owners = await this.owners();
+    const viewer = options.viewer;
+    const records = (await this.#store.profiles.list()).filter((record) => !viewer || viewer.admin || accountUsableBy(owners.get(record.id) ?? null, viewer.profile ?? ''));
     const counts = new Map<string, number>();
     for (const row of this.#store.db.prepare("SELECT COALESCE(profile_id, 'default-' || provider) AS p, COUNT(*) AS n FROM sessions WHERE closed_at IS NULL GROUP BY p").all()) {
       counts.set(String(row['p']), Number(row['n']));
@@ -644,6 +777,7 @@ export class AccountService {
         ...(elsewhere.length > 0 ? { elsewhere } : {}),
         ...(newest.from !== null ? { usageFrom: newest.from } : {}),
         ...(blocks[record.id] ? { needsYou: blocks[record.id] as ProfileNeedsYou } : {}),
+        ...(await this.#boundView(record.id, owners.get(record.id) ?? null)),
       });
     }
     return out;

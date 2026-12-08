@@ -340,6 +340,14 @@ export class SessionRepository {
     return fromStored(this.#table.insert(toStored({ ...rest, ...profile, id: input.id ?? randomUUID(), createdAt: ts, updatedAt: ts })));
   }
 
+  /**
+   * D192: the profile a session created now with `input` would take ({@link create}'s rule), so the
+   * account it starts on can be one that profile may use.
+   */
+  profileFor(input: Pick<SessionCreate, 'userProfileId' | 'continuedFrom' | 'todoLink'> = {}): string {
+    return this.#resolveProfile(input.userProfileId ?? this.#sourceProfile(input as SessionCreate) ?? currentProfileForCreate() ?? DEFAULT_USER_PROFILE_ID);
+  }
+
   #resolveProfile: (id: string) => string = (id) => id;
 
   /** D179 follow-up: how a new session's profile is resolved (the profiles service maps a deleted one to its live successor). */

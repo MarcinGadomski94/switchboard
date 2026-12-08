@@ -832,6 +832,21 @@ export const PROFILE_WORDS = {
   githubFailed: (why: string): string => `The sign-in didn’t finish: ${why}`,
   githubCancelled: 'The sign-in was cancelled.',
   githubChip: (login: string): string => `@${login}`,
+  // D192: AI accounts bound to a profile.
+  accounts: 'Accounts…',
+  accountsNone: 'no accounts of its own',
+  accountsSummary: (names: string): string => `accounts: ${names}`,
+  accountsTitle: (name: string): string => `${name}’s AI accounts`,
+  accountsIntro: 'Accounts bound to this profile are used only by its agents and are hidden from the other profiles (admins see them). Accounts bound to no one are shared by everyone.',
+  accountsEmpty: 'No account is bound to this profile yet.',
+  accountsLocal: 'on this computer only',
+  accountsUnbind: 'Unbind',
+  accountsUnbound: (name: string): string => `${name} is shared with everyone again.`,
+  accountsAddTitle: 'Add an account for this profile',
+  accountsAddCli: 'CLI',
+  accountsAddName: 'Account name',
+  accountsAddGo: 'Add account',
+  accountsAdded: (name: string): string => `${name} added. Sign it in under Settings › Accounts.`,
 } as const;
 
 /** The theme switch's words (both UIs show them). */

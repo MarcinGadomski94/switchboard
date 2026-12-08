@@ -359,6 +359,26 @@ function newestFirst<T extends { readonly createdAt: string }>(rows: readonly T[
  * prototype's order). The same
  * items {@link inboxCount} counts.
  */
+/** D192: per store, the profile an account is bound to (`null`: Everyone), set by the app. */
+const accountOwners = new WeakMap<Store, (accountId: string) => Promise<string | null>>();
+
+/** D192: how {@link listInbox} and {@link inboxChangedPayload} learn an account's profile (its items go to that profile only). */
+export function registerInboxAccountOwner(store: Store, owner: (accountId: string) => Promise<string | null>): () => void {
+  accountOwners.set(store, owner);
+  return () => {
+    if (accountOwners.get(store) === owner) accountOwners.delete(store);
+  };
+}
+
+/** D192: the profile an Inbox item of no agent belongs to: an account's item, when the account is bound; else `null` (everyone's). */
+async function accountItemOwner(store: Store, record: { readonly sessionId: string | null; readonly source: string; readonly payload: unknown }): Promise<string | null> {
+  if (record.sessionId !== null || record.source !== 'accounts') return null;
+  const owner = accountOwners.get(store);
+  const payload = record.payload as { profileId?: unknown } | null;
+  if (!owner || typeof payload?.profileId !== 'string') return null;
+  return owner(payload.profileId).catch(() => null);
+}
+
 export async function listInbox(store: Store): Promise<InboxItem[]> {
   const batches = (await store.questions.listBatches({ states: ['open', 'stale'] })).filter(isBatchWaiting).reverse();
   const permissions = (await store.permissions.list({ states: ['open'] })).reverse();
@@ -369,7 +389,10 @@ export async function listInbox(store: Store): Promise<InboxItem[]> {
   const items: InboxItem[] = [];
   for (const entry of waiting) items.push(await entry.item());
   const system = (await store.systemItems.list(['open'])).reverse();
-  for (const record of system) items.push(systemItem(record));
+  for (const record of system) {
+    const owner = await accountItemOwner(store, record);
+    items.push(owner === null ? systemItem(record) : { ...systemItem(record), userProfileId: owner });
+  }
   // Team (D100) hook: member sessions' items carry the role name (docs/team-removal.md).
   const labelled = labelInboxItems(store, items);
   // D178: each agent's item names the agent's profile (a paired computer that does not know the session yet scopes it by this).
@@ -398,18 +421,25 @@ export async function inboxChangedPayload(store: Store): Promise<{ readonly coun
   const sessions: Array<string | null> = [
     ...(await store.questions.listBatches({ states: ['open', 'stale'] })).filter(isBatchWaiting).map((batch) => batch.sessionId),
     ...(await store.permissions.list({ states: ['open'] })).map((request) => request.sessionId),
-    ...(await store.systemItems.list(['open'])).map((item) => item.sessionId),
   ];
+  // D192: an account's item goes to its profile only, when the account is bound to one.
+  const owned: string[] = [];
+  for (const item of await store.systemItems.list(['open'])) {
+    const owner = await accountItemOwner(store, item);
+    if (owner === null) sessions.push(item.sessionId);
+    else owned.push(owner);
+  }
   const profileOf = store.userProfiles.sessionProfiles();
   const shared = sessions.filter((id) => id === null).length;
   const byProfile: Record<string, number> = {};
   for (const profile of await store.userProfiles.list()) byProfile[profile.id] = shared;
+  for (const owner of owned) byProfile[owner] = (byProfile[owner] ?? shared) + 1;
   for (const id of sessions) {
     if (id === null) continue;
     const profile = profileOf.get(id) ?? 'default';
     byProfile[profile] = (byProfile[profile] ?? shared) + 1;
   }
-  return { count: sessions.length, byProfile };
+  return { count: sessions.length + owned.length, byProfile };
 }
 
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {

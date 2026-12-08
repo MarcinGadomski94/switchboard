@@ -2,6 +2,7 @@ import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto
 import path from 'node:path';
 import type { FolderBindPreview, InboxItem, Session } from '../../core/api.ts';
 import type { PushPayload } from '../../core/devices.ts';
+import { type BindingProfile, readBoundIdentities } from '../../core/account-bindings.ts';
 import { type GitHubIdentity, readGitHubIdentity } from '../../core/github-binding.ts';
 import { HybridClock } from '../../core/hlc.ts';
 import {
@@ -73,6 +74,9 @@ export interface UserProfileWire {
   readonly decidedFor?: readonly string[] | null;
   /** D190: the GitHub account the profile is bound to; `null` = none; absent = an older computer (the merge keeps what is here). */
   readonly github?: GitHubIdentity | null;
+  /** D192: the CLI accounts bound to the profile, by identity; 
+ull = none; absent = an older computer (the merge keeps what is here). */
+  readonly accounts?: readonly string[] | null;
 }
 
 /** D172: the settings key of this computer's own Default's peer-link id (absent: `default-<machine id>`). */
@@ -420,9 +424,10 @@ export class UserProfileService {
    * agent), a paired computer's by the profile it named while its session is not known here; the item
    * of no agent (an update, an account, Project memory) is every profile's.
    */
-  seesInboxItem(scope: ProfileScope, item: Pick<InboxItem, 'sessionId' | 'move' | 'userProfileId'>): boolean {
+  seesInboxItem(scope: ProfileScope, item: Pick<InboxItem, 'sessionId' | 'move' | 'userProfileId'> & { readonly machine?: { readonly id: string } | null }): boolean {
     const session = this.inboxItemAgent(item);
-    if (session === null) return true;
+    // D192: an item of no agent is everyone's, except an account's bound to a profile (`userProfileId`; a paired computer's names its own id).
+    if (session === null) return item.userProfileId ? scopeSees(scope, item.machine ? this.fromRemote(item.machine.id, item.userProfileId) : item.userProfileId) : true;
     // The hint is the item's own agent's (its sessionId), never a moved agent's on a third computer.
     return this.sees(scope, session, item.sessionId !== null ? (item.userProfileId ?? null) : null);
   }
@@ -433,7 +438,9 @@ export class UserProfileService {
   }
 
   /** D178: whether scope `scope` gets a notice (a `/hub` toast, a phone's push): by its agent; one of no agent: everyone's. */
-  seesNotice(scope: ProfileScope, notice: Pick<PushPayload, 'sessionId' | 'userProfileId' | 'url'>): boolean {
+  seesNotice(scope: ProfileScope, notice: Pick<PushPayload, 'sessionId' | 'userProfileId' | 'url' | 'accountOnly'>): boolean {
+    // D192: a bound account's happening goes to its profile only.
+    if (notice.accountOnly === true && notice.sessionId === undefined && notice.userProfileId) return scopeSees(scope, notice.userProfileId);
     const session = notice.sessionId ?? sessionOfUrl(notice.url);
     return session === null || this.sees(scope, session, notice.userProfileId ?? null);
   }
@@ -589,6 +596,75 @@ export class UserProfileService {
     const updated = (await this.#o.store.userProfiles.update(id, { github, clock: this.#clock() })) ?? record;
     await this.#changed([updated]);
     return updated;
+  }
+
+  // ── D192 · CLI accounts bound to a profile ──────────────────────────────
+
+  /** D192: the live profiles with their bound account identities (the owner lookup's input), Default first. */
+  async bindingProfiles(): Promise<BindingProfile[]> {
+    return [...(await this.#records()).values()]
+      .filter((record) => record.deletedAt === null)
+      .sort(order)
+      .map((record) => ({ id: record.id, accounts: record.accounts }));
+  }
+
+  /** D192: a removed profile's live successor (`null`: none, or `id` is not known). */
+  liveOrNull(id: string): string | null {
+    const live = this.#alive(id);
+    const record = this.#profiles?.get(live);
+    return record && record.deletedAt === null ? live : null;
+  }
+
+  /** D192: the name of a live profile (`null`: none). */
+  async nameOf(id: string): Promise<string | null> {
+    return (await this.get(id))?.name ?? null;
+  }
+
+  /** D192: {@link isAdmin} from the cached records (the hub's synchronous filter; not loaded yet: not an admin). */
+  isAdminSync(scope: ProfileScope | undefined): boolean {
+    if (scope === '*' || scope === undefined) return true;
+    if (scope === null) return false;
+    const record = this.#profiles?.get(scope);
+    return record !== undefined && record.deletedAt === null && record.admin;
+  }
+
+  /** D192: whether the request's profile `scope` is an admin (`'*'`, Switchboard's own work: yes). */
+  async isAdmin(scope: ProfileScope | undefined): Promise<boolean> {
+    if (scope === '*' || scope === undefined) return true;
+    if (scope === null) return false;
+    return (await this.get(scope))?.admin === true;
+  }
+
+  /**
+   * D192: may the request's profile `actor` change profile `id`'s account bindings? From inside the
+   * profile or as an admin, yes; otherwise with the profile's password (one without a password: yes),
+   * like D190's GitHub account. Throws the profile's own errors (404, 401, 429).
+   */
+  async authorizeAccounts(id: string, actor: ProfileScope, password: unknown): Promise<UserProfileRecord> {
+    const record = await this.get(id);
+    if (!record) throw new UserProfileError(404, 'not-found', `no profile ${id}`);
+    if (actor === id || (await this.isAdmin(actor))) return record;
+    await this.#check(record, password);
+    return record;
+  }
+
+  /**
+   * D192: binds account identity `identity` to profile `to` (`null`: to nobody, Everyone): it leaves
+   * every other profile's list. The records that change are written with a new clock and synced.
+   */
+  async bindAccountIdentity(identity: string, to: string | null): Promise<void> {
+    if (to !== null && !(await this.get(to))) throw new UserProfileError(404, 'not-found', `no profile ${to}`);
+    const written: UserProfileRecord[] = [];
+    for (const record of [...(await this.#records()).values()]) {
+      if (record.deletedAt !== null) continue;
+      const has = (record.accounts ?? []).includes(identity);
+      const want = record.id === to;
+      if (has === want) continue;
+      const next = want ? [...(record.accounts ?? []), identity] : (record.accounts ?? []).filter((entry) => entry !== identity);
+      const updated = await this.#o.store.userProfiles.update(record.id, { accounts: readBoundIdentities(next), clock: this.#clock() });
+      if (updated) written.push(updated);
+    }
+    if (written.length > 0) await this.#changed(written);
   }
 
   /** D190: a profile's id as paired computers know it (its peer-link id) and back. */
@@ -952,7 +1028,7 @@ export class UserProfileService {
         if (wire.mergedInto && this.#localOf(wire.mergedInto) !== DEFAULT_USER_PROFILE_ID) written.push(...(await this.#adoptDefault(wire.mergedInto)));
         continue;
       }
-      if (own && !(wire.clock > own.clock || (wire.clock === own.clock && JSON.stringify(toWire(own)) < JSON.stringify({ ...toWire(own), name: wire.name, color: wire.color, passwordHash: wire.passwordHash, clock: wire.clock, deletedAt: wire.deletedAt, admin: wire.admin ?? false, computers: wire.computers ?? null, decidedFor: listDecided, github: wire.github !== undefined ? wire.github : (own.github ?? null) })))) continue;
+      if (own && !(wire.clock > own.clock || (wire.clock === own.clock && JSON.stringify(toWire(own)) < JSON.stringify({ ...toWire(own), name: wire.name, color: wire.color, passwordHash: wire.passwordHash, clock: wire.clock, deletedAt: wire.deletedAt, admin: wire.admin ?? false, computers: wire.computers ?? null, decidedFor: listDecided, github: wire.github !== undefined ? wire.github : (own.github ?? null), accounts: wire.accounts !== undefined ? wire.accounts : (own.accounts ?? null) })))) continue;
       const deletedAt = localId === DEFAULT_USER_PROFILE_ID ? null : wire.deletedAt;
       const next: UserProfileRecord = {
         id: localId,
@@ -970,6 +1046,8 @@ export class UserProfileService {
         decidedFor: listDecided,
         // D190: an older computer sends no binding: the one here stays.
         github: wire.github !== undefined ? wire.github : (own?.github ?? null),
+        // D192: an older computer sends no account bindings: the ones here stay.
+        accounts: wire.accounts !== undefined ? wire.accounts : (own?.accounts ?? null),
       };
       await this.#o.store.userProfiles.put(next);
       this.#invalidate();
@@ -1062,7 +1140,7 @@ export class UserProfileService {
     const admin = a.admin || b.admin;
     const { computers, decidedFor } = mergedAccess(a, b);
     if (admin && keepPassword.passwordHash === null) throw new UserProfileError(409, 'needs-password', 'The merged profile is an admin, so it needs a password: keep the password of the one that has one.');
-    const updated = (await this.#o.store.userProfiles.update(survivor.id, { name: keepName.name, color: keepColor.color, passwordHash: keepPassword.passwordHash, admin, computers, decidedFor, github: survivor.github ?? null, clock: this.#clock() })) ?? survivor;
+    const updated = (await this.#o.store.userProfiles.update(survivor.id, { name: keepName.name, color: keepColor.color, passwordHash: keepPassword.passwordHash, admin, computers, decidedFor, github: survivor.github ?? null, accounts: readBoundIdentities([...(survivor.accounts ?? []), ...(gone.accounts ?? [])]), clock: this.#clock() })) ?? survivor;
     const tomb = (await this.#o.store.userProfiles.update(gone.id, { deletedAt: new Date(this.#now()).toISOString(), passwordHash: null, mergedInto: this.#toLink(survivor.id), clock: this.#clock() })) ?? gone;
     this.#invalidate();
     await this.#records();
@@ -1090,7 +1168,7 @@ function tagOf(passwordHash: string | null): string {
 }
 
 function toWire(record: UserProfileRecord): UserProfileWire {
-  return { id: record.id, name: record.name, color: record.color, passwordHash: record.passwordHash, clock: record.clock, createdAt: record.createdAt, deletedAt: record.deletedAt, admin: record.admin, computers: record.computers, decidedFor: record.decidedFor, github: record.github };
+  return { id: record.id, name: record.name, color: record.color, passwordHash: record.passwordHash, clock: record.clock, createdAt: record.createdAt, deletedAt: record.deletedAt, admin: record.admin, computers: record.computers, decidedFor: record.decidedFor, github: record.github, accounts: record.accounts };
 }
 
 function readWire(value: unknown): UserProfileWire | null {
@@ -1113,7 +1191,9 @@ function readWire(value: unknown): UserProfileWire | null {
   const decidedFor = 'decidedFor' in value ? (value['decidedFor'] === null ? null : (readComputerAccess(value['decidedFor']) ?? null)) : undefined;
   // D190: absent (an older computer) stays absent: the merge keeps the binding here. Malformed = none.
   const github = 'github' in value ? readGitHubIdentity(value['github']) : undefined;
-  return { id, name, color: typeof value['color'] === 'string' ? value['color'] : 'blue', passwordHash: hash as string | null, clock, createdAt, deletedAt, ...(homeOf ? { homeOf } : {}), mergedInto, admin, computers, ...(decidedFor !== undefined ? { decidedFor } : {}), ...(github !== undefined ? { github } : {}) };
+  // D192: absent (an older computer) stays absent: the merge keeps the bindings here. Malformed = none.
+  const accounts = 'accounts' in value ? readBoundIdentities(value['accounts']) : undefined;
+  return { id, name, color: typeof value['color'] === 'string' ? value['color'] : 'blue', passwordHash: hash as string | null, clock, createdAt, deletedAt, ...(homeOf ? { homeOf } : {}), mergedInto, admin, computers, ...(decidedFor !== undefined ? { decidedFor } : {}), ...(github !== undefined ? { github } : {}), ...(accounts !== undefined ? { accounts } : {}) };
 }
 
 /** D176: two access lists hold the same computers (order aside). */

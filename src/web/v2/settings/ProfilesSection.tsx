@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react';
 import { type GitHubBindingView, noreplyEmail } from '../../../core/github-binding.ts';
 import { type OrphanProfile, USER_PROFILE_COLORS, type UserProfile } from '../../../core/user-profiles.ts';
-import { ApiError, api, machineApi } from '../../api/client.ts';
+import type { AccountProfile } from '../../../core/accounts.ts';
+import { CLI_LABELS, CLI_PROVIDERS, type CliProviderId } from '../../../core/cli-providers.ts';
+import { ApiError, accountsApi, api, machineApi } from '../../api/client.ts';
 import { useApi } from '../../api/useApi.ts';
 import { Button, Card, Dialog, Field, Select, useToast } from '../components/index.ts';
 import { PROFILE_WORDS as W } from '../glossary.ts';
 import { ProfileDot, useSwitchProfile, useUserProfiles } from '../profiles/Profiles.tsx';
+import { bindNeedsPassword, boundAccountsOf, boundAccountsText } from './account-binding-model.ts';
 import { type KnownComputer, accessChanged, accessRows, accessSummary, knownComputers } from './access-model.ts';
 
 /**
@@ -25,6 +28,9 @@ export function ProfilesSection() {
   const known = knownComputers(machines.data, view?.otherComputers);
   const { ask, dialog } = useSwitchProfile();
   const [adding, setAdding] = useState(false);
+  // D192: this computer's AI accounts (each with the profile it is bound to); the rows list their own.
+  const accounts = useApi(machineApi(null).accounts);
+  const boundAccounts = accounts.data?.profiles ?? [];
   return (
     <section className="v2-set-section" data-testid="v2-settings-profiles-section">
       <p className="v2-muted">{W.sectionIntro}</p>
@@ -32,7 +38,7 @@ export function ProfilesSection() {
       <Card>
         <ul className="v2-profile-list" data-testid="v2-profile-list">
           {(view?.profiles ?? []).map((profile) => (
-            <ProfileRow key={profile.id} profile={profile} all={view?.profiles ?? []} active={profile.id === view?.activeId} actor={actor} anyAdmin={anyAdmin} known={known} onSwitch={() => ask(profile)} onChanged={reload} />
+            <ProfileRow key={profile.id} profile={profile} all={view?.profiles ?? []} active={profile.id === view?.activeId} actor={actor} anyAdmin={anyAdmin} known={known} accounts={boundAccountsOf(boundAccounts, profile.id)} onSwitch={() => ask(profile)} onChanged={reload} onAccountsChanged={accounts.reload} />
           ))}
         </ul>
       </Card>
@@ -150,12 +156,16 @@ interface RowProps {
   readonly anyAdmin: boolean;
   /** D173 / D176: this computer, the paired ones and the ones known through them. */
   readonly known: readonly KnownComputer[];
+  /** D192: this computer's AI accounts bound to this profile. */
+  readonly accounts: readonly AccountProfile[];
   readonly onSwitch: () => void;
   readonly onChanged: () => void;
+  readonly onAccountsChanged: () => void;
 }
 
-function ProfileRow({ profile, all, active, actor, anyAdmin, known, onSwitch, onChanged }: RowProps) {
+function ProfileRow({ profile, all, active, actor, anyAdmin, known, accounts, onSwitch, onChanged, onAccountsChanged }: RowProps) {
   const [editing, setEditing] = useState(false);
+  const [binding, setBinding] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [merging, setMerging] = useState(false);
   const [access, setAccess] = useState(false);
@@ -188,7 +198,11 @@ function ProfileRow({ profile, all, active, actor, anyAdmin, known, onSwitch, on
             · {computersText(profile, known)}
           </span>
         ) : null}
+        <ProfileAccountsLine accounts={accounts} />
       </span>
+      <Button size="sm" onClick={() => setBinding(true)} data-testid="v2-profile-accounts-open">
+        {W.accounts}
+      </Button>
       {manages ? (
         <Button size="sm" onClick={() => setAccess(true)} data-testid="v2-profile-access">
           {W.access}
@@ -217,6 +231,7 @@ function ProfileRow({ profile, all, active, actor, anyAdmin, known, onSwitch, on
       ) : null}
       {merging ? <MergeProfileDialog profile={profile} others={others} onClose={() => setMerging(false)} onChanged={onChanged} /> : null}
       {editing ? <EditProfileDialog profile={profile} active={active} onClose={() => setEditing(false)} onChanged={onChanged} /> : null}
+      {binding ? <ProfileAccountsDialog profile={profile} needPassword={bindNeedsPassword(profile, actor?.id ?? null, actor?.admin === true)} accounts={accounts} onClose={() => setBinding(false)} onChanged={onAccountsChanged} /> : null}
       {github ? <GitHubDialog profile={profile} active={active} onClose={() => setGitHub(false)} onChanged={onChanged} /> : null}
       {deleting ? <DeleteProfileDialog profile={profile} onClose={() => setDeleting(false)} onChanged={onChanged} /> : null}
       {access && actor ? <AccessDialog profile={profile} actor={actor} bootstrap={bootstrap && actor.admin !== true} known={known} onClose={() => setAccess(false)} onChanged={onChanged} /> : null}
@@ -539,6 +554,86 @@ function DeleteProfileDialog({ profile, onClose, onChanged }: { readonly profile
     >
       <p>{W.deleteText}</p>
       {profile.hasPassword ? <Field label={W.passwordOf(profile.name)} type="password" value={password} onChange={(event) => setPassword(event.currentTarget.value)} /> : null}
+      {error ? (
+        <p className="v2-field-error" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </Dialog>
+  );
+}
+
+/** D192: a profile row's AI accounts (bound to it on this computer, or synced by login). */
+export function ProfileAccountsLine({ accounts }: { readonly accounts: readonly AccountProfile[] }) {
+  const text = boundAccountsText(accounts);
+  return (
+    <span className="v2-muted v2-profile-accounts" data-testid="v2-profile-accounts" data-count={accounts.length} data-tour="v2-profile-accounts">
+      {' '}
+      · {text === null ? W.accountsNone : W.accountsSummary(text)}
+    </span>
+  );
+}
+
+/**
+ * D192 · *Accounts…* (`docs/accounts.md` → *Accounts bound to a profile*): the AI accounts bound to
+ * this profile on this computer (Claude Code's follow the login to every paired computer; Codex and
+ * OpenCode's stay on this one), Unbind, and Add account preset to bind the new one to this profile.
+ * Another profile with a password needs that password (an admin needs none).
+ */
+function ProfileAccountsDialog({ profile, needPassword, accounts, onClose, onChanged }: { readonly profile: UserProfile; readonly needPassword: boolean; readonly accounts: readonly AccountProfile[]; readonly onClose: () => void; readonly onChanged: () => void }) {
+  const toast = useToast();
+  const [password, setPassword] = useState('');
+  const [cli, setCli] = useState<CliProviderId>('claude');
+  const [name, setName] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const pw = needPassword && password ? password : undefined;
+  const act = async (run: () => Promise<unknown>, done: string): Promise<void> => {
+    setBusy(true);
+    setError(null);
+    try {
+      await run();
+      toast({ text: done });
+      onChanged();
+    } catch (caught) {
+      setError(errorText(caught));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const client = accountsApi(null);
+  return (
+    <Dialog open onClose={onClose} title={W.accountsTitle(profile.name)} icon="agents" testId="v2-profile-accounts-dialog" footer={<Button onClick={onClose}>{W.cancel}</Button>}>
+      <p>{W.accountsIntro}</p>
+      {accounts.length === 0 ? <p className="v2-muted">{W.accountsEmpty}</p> : null}
+      {accounts.map((account) => (
+        <div className="v2-set-row" key={account.id} data-testid="v2-profile-account" data-account={account.id}>
+          <span className="v2-grow">
+            <b>{account.name}</b> <span className="v2-muted">· {CLI_LABELS[account.cli]}</span>
+            {account.boundTo && !account.boundTo.synced ? <span className="v2-muted"> · {W.accountsLocal}</span> : null}
+          </span>
+          <Button size="sm" disabled={busy || (needPassword && !password)} onClick={() => void act(() => client.bindToProfile(account.id, null, pw), W.accountsUnbound(account.name))} data-testid="v2-profile-account-unbind">
+            {W.accountsUnbind}
+          </Button>
+        </div>
+      ))}
+      <h4>{W.accountsAddTitle}</h4>
+      <Select label={W.accountsAddCli} value={cli} options={CLI_PROVIDERS.map((id) => ({ value: id, label: CLI_LABELS[id] }))} onChange={(event) => setCli(event.currentTarget.value as CliProviderId)} data-testid="v2-profile-account-cli" />
+      <Field label={W.accountsAddName} value={name} maxLength={60} onChange={(event) => setName(event.currentTarget.value)} data-testid="v2-profile-account-name" />
+      {needPassword ? <Field label={W.passwordOf(profile.name)} type="password" value={password} onChange={(event) => setPassword(event.currentTarget.value)} data-testid="v2-profile-accounts-password" /> : null}
+      <Button
+        variant="primary"
+        disabled={busy || name.trim() === '' || (needPassword && !password)}
+        onClick={() =>
+          void act(async () => {
+            await client.createProfile({ cli, name: name.trim(), userProfileId: profile.id, ...(pw ? { password: pw } : {}) });
+            setName('');
+          }, W.accountsAdded(name.trim()))
+        }
+        data-testid="v2-profile-account-add"
+      >
+        {W.accountsAddGo}
+      </Button>
       {error ? (
         <p className="v2-field-error" role="alert">
           {error}

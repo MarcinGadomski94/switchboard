@@ -84,7 +84,7 @@ import { registerSecurity } from './security.ts';
 import { UserProfileService } from './user-profiles/service.ts';
 import { type ProfileScopeResolvers, registerProfileScope } from './user-profiles/scope.ts';
 import { closeSession } from './sessions/close.ts';
-import { listInbox } from './inbox/wire.ts';
+import { listInbox, registerInboxAccountOwner } from './inbox/wire.ts';
 import { teamServiceOf } from './team/install.ts';
 import { claudeAgentsLister } from './supervisor/recovery.ts';
 import { SetupService } from './setup/service.ts';
@@ -468,6 +468,18 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const clis = options.clis ?? createCliStatus(config, options.store, supervisor.cliRegistry);
   // D63: the account profiles (the supervisor's own, so a switch and the pages see the same ones), signing in and out, the automatic switches.
   const accounts = supervisor.accounts ?? new AccountService({ store: options.store, dataDir: config.dataDir, registry: supervisor.cliRegistry });
+  // D192: the profiles accounts are bound to (by identity on the profile records, synced with them).
+  accounts.useBindings({
+    profiles: () => userProfiles.bindingProfiles(),
+    liveOf: (id) => userProfiles.liveOrNull(id),
+    nameOf: (id) => userProfiles.nameOf(id),
+    bindIdentity: (identity, to) => userProfiles.bindAccountIdentity(identity, to),
+  });
+  // D192: an account's Inbox items go to the profile it is bound to.
+  const offInboxOwner = registerInboxAccountOwner(options.store, (accountId) => accounts.ownerOf(accountId));
+  app.addHook('onClose', async () => {
+    offInboxOwner();
+  });
   const signIn = new SignInManager({ accounts, registry: supervisor.cliRegistry, dataDir: config.dataDir });
   app.addHook('preClose', async () => {
     await signIn.close();

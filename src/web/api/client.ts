@@ -715,6 +715,9 @@ export function accountsApi(machine: string | null) {
     saveSettings: (body: Partial<AccountSettings> | Record<string, unknown>) => request<AccountSettings>('PUT', at('/api/accounts/settings'), body),
     createProfile: (body: NewProfileInput) => request<AccountProfile>('POST', at('/api/accounts/profiles'), body),
     updateProfile: (id: string, body: { name?: string; enabled?: boolean; shareSettings?: boolean }) => request<AccountProfile>('PUT', at(`/api/accounts/profiles/${enc(id)}`), body),
+    /** D192: binds the account to a Switchboard profile (`null` = Everyone); `password` = that profile's, when it asks for one. */
+    bindToProfile: (id: string, userProfileId: string | null, password?: string) =>
+      request<AccountProfile>('PUT', at(`/api/accounts/profiles/${enc(id)}/profile`), { userProfileId, ...(password ? { password } : {}) }),
     deleteProfile: (id: string, removeFiles = false) => request<null>('DELETE', at(`/api/accounts/profiles/${enc(id)}${removeFiles ? '?removeFiles=1' : ''}`)),
     order: (cli: CliProviderId, order: readonly string[]) => request<AccountsOverview>('PUT', at('/api/accounts/order'), { cli, order }),
     check: (id: string) => request<AccountProfile>('POST', at(`/api/accounts/profiles/${enc(id)}/check`)),

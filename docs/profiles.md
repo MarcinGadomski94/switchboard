@@ -130,6 +130,10 @@ Each profile can be bound to its own GitHub account: Settings › Profiles › *
 - **Deleting or merging a profile** removes its gh folder on every computer (a sign-out record stays). A merged profile keeps the survivor's binding only: if only the merged-away one was connected, connect the survivor again.
 - **Phones** cannot connect or disconnect (local only). See `docs/security.md` → *GitHub accounts per profile (D190)* for what a shared sign-in means.
 
+## A profile's AI accounts (D192)
+
+Each profile row in Settings › Profiles lists the CLI accounts bound to it ("accounts: Work (Claude Code)", or "no accounts of its own"). **Accounts…** shows them (Codex / OpenCode ones marked "on this computer only"), unbinds one (back to Everyone) and adds a new account already bound to the profile. Another profile with a password needs that password; an admin needs none. Only the profile's agents use its accounts, and other non-admin profiles don't see them; details in `docs/accounts.md` → *Accounts bound to a profile (D192)*. The Claude Code bindings are part of the profile's record (`accounts`: the logins), so they sync, merge (a union on the survivor) and go with a deleted profile like the rest of it.
+
 ## The machine's, by design
 
 - **Terminal conversations not in Switchboard yet** (`GET /api/terminal-sessions`, `/api/terminal-loops`) and History's conversations that are no session: they belong to no profile (they are the machine's), so every profile lists them. Once one is followed (hooked) or continued it is a session of the profile that did it, and only that profile sees it; hooking or continuing one another profile already holds answers 404.

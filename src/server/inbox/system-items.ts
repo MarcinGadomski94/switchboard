@@ -768,7 +768,7 @@ export class SystemItemService {
    * devices' push (D73, the Inbox toggle) announces.
    * @returns the new item, or `null` when this key already raised one.
    */
-  async creditNotice(input: { readonly kind: 'account-credits' | 'account-credits-low'; readonly title: string; readonly detail: string; readonly dedupe: string }): Promise<SystemItemRecord | null> {
+  async creditNotice(input: { readonly kind: 'account-credits' | 'account-credits-low'; readonly title: string; readonly detail: string; readonly dedupe: string; readonly profileId?: string }): Promise<SystemItemRecord | null> {
     const created = await this.#store.systemItems.createOnceByPayload(
       {
         kind: input.kind,
@@ -779,7 +779,8 @@ export class SystemItemService {
         branches: [],
         actions: [{ id: 'dismiss', label: 'Dismiss' }],
         sessionId: null,
-        payload: { dedupe: input.dedupe },
+        // D192: the account (its profile's Inbox only, when it is bound to one).
+        payload: { dedupe: input.dedupe, ...(input.profileId ? { profileId: input.profileId } : {}) },
       },
       'dedupe',
       input.dedupe,

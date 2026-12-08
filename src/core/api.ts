@@ -2347,10 +2347,14 @@ export interface ActiveAccount {
   readonly name: string;
   /** Additive (D103): its credit state (the footer grid's single line), omitted while nothing is known. */
   readonly credits?: AccountCredits;
+  /** Additive (D192): the Switchboard profile the account is bound to (only it, and an admin, gets this entry); omitted = Everyone. */
+  readonly boundTo?: string;
 }
 
 /** Additive (D63): one profile's usage in `SystemInfo.accountUsage`. */
 export interface AccountUsageRow {
+  /** Additive (D192): the Switchboard profile the account is bound to (only it, and an admin, gets this row); omitted = Everyone. */
+  readonly boundTo?: string;
   readonly profileId: string;
   readonly cli: CliProviderId;
   readonly name: string;
@@ -2975,6 +2979,10 @@ export interface NewProfileInput {
   readonly name: string;
   /** Use the Default's settings / instructions / MCP config (default `true`). */
   readonly shareSettings?: boolean;
+  /** D192 (`docs/accounts.md` → *Accounts bound to a profile*): bind the new account to this Switchboard profile (absent/`null` = Everyone). */
+  readonly userProfileId?: string | null;
+  /** D192: that profile's password, when it has one and is not the one in use (an admin needs none). */
+  readonly password?: string;
 }
 
 /** Additive (D63): body of `POST /api/sessions/{id}/account`: switch the session to another profile of its CLI. */

@@ -179,12 +179,14 @@ export function withAccountUsage(
         const active = list.length > 0 ? await accounts.pick(cli, { check: false }) : null;
         // D66: the active account's name, also with a single one (the footer grid's line label).
         const current = list.find((p) => p.id === active) ?? list[0];
-        if (current) actives.push({ cli, profileId: current.id, name: current.name, ...(current.usage?.credits ? { credits: current.usage.credits } : {}) });
+        if (current) actives.push({ cli, profileId: current.id, name: current.name, ...(current.usage?.credits ? { credits: current.usage.credits } : {}), ...(current.boundTo ? { boundTo: current.boundTo.id } : {}) });
         if (list.length < 2 && others.length === 0 && !list.some((p) => (p.elsewhere?.length ?? 0) > 0)) continue;
         for (const profile of list) {
           const usage = profile.usage;
           const fromPeer = profile.usageFrom ?? null;
           rows.push({
+            // D192: the profile it is bound to (the hub and /api/system leave it out for the others).
+            ...(profile.boundTo ? { boundTo: profile.boundTo.id } : {}),
             profileId: profile.id,
             cli,
             name: profile.name,
@@ -199,7 +201,9 @@ export function withAccountUsage(
           });
         }
         for (const other of others) {
+          const otherOwner = other.identity !== null ? await accounts.identityOwner(other.identity) : null;
           rows.push({
+            ...(otherOwner !== null ? { boundTo: otherOwner } : {}),
             profileId: other.key,
             cli,
             name: other.name,
