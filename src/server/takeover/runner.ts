@@ -31,6 +31,7 @@ import { MOVE_LOG_PREFIX, moveLogReason, moveOutcomeMessage } from '../../core/m
 import { type MoveLogSink, SILENT_MOVE_LOG } from './move-log.ts';
 import { type SourceCleanupReport, cleanupSummary, readCleanupReport } from '../../core/source-cleanup.ts';
 import { type ChunkAnswer, type OpAnswer, type ResumeBody, TakeoverError, type TakeoverService } from './service.ts';
+import { OLDER_TARGET_MESSAGE } from '../user-profiles/everyone.ts';
 
 /**
  * D65 (`docs/peers.md` → *Taking a session over*): the **initiating** machine's
@@ -111,7 +112,8 @@ export function peerEndpoint(peers: PeerService, machineId: string): TakeoverEnd
   };
   return {
     machineId,
-    inspect: (sessionId, opId) => call('POST', '/source/inspect', opId ? { sessionId, opId } : { sessionId }),
+    // D193 review: `everyoneAware`: this runner keeps an Everyone agent Everyone's (a source refuses an older runner's non-admin take of one).
+    inspect: (sessionId, opId) => call('POST', '/source/inspect', opId ? { sessionId, opId, everyoneAware: true } : { sessionId, everyoneAware: true }),
     stop: (opId, sessionId) => call('POST', '/source/stop', { opId, sessionId }),
     capture: (opId, exclude) => call('POST', '/source/capture', { opId, ...(exclude && exclude.length > 0 ? { excludeRepos: exclude } : {}) }),
     stopTerminal: (opId) => call('POST', '/source/stop-terminal', { opId }),
@@ -205,6 +207,8 @@ export interface TakeoverRunnerOptions {
   readonly onError?: (error: unknown) => void;
   /** The move log's run lines (start, outcome) on this, the initiating, machine; the steps are the services'. Absent: none. */
   readonly log?: MoveLogSink;
+  /** D193 review: whether the request's profile may move an Everyone agent to an older computer (an admin); default: yes (no profiles). */
+  readonly mayMoveEveryoneToOlder?: () => Promise<boolean>;
 }
 
 /** Marks every run's state for the dialog's poll. */
@@ -255,6 +259,7 @@ export class TakeoverRunner {
   readonly #peers: PeerService;
   readonly #onError: (error: unknown) => void;
   readonly #log: MoveLogSink;
+  readonly #mayMoveEveryoneToOlder: () => Promise<boolean>;
   readonly #runs = new Map<string, RunState>();
   readonly #listeners = new Set<TakeoverRunListener>();
 
@@ -263,6 +268,7 @@ export class TakeoverRunner {
     this.#peers = options.peers;
     this.#onError = options.onError ?? ((error) => console.error('switchboard take-over:', error));
     this.#log = options.log ?? SILENT_MOVE_LOG;
+    this.#mayMoveEveryoneToOlder = options.mayMoveEveryoneToOlder ?? (async () => true);
   }
 
   async #ends(request: TakeoverRequest): Promise<Ends> {
@@ -309,6 +315,7 @@ export class TakeoverRunner {
       if (older !== null) blockers.push(older);
       const runIn = runInProblem(placement, target);
       if (runIn !== null) blockers.push(runIn);
+      if (source.everyone === true && target.everyone !== true && !(await this.#mayMoveEveryoneToOlder())) blockers.push(OLDER_TARGET_MESSAGE);
       return { source, target, stopsTerminal: source.hooked, ok: blockers.length === 0, blockers, placement, remembered, excluded: [], conversationOnly: true };
     }
     // D152 follow-up: a repo outside the workspace is left out by its default or the developer's choice (`placement.outsideCarry`).
@@ -318,6 +325,7 @@ export class TakeoverRunner {
     // D152 follow-up (*Where it runs*): a target that did not honour the repo to run in (an older Switchboard) is refused up front.
     const runIn = runInProblem(placement, target);
     if (runIn !== null) blockers.push(runIn);
+    if (source.everyone === true && target.everyone !== true && !(await this.#mayMoveEveryoneToOlder())) blockers.push(OLDER_TARGET_MESSAGE);
     // D152: the ticked workspace files (a secret needs the confirmation, the caps hold); none when the agent runs in a repo there.
     const files = fileChoiceProblem(source.workspaceFiles, filesToSend(source.workspaceFiles, placement?.runIn ? undefined : request.workspaceFiles, target.workspaceFiles, createsRoot(target)));
     if (files !== null) blockers.push(files);
@@ -454,6 +462,8 @@ export class TakeoverRunner {
       const runInRefused = runInProblem(request.placement, plan);
       if (runInRefused !== null) blockers.push(runInRefused);
       if (blockers.length > 0) throw new TakeoverError(409, 'blocked', blockers.join('; '));
+      // D193 review: an older target would make an Everyone agent the mover's: an admin only.
+      if (sourceInfo.everyone === true && plan.everyone !== true && !(await this.#mayMoveEveryoneToOlder())) throw new TakeoverError(403, 'admin-only', OLDER_TARGET_MESSAGE);
       if (sourceInfo.hooked && request.confirmStopTerminal !== true) throw new TakeoverError(409, 'confirm-needed', "confirm that the terminal's claude on the other machine will be stopped");
       // D152: the workspace files to send (new on the target; the root AGENTS.md of a workspace the move creates).
       const sending: WorkspaceFileChoice = asIs ? { copy: [] } : filesToSend(sourceInfo.workspaceFiles, request.placement?.runIn ? undefined : request.workspaceFiles, plan.workspaceFiles, createsRoot(plan));

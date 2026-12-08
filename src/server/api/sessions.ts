@@ -17,6 +17,7 @@ import { toEvent, toSession, toSessionDetail } from '../sessions/wire.ts';
 import { restoreFullEvent } from '../sessions/full-event.ts';
 import { startNewSession } from '../sessions/start.ts';
 import { readShareChoice, startForChoice } from '../user-profiles/everyone.ts';
+import { EVERYONE_USER_PROFILE_ID } from '../../core/user-profiles.ts';
 import { closeSession } from '../sessions/close.ts';
 import { deleteChat, resolveLookAt, startChat } from '../chats/start.ts';
 import { isCliProviderId, supports } from '../../core/cli-providers.ts';
@@ -672,6 +673,10 @@ export async function registerSessionRoutes(app: FastifyInstance, context: ApiCo
     const record = await store.sessions.get(request.params.id);
     if (!record) return notFound(reply, request.params.id);
     if (record.kind !== 'chat') return reply.code(409).send({ error: 'not-a-chat', message: 'only a chat is deleted here: a session goes through Clean-up' });
+    // D193 review: a conversation every profile shares is deleted for good by an admin only (archiving stays open to all).
+    if (record.userProfileId === EVERYONE_USER_PROFILE_ID && context.userProfiles && !(await context.userProfiles.isAdmin(request.userProfileScope))) {
+      return reply.code(403).send({ error: 'admin-only', message: 'Every profile shares this conversation: only an admin can delete it for good. Archive it instead.' });
+    }
     const confirm = parseCloseInput(request.body);
     if (confirm === null) return reply.code(422).send({ error: 'invalid', errors: [{ field: 'confirm', message: 'the body must be empty or { confirm: true | false }' }] });
     try {

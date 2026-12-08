@@ -26,9 +26,9 @@ afterEach(async () => {
   await removeTempDir(tmp);
 });
 
-async function inProfile(node: PeerNode, profile: string): Promise<(method: string, route: string, body?: unknown) => Promise<{ status: number; body: unknown }>> {
+async function inProfile(node: PeerNode, profile: string, password?: string): Promise<(method: string, route: string, body?: unknown) => Promise<{ status: number; body: unknown }>> {
   const token = (await readFile(path.join(node.dataDir, TOKEN_FILE), 'utf8')).trim();
-  const switched = await fetch(`${node.baseUrl}/api/user-profiles/switch`, { method: 'POST', headers: { cookie: `sb_token=${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ id: profile }) });
+  const switched = await fetch(`${node.baseUrl}/api/user-profiles/switch`, { method: 'POST', headers: { cookie: `sb_token=${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ id: profile, ...(password ? { password } : {}) }) });
   await switched.text();
   const cookie = `sb_token=${token}; ${String(switched.headers.get('set-cookie')).split(';')[0]}`;
   return async (method, route, body) => {
@@ -83,5 +83,23 @@ describe('D193 · Everyone across paired computers', () => {
     const remote = `r~${aId}~${session.id}`;
     const mate = await waitFor('the teammate on B in Default', async () => ((await defaultOnB('GET', '/api/sessions')).body as Session[]).find((candidate) => candidate.id === remote) ?? null, 60_000);
     expect(mate.userProfileId).toBe('everyone');
+  }, 150_000);
+
+  it('review: a computer before D193 (it would make the shared agent the mover’s) takes it for an admin only', async () => {
+    const { a, b, bId } = await pairedNodes(tmp, { SWITCHBOARD_PEER_TEST_HOOKS: '1' }, { b: { SWITCHBOARD_TEST_NO_EVERYONE: '1' } });
+    nodes.push(a, b);
+    const ann = (await a.call('POST', '/api/user-profiles', { name: 'Ann', password: 'ann-secret' })).body as UserProfile;
+    const annOnA = await inProfile(a, ann.id, 'ann-secret');
+    const created = await annOnA('POST', '/api/sessions', { name: 'shared-move', task: 'Say hi.', folder: a.folderId, worktrees: false, ultracode: false, userProfileId: 'everyone' });
+    expect(created.status, JSON.stringify(created.body)).toBeLessThan(300);
+    const session = created.body as Session;
+    await waitFor('the agent idle', async () => (((await annOnA('GET', `/api/sessions/${session.id}`)).body as Session).status === 'done' ? true : null), 60_000);
+    const older = /older and would make this shared agent yours/;
+    const preview = (await annOnA('POST', '/api/takeover/preview', { sessionId: session.id, targetMachine: bId })).body as { blockers: string[] };
+    expect(preview.blockers.some((line) => older.test(line)), JSON.stringify(preview)).toBe(true);
+    // Ann becomes the first admin: the move is hers to make.
+    expect((await annOnA('PUT', `/api/user-profiles/${ann.id}/admin`, { admin: true, adminPassword: 'ann-secret' })).status).toBe(200);
+    const asAdmin = (await annOnA('POST', '/api/takeover/preview', { sessionId: session.id, targetMachine: bId })).body as { blockers: string[] };
+    expect(asAdmin.blockers.some((line) => older.test(line)), JSON.stringify(asAdmin)).toBe(false);
   }, 150_000);
 });

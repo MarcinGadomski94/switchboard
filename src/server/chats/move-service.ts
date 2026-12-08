@@ -31,7 +31,7 @@ import {
 import { CLI_LABELS } from '../../core/cli-providers.ts';
 import { type ConversationFile, TAKEOVER_CHUNK_BYTES, normalizeRemoteUrl, sessionShortId } from '../../core/takeover.ts';
 import { isEveryone } from '../../core/user-profiles.ts';
-import { startForChoice } from '../user-profiles/everyone.ts';
+import { startForChoice, withEveryone } from '../user-profiles/everyone.ts';
 import { slugForCwd } from '../../core/transcript.ts';
 import type { AccountService } from '../accounts/service.ts';
 import type { CliStatusService } from '../cli/status.ts';
@@ -177,7 +177,7 @@ export class ChatMoveService {
   /** The target's judgement (see {@link #plan}); `opId` names the run in the move log. */
   async plan(body: { readonly source: ChatMoveInspect; readonly lookAt?: ChatLookAtChoice | null; readonly opId?: string }): Promise<OpAnswer<ChatMovePlan>> {
     // D193: an Everyone conversation's move plans and lands in the Everyone scope (its account, its folders, the new session's owner).
-    return this.#moveLog.step(moveLogRunId(body.opId), 'plan', 'target', () => startForChoice({ everyone: body.source?.everyone === true }, () => this.#plan(body)), { from: body.source?.machine?.name ?? null }, (answer) => ({
+    return this.#moveLog.step(moveLogRunId(body.opId), 'plan', 'target', () => startForChoice({ everyone: body.source?.everyone === true }, async () => withEveryone(await this.#plan(body), body.source?.everyone === true)), { from: body.source?.machine?.name ?? null }, (answer) => ({
       lookAt: answer.result.lookAt.map((row) => (row.target === null ? 'left-out' : row.problem !== null ? 'blocked' : (row.match ?? 'picked'))),
       blockers: answer.result.blockers.length,
     }));

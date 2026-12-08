@@ -156,6 +156,8 @@ export interface ChatLookAtPlan {
 
 /** What the target says about taking the chat (`POST /api/takeover/chat/target/plan`, read-only). */
 export interface ChatMovePlan {
+  /** D193 review: `true` when this (D193) target keeps an Everyone agent Everyone's; absent from an older target (the runner then refuses a non-admin, 403 `admin-only`). */
+  readonly everyone?: boolean;
   readonly machine: { readonly id: string; readonly name: string };
   readonly platform: string;
   readonly cli: { readonly provider: CliProviderId; readonly label: string; readonly available: boolean; readonly reason: string | null };

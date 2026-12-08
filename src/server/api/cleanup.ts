@@ -3,6 +3,7 @@ import { type CleanupRun, type CleanupScan, type CleanupSettings, parseClosedSes
 import { CleanupError, CleanupService } from '../cleanup/service.ts';
 import type { ApiContext } from '../routes.ts';
 import { isPeerRequest } from './machines.ts';
+import { EVERYONE_USER_PROFILE_ID } from '../../core/user-profiles.ts';
 
 /**
  * D84 · Clean-up (`docs/cleanup.md`, `contracts/local-api.md` → *Clean-up (D84)*).
@@ -45,6 +46,14 @@ export async function registerCleanupRoutes(app: FastifyInstance, context: ApiCo
     if (refused) return refused;
     const parsed = parseRunRequest(request.body);
     if (!parsed.ok) return reply.code(422).send({ error: 'invalid', errors: [{ field: parsed.field, message: parsed.message }] });
+    // D193 review: an agent or conversation every profile shares is deleted for good by an admin only.
+    if (context.userProfiles && !(await context.userProfiles.isAdmin(request.userProfileScope))) {
+      for (const item of parsed.value.items) {
+        if (!item.id.startsWith('ses:')) continue;
+        const session = await context.store.sessions.get(item.id.slice('ses:'.length));
+        if (session?.userProfileId === EVERYONE_USER_PROFILE_ID) return reply.code(403).send({ error: 'admin-only', message: `Every profile shares “${session.title ?? session.name}”: only an admin can delete it for good.` });
+      }
+    }
     try {
       return reply.code(202).send(await cleanup.start(parsed.value));
     } catch (error) {

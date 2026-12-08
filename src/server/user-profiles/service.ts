@@ -8,6 +8,7 @@ import { HybridClock } from '../../core/hlc.ts';
 import {
   DEFAULT_USER_PROFILE_ID,
   EVERYONE_USER_PROFILE_ID,
+  isReservedProfileName,
   type ProfileScope,
   USER_PROFILE_ACCOUNTS_SETTING,
   USER_PROFILE_COOKIE_MAX_AGE_S,
@@ -177,7 +178,7 @@ export class UserProfileService {
   async #records(): Promise<Map<string, UserProfileRecord>> {
     if (!this.#profiles) {
       this.#profiles = new Map((await this.#o.store.userProfiles.list({ includeDeleted: true })).map((record) => [record.id, record]));
-      this.#merged = new Map([...this.#profiles.values()].filter((record) => record.mergedInto).map((record) => [record.id, record.mergedInto as string]));
+      this.#merged = new Map([...this.#profiles.values()].filter((record) => record.mergedInto && record.mergedInto !== EVERYONE_USER_PROFILE_ID).map((record) => [record.id, record.mergedInto as string]));
       this.#deletedIds = new Set([...this.#profiles.values()].filter((record) => record.deletedAt).map((record) => record.id));
     }
     return this.#profiles;
@@ -714,7 +715,7 @@ export class UserProfileService {
 
   async #uniqueName(name: string, except: string | null): Promise<void> {
     // D193: "Everyone" names the shared owner of agents (not a profile): no profile takes the name.
-    if (name.toLowerCase() === 'everyone') throw new UserProfileError(409, 'name-taken', '“Everyone” is the name of the agents every profile shares: pick another name.');
+    if (isReservedProfileName(name)) throw new UserProfileError(409, 'name-taken', '“Everyone” is the name of the agents every profile shares: pick another name.');
     for (const record of (await this.#records()).values()) {
       if (record.deletedAt === null && record.id !== except && record.name.toLowerCase() === name.toLowerCase()) throw new UserProfileError(409, 'name-taken', `A profile is already called “${record.name}”.`);
     }
@@ -981,6 +982,17 @@ export class UserProfileService {
 
   #sessionsMoved: ((sessionIds: readonly string[], to: string) => void) | null = null;
 
+  #everyoneMove: ((sessionId: string, move: () => void, undo: () => void) => Promise<void>) | null = null;
+
+  /**
+   * D193 review: the awaited part of sharing an agent with Everyone (buildApp: the supervisor's
+   * `moveToProfile`): it runs `move`, settles the account and the process, and runs `undo` and throws
+   * (a {@link UserProfileError}) when it cannot.
+   */
+  onEveryoneMove(guard: ((sessionId: string, move: () => void, undo: () => void) => Promise<void>) | null): void {
+    this.#everyoneMove = guard;
+  }
+
   /**
    * D192 review: told after agents moved to another profile (Move to profile, a folder bound to a
    * profile), so an agent whose account the new profile may not use is moved to one it may.
@@ -1015,7 +1027,23 @@ export class UserProfileService {
   async moveSession(sessionId: string, body: unknown, actor?: ProfileScope): Promise<string> {
     const session = await this.#o.store.sessions.get(sessionId);
     if (!session) throw new UserProfileError(404, 'not-found', `no session ${sessionId}`);
-    const to = await this.authorizeMove(session.userProfileId ?? DEFAULT_USER_PROFILE_ID, body, actor);
+    const from = session.userProfileId ?? DEFAULT_USER_PROFILE_ID;
+    const to = await this.authorizeMove(from, body, actor);
+    if (to === EVERYONE_USER_PROFILE_ID && to !== from && this.#everyoneMove) {
+      // D193 review: into Everyone, the account (an unbound one must exist: 409 `no-account`) and the
+      // process (no profile's GitHub env) are settled before the answer; a failure moves nothing back.
+      const place = () => {
+        this.#o.store.userProfiles.setSessionProfile([sessionId], to);
+        this.noteSession(sessionId, to);
+      };
+      const undo = () => {
+        this.#o.store.userProfiles.setSessionProfile([sessionId], from);
+        this.noteSession(sessionId, from);
+      };
+      await this.#everyoneMove(sessionId, place, undo);
+      this.#o.store.db.prepare('DELETE FROM sidebar_places WHERE session_id = ?').run(sessionId);
+      return to;
+    }
     // A crew member moves with its crew, a plan's step with its plan: refused when it is one of them? Kept simple: the agent alone (its crew / plan keep theirs).
     this.#o.store.userProfiles.setSessionProfile([sessionId], to);
     this.noteSession(sessionId, to);
@@ -1102,7 +1130,8 @@ export class UserProfileService {
       const deletedAt = localId === DEFAULT_USER_PROFILE_ID ? null : wire.deletedAt;
       const next: UserProfileRecord = {
         id: localId,
-        name: wire.name,
+        // D193 review: a paired computer's profile named Everyone (one made before the name was reserved) is renamed here.
+        name: isReservedProfileName(wire.name) ? freeReservedName(wire.name, records, localId) : wire.name,
         color: userProfileColor(wire.color) ?? 'blue',
         passwordHash: wire.passwordHash,
         clock: wire.clock,
@@ -1141,7 +1170,8 @@ export class UserProfileService {
    * folds into the Default (its data re-keyed, its row gone, never synced as a delete).
    */
   async #adoptDefault(linkId: string): Promise<UserProfileRecord[]> {
-    if (linkId === this.selfWireId()) return [];
+    // D193 review: Everyone is never this computer's Default.
+    if (linkId === this.selfWireId() || linkId === EVERYONE_USER_PROFILE_ID) return [];
     const records = await this.#records();
     const copy = records.get(linkId) ?? null;
     await this.#o.store.settings.set(USER_PROFILE_SELF_WIRE_SETTING, linkId);
@@ -1253,7 +1283,8 @@ function readWire(value: unknown): UserProfileWire | null {
   const deletedAt = typeof value['deletedAt'] === 'string' ? value['deletedAt'] : null;
   // D172: whose Default it is, and on a tombstone what it was merged into (an older computer sends neither).
   const homeOf = typeof value['homeOf'] === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(value['homeOf']) ? value['homeOf'] : undefined;
-  const mergedInto = typeof value['mergedInto'] === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(value['mergedInto']) ? value['mergedInto'] : null;
+  // D193 review: Everyone is no profile: nothing is merged into it (the merge, the successor chain, a Default's adoption ignore it).
+  const mergedInto = typeof value['mergedInto'] === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(value['mergedInto']) && value['mergedInto'] !== EVERYONE_USER_PROFILE_ID ? value['mergedInto'] : null;
   // D173: an older computer sends neither: not an admin, every computer. A malformed list counts as every computer.
   const admin = value['admin'] === true;
   const computers = readComputerAccess(value['computers'] ?? null) ?? null;
@@ -1274,4 +1305,13 @@ function sameList(a: readonly string[] | null, b: readonly string[] | null): boo
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** D193 review: the name a paired computer's profile called "Everyone" takes here: "Everyone (2)", "(3)", … the first one free. */
+function freeReservedName(name: string, records: ReadonlyMap<string, UserProfileRecord>, self: string): string {
+  const taken = new Set([...records.values()].filter((record) => record.deletedAt === null && record.id !== self).map((record) => record.name.toLowerCase()));
+  for (let n = 2; ; n += 1) {
+    const candidate = `Everyone (${n})`;
+    if (!taken.has(candidate.toLowerCase())) return candidate;
+  }
 }

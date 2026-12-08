@@ -6,6 +6,8 @@ import type { ApiContext } from '../routes.ts';
 import { SupervisorError } from '../supervisor/supervisor.ts';
 import { TakeoverError } from '../takeover/service.ts';
 import { isPeerRequest } from './machines.ts';
+import { currentProfileScope } from '../user-profiles/context.ts';
+import { refuseOlderTaker } from './takeover.ts';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -62,7 +64,8 @@ export async function registerChatMoveRoutes(app: FastifyInstance, context: ApiC
     self: () => context.peers.self(),
     log: app.log,
   });
-  const runner = new ChatMoveRunner({ chats: service, takeover: context.takeover, peers: context.peers, store: context.store, log: app.log });
+  const profiles = context.userProfiles;
+  const runner = new ChatMoveRunner({ chats: service, takeover: context.takeover, peers: context.peers, store: context.store, log: app.log, ...(profiles ? { mayMoveEveryoneToOlder: () => profiles.isAdmin(currentProfileScope()) } : {}) });
   // D154: chat moves are listed with the other moves (badges, Home, a failed move's Needs-you item).
   context.moves.follow(runner);
 
@@ -114,12 +117,12 @@ export async function registerChatMoveRoutes(app: FastifyInstance, context: ApiC
   // Tests only (`SWITCHBOARD_PEER_TEST_HOOKS=1` + `SWITCHBOARD_TEST_CHAT_MOVE_UNSUPPORTED=1`): this machine answers the
   // chat routes over the peer API exactly as a Switchboard before D155 does (its listener's 403 peer-forbidden).
   const actOlder = process.env['SWITCHBOARD_PEER_TEST_HOOKS'] === '1' && process.env['SWITCHBOARD_TEST_CHAT_MOVE_UNSUPPORTED'] === '1';
-  const op = (route: string, run: (body: Record<string, unknown>) => Promise<unknown>): void => {
+  const op = (route: string, run: (body: Record<string, unknown>, request: FastifyRequest) => Promise<unknown>): void => {
     app.post(`/api/takeover/chat/${route}`, async (request, reply) => {
       if (actOlder && isPeerRequest(request)) return reply.code(403).send({ error: 'peer-forbidden', message: `POST /api/takeover/chat/${route} is not part of the peer API` });
       if (!isRecord(request.body)) return reply.code(422).send({ error: 'invalid', message: 'the body must be an object' });
       try {
-        return await run(request.body);
+        return await run(request.body, request);
       } catch (error) {
         return sendError(reply, error);
       }
@@ -146,7 +149,12 @@ export async function registerChatMoveRoutes(app: FastifyInstance, context: ApiC
     return part;
   };
 
-  op('source/inspect', (body) => service.inspect(need(body, 'chatId'), text(body['opId']) ?? undefined));
+  op('source/inspect', async (body, request) => {
+    const chatId = need(body, 'chatId');
+    // D193 review: an older runner would make an Everyone chat the mover's (an admin only).
+    await refuseOlderTaker(context, request, chatId, body['everyoneAware'] === true);
+    return service.inspect(chatId, text(body['opId']) ?? undefined);
+  });
   op('source/data', (body) => service.data(need(body, 'opId'), need(body, 'chatId')));
   op('source/data-chunk', (body) => service.readData(need(body, 'opId'), partOf(body), need(body, 'name'), typeof body['offset'] === 'number' ? body['offset'] : -1));
   op('source/release', async (body) => service.release(need(body, 'opId')));

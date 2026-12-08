@@ -4,6 +4,7 @@ import path from 'node:path';
 import { type ContextState, DEFAULT_AUTO_COMPACT, EMPTY_CONTEXT, autoCompactConfig, contextFromTranscript, readContextState, reduceContext, resolveContext } from '../../core/context-meter.ts';
 import { newestChain, parseTranscript } from '../../core/transcript-sync.ts';
 import { withoutGhTokens } from '../../core/github-binding.ts';
+import { EVERYONE_USER_PROFILE_ID } from '../../core/user-profiles.ts';
 import type { AttachWarningReason, InterruptOutcome, NewSession, SessionFreshContinue, SessionProviderSwitch, ResumeCommand, Session, SessionActivity, SessionEvent, SessionModelInput, WorkflowAgentChat } from '../../core/api.ts';
 import { BACKGROUND_SHELL_WAIT_MS, BACKGROUND_WAIT_MS, isShellTask } from '../../core/derive/background.ts';
 import { isTaskFinished, mainAgentName } from '../../core/derive/agents.ts';
@@ -626,6 +627,8 @@ interface Live {
   stopInFlight: boolean;
   /** D91: the standing instruction this process was started with (`null` = none): compared with the current one. */
   readonly instruction: string | null;
+  /** D193 review: started with a profile's GitHub environment its agent no longer has (shared with Everyone): the next reload restarts it even with the same instruction. */
+  githubStale?: boolean;
   /** D106: the process is a chat's (read-only: every permission request is refused). */
   readonly chat: boolean;
   /** The lifecycle event this spawn wrote ("Started", "Resumed", …): OpenCode's server pid is set on it once known (`#recordPid`). */
@@ -807,11 +810,76 @@ export class SessionSupervisor {
   }
 
   async #githubEnvOf(session: SessionRecord): Promise<Record<string, string>> {
+    let env: Record<string, string>;
     try {
-      return (await this.#githubEnv?.(session)) ?? {};
+      env = (await this.#githubEnv?.(session)) ?? {};
     } catch (error) {
       this.#onError(error);
-      return {};
+      env = {};
+    }
+    // D193 review: which processes run with a profile's GitHub env (an agent shared with Everyone must not keep it).
+    if (Object.keys(env).length > 0) this.#githubSpawned.add(session.id);
+    else this.#githubSpawned.delete(session.id);
+    return env;
+  }
+
+  /**
+   * D193 review: a process started with a profile's GitHub environment restarts (a standing-instruction
+   * reload: idle now, else after its turn) so it runs with its agent's environment now (an Everyone agent:
+   * none). No such process: nothing to do.
+   */
+  async restartWithoutGitHub(sessionId: string): Promise<void> {
+    const live = this.#live.get(sessionId);
+    if (!live || !this.#githubSpawned.has(sessionId)) return;
+    live.githubStale = true;
+    await this.reloadInstruction(sessionId);
+  }
+
+  /** D193 review: the sessions whose last spawn got a profile's GitHub environment (D190). */
+  readonly #githubSpawned = new Set<string>();
+
+  /**
+   * D193 review · an agent moving to profile `to` (Everyone: `everyone`), awaited before the move
+   * answers: when its account is one `to` may not use, the account `to`'s rule picks must exist
+   * (409 `no-account` otherwise, nothing moved) and the agent must be able to switch (`detached` /
+   * `switching` refused, nothing moved). Then `move` runs (the profile changes) and the agent
+   * switches account, or, with no switch but a process started with a profile's GitHub environment,
+   * restarts (as a standing-instruction reload: idle now, else after its turn) so it runs without it.
+   * A switch or restart that fails runs `undo` and throws.
+   */
+  async moveToProfile(sessionId: string, to: string, options: Pick<AccountSwitchOptions, 'handoverDir'>, move: () => void | Promise<void>, undo: () => void | Promise<void>): Promise<void> {
+    const accounts = this.#accounts;
+    const session = await this.#get(sessionId);
+    const current = session.profileId ?? defaultProfileId(session.provider);
+    let target: string | null = null;
+    if (accounts && !session.hooked && !(await accounts.usableBy(session.profileId, session.provider, to))) {
+      try {
+        target = (await this.#accountFor(session.provider, null, to)) ?? defaultProfileId(session.provider);
+      } catch (error) {
+        // No account `to` may use (none unbound, or the only one off): the move is refused.
+        if (error instanceof SupervisorError) throw new SupervisorError('no-account', `no ${CLI_LABELS[session.provider]} account it may use: ${error.message}`);
+        throw error;
+      }
+      // The rule's fallback (the Default) must be one it may use too: on, of its CLI, bound to no other profile.
+      const account = await accounts.find(target);
+      if (!account || !account.enabled || account.cli !== session.provider || !(await accounts.usableBy(target, session.provider, to))) {
+        throw new SupervisorError('no-account', `no ${CLI_LABELS[session.provider]} account it may use: every one is off or bound to a profile`);
+      }
+      if (target === current) target = null;
+      else if (session.closedAt === null) {
+        if (!session.attached) throw new SupervisorError('detached', 'the session continues in a terminal; attach it first');
+        this.#assertNotSwitching(session);
+      }
+    }
+    const restart = target === null && this.#githubSpawned.has(sessionId) && this.#live.has(sessionId) && session.closedAt === null;
+    await move();
+    try {
+      // A closed agent keeps its account until it is reopened (the resume backstop switches it then).
+      if (target !== null && session.closedAt === null) await this.switchAccount(sessionId, target, { reason: 'its account belongs to another profile', handoverDir: options.handoverDir });
+      else if (restart) await this.restartWithoutGitHub(sessionId);
+    } catch (error) {
+      await undo();
+      throw error;
     }
   }
 
@@ -1875,7 +1943,7 @@ export class SessionSupervisor {
       return 'not-running';
     }
     // Team (D100) hook: the charter is part of the instruction a process runs.
-    if (live.instruction === (await sessionInstruction(this.#store, session))) {
+    if (live.instruction === (await sessionInstruction(this.#store, session)) && live.githubStale !== true) {
       if (wasPending) await this.#emitSession(sessionId);
       return 'current';
     }
@@ -3426,6 +3494,10 @@ export class SessionSupervisor {
     // D14: a session always runs in its own stored cwd (its folder or its repo worktree), never a global root.
     const cwd = session.cwd;
     if (!cwd) throw new SupervisorError('folder-missing', `the session ${session.name} has no working folder`);
+    // D193 review backstop: an Everyone agent never runs on an account bound to a profile (a resume, a restart, a respawn).
+    if (session.userProfileId === EVERYONE_USER_PROFILE_ID && this.#accounts && !(await this.#accounts.usableBy(session.profileId, session.provider, EVERYONE_USER_PROFILE_ID))) {
+      throw new SupervisorError('bound-elsewhere', `${session.title ?? session.name} is shared with every profile but its account belongs to one profile: switch it to an account bound to no profile first`);
+    }
     // D106: a chat runs in the CLI's plan mode from its first spawn to its last; a session in D6's mode.
     const permissionMode = session.kind === 'chat' ? CHAT_PERMISSION_MODE : DEFAULT_PERMISSION_MODE;
     let prepared =

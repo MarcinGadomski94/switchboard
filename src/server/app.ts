@@ -81,7 +81,10 @@ import { BackupService, type BackupServiceOptions } from './backup/service.ts';
 import { defaultSecretStore } from './team/access/secret-store.ts';
 import { Scheduler, scheduleRunnerFor } from './schedules/scheduler.ts';
 import { registerSecurity } from './security.ts';
-import { UserProfileService } from './user-profiles/service.ts';
+import { UserProfileError, UserProfileService } from './user-profiles/service.ts';
+import { SupervisorError } from './supervisor/supervisor.ts';
+import { currentProfileScope } from './user-profiles/context.ts';
+import { EVERYONE_USER_PROFILE_ID } from '../core/user-profiles.ts';
 import { type ProfileScopeResolvers, registerProfileScope } from './user-profiles/scope.ts';
 import { closeSession } from './sessions/close.ts';
 import { listInbox, registerInboxAccountOwner } from './inbox/wire.ts';
@@ -479,12 +482,29 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     fromRemote: (machineId, id) => userProfiles.fromRemote(machineId, id),
   });
   // D192 review: an agent moved to another profile leaves an account that profile may not use.
-  userProfiles.onSessionsMoved((sessionIds) => {
+  userProfiles.onSessionsMoved((sessionIds, to) => {
     for (const id of sessionIds) {
-      void supervisor.keepAccountUsable(id, { handoverDir: path.join(config.dataDir, 'handovers') }).catch((error: unknown) => app.log.warn({ err: error, sessionId: id }, 'could not move the agent to an account of its new profile'));
+      // D193 review: an agent shared with Everyone along with its crew also drops a profile's GitHub environment.
+      const after = (): Promise<void> => (to === EVERYONE_USER_PROFILE_ID ? supervisor.restartWithoutGitHub(id) : Promise.resolve());
+      void supervisor
+        .keepAccountUsable(id, { handoverDir: path.join(config.dataDir, 'handovers') })
+        .then(after)
+        .catch((error: unknown) => app.log.warn({ err: error, sessionId: id }, 'could not move the agent to an account of its new profile'));
     }
   });
-  app.addHook('onClose', async () => userProfiles.onSessionsMoved(null));
+  // D193 review: sharing an agent with Everyone settles its account and process before answering.
+  userProfiles.onEveryoneMove(async (sessionId, move, undo) => {
+    try {
+      await supervisor.moveToProfile(sessionId, EVERYONE_USER_PROFILE_ID, { handoverDir: path.join(config.dataDir, 'handovers') }, move, undo);
+    } catch (error) {
+      if (error instanceof SupervisorError) throw new UserProfileError(409, error.code, error.code === 'no-account' ? 'No account bound to no profile can run it: an agent every profile shares runs only on those. Unbind an account (Settings › Accounts) first.' : error.message);
+      throw error;
+    }
+  });
+  app.addHook('onClose', async () => {
+    userProfiles.onSessionsMoved(null);
+    userProfiles.onEveryoneMove(null);
+  });
   // D192: an account's Inbox items go to the profile it is bound to.
   const offInboxOwner = registerInboxAccountOwner(options.store, (accountId) => accounts.ownerOf(accountId));
   app.addHook('onClose', async () => {
@@ -813,7 +833,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const takeover = new TakeoverService({ store: options.store, config, supervisor, hooks, worktrees, folders, accounts, clis, questions, todos, loops: loopService, self: () => peers.self(), log: app.log });
   loopService.useTakeover((sessionId) => takeover.isTakingOver(sessionId));
   // The move log (docs/peers.md → The move log): each step on the machine that runs it, the run's start and outcome on the initiating one.
-  const takeoverRunner = new TakeoverRunner({ service: takeover, peers, log: app.log });
+  // D193 review: an Everyone agent goes to an older computer (which would make it the mover's) for an admin only.
+  const takeoverRunner = new TakeoverRunner({ service: takeover, peers, log: app.log, mayMoveEveryoneToOlder: () => userProfiles.isAdmin(currentProfileScope()) });
   // D154: the moves list (this machine's take-overs, live on /hub, kept across a restart; a failure raises a Needs-you item).
   const moves = new MoveLog({ runner: takeoverRunner, store: options.store, bus, peers, systemItems });
   app.addHook('onReady', async () => {

@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { ApiContext } from '../routes.ts';
 import { startNewSession } from '../sessions/start.ts';
 import { toSession } from '../sessions/wire.ts';
+import { currentProfileScope } from '../user-profiles/context.ts';
 import { registerAccessRoutes } from './access/routes.ts';
 import { registerTeamRoutes } from './routes.ts';
 import { TeamService } from './service.ts';
@@ -39,6 +40,7 @@ export async function installTeam(app: FastifyInstance, context: TeamAppContext)
       return outcome.ok ? { ok: true, sessionId: outcome.record.id } : { ok: false, status: outcome.status, body: outcome.body };
     },
     // D193: a crew shared with Everyone (or moved out of it): its members' agents here follow, and the lists hear it.
+    isAdmin: async () => (context.userProfiles ? context.userProfiles.isAdmin(currentProfileScope()) : true),
     moveSessions: async (sessionIds, to) => {
       context.userProfiles?.moveSessionsTo(sessionIds, to);
       for (const id of sessionIds) {

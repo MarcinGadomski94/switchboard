@@ -26,6 +26,7 @@ import type { Store } from '../db/store.ts';
 import type { PeerService } from '../peers/service.ts';
 import { type ChunkAnswer, type OpAnswer, TakeoverError, type TakeoverService } from '../takeover/service.ts';
 import type { ChatMoveService } from './move-service.ts';
+import { OLDER_TARGET_MESSAGE } from '../user-profiles/everyone.ts';
 
 /**
  * D155 (`docs/peers.md` → *Moving a chat (D155)*): the **initiating** machine's
@@ -94,7 +95,8 @@ function peerEndpoint(peers: PeerService, machineId: string, machineName: () => 
   };
   return {
     machineId,
-    inspect: (chatId, opId) => call('/chat/source/inspect', { chatId, ...(opId ? { opId } : {}) }),
+    // D193 review: `everyoneAware`: this runner keeps an Everyone chat Everyone's.
+    inspect: (chatId, opId) => call('/chat/source/inspect', { chatId, everyoneAware: true, ...(opId ? { opId } : {}) }),
     stop: (opId, chatId) => call('/source/stop', { opId, sessionId: chatId }),
     files: (opId) => call('/source/files', { opId }),
     readChunk: (opId, name, offset) => call('/source/chunk', { opId, name, offset }),
@@ -152,6 +154,8 @@ export interface ChatMoveRunnerOptions {
   readonly onError?: (error: unknown) => void;
   /** The move log's start and outcome lines (`docs/peers.md` → *The move log*); default: none. */
   readonly log?: MoveLogSink;
+  /** D193 review: whether the request's profile may move an Everyone chat to an older computer (an admin); default: yes (no profiles). */
+  readonly mayMoveEveryoneToOlder?: () => Promise<boolean>;
 }
 
 /** The initiating machine's chat-move runner (`docs/peers.md` → *Moving a chat (D155)*). */
@@ -162,6 +166,7 @@ export class ChatMoveRunner {
   readonly #store: Store;
   readonly #onError: (error: unknown) => void;
   readonly #log: MoveLogSink;
+  readonly #mayMoveEveryoneToOlder: () => Promise<boolean>;
   readonly #listeners = new Set<TakeoverRunListener>();
   readonly #runs = new Map<string, RunState>();
 
@@ -172,6 +177,7 @@ export class ChatMoveRunner {
     this.#store = options.store;
     this.#onError = options.onError ?? ((error) => console.error('switchboard chat move:', error));
     this.#log = options.log ?? SILENT_MOVE_LOG;
+    this.#mayMoveEveryoneToOlder = options.mayMoveEveryoneToOlder ?? (async () => true);
   }
 
   async #machineName(id: string): Promise<string> {
@@ -237,6 +243,7 @@ export class ChatMoveRunner {
     const lookAt: Record<string, string | null> = {};
     for (const row of target.lookAt) lookAt[row.source] = row.target;
     const blockers = [...source.blockers, ...target.blockers];
+    if (source.everyone === true && target.everyone !== true && !(await this.#mayMoveEveryoneToOlder())) blockers.push(OLDER_TARGET_MESSAGE);
     return { source, target, lookAt, remembered, ok: blockers.length === 0, blockers };
   }
 
@@ -376,6 +383,8 @@ export class ChatMoveRunner {
       const plan = (await target.plan({ source: inspected, lookAt: choice, opId })).result;
       targetName = plan.machine.name;
       if (plan.blockers.length > 0) throw new TakeoverError(409, 'blocked', plan.blockers.join('; '));
+      // D193 review: an older target would make an Everyone chat the mover's: an admin only.
+      if (inspected.everyone === true && plan.everyone !== true && !(await this.#mayMoveEveryoneToOlder())) throw new TakeoverError(403, 'admin-only', OLDER_TARGET_MESSAGE);
       const kept = plan.lookAt.filter((row) => row.target !== null).length;
       set('checks', 'done', `${plan.cli.label} on ${plan.account.name}; ${kept} of ${plan.lookAt.length} folder${plan.lookAt.length === 1 ? '' : 's'} to look at`);
 

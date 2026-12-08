@@ -26,6 +26,22 @@ export function isEveryone(id: string | null | undefined): boolean {
   return id === EVERYONE_USER_PROFILE_ID;
 }
 
+/**
+ * D193 review: whether a profile name reads as "Everyone" (reserved for the shared owner): compared
+ * after NFKC normalisation (full-width and compatibility letters), without invisible format
+ * characters (zero-width spaces and joiners, the BOM), surrounding spaces and trailing punctuation,
+ * case-insensitively. "Everyone!", "Ｅｖｅｒｙｏｎｅ" and "Every​one" all are.
+ */
+export function isReservedProfileName(name: string): boolean {
+  const plain = name
+    .normalize('NFKC')
+    .replace(/[\p{Cf}​-‍⁠﻿]/gu, '')
+    .trim()
+    .replace(/[\p{P}\p{S}\s]+$/u, '')
+    .toLowerCase();
+  return plain === EVERYONE_USER_PROFILE_ID;
+}
+
 /** The settings key of each profile's default account per CLI on this computer (`{ <profile>: { <cli>: <cli profile id> } }`). */
 export const USER_PROFILE_ACCOUNTS_SETTING = 'userProfiles.defaultAccounts';
 

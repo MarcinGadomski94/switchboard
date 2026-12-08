@@ -11,6 +11,8 @@ import { stashTargetsOf } from '../../core/move-worktrees.ts';
 import { overwriteTargetsOf } from '../../core/move-overwrite.ts';
 import { cleanupSourceOf } from '../../core/source-cleanup.ts';
 import { isPeerRequest } from './machines.ts';
+import { EVERYONE_USER_PROFILE_ID } from '../../core/user-profiles.ts';
+import { OLDER_TARGET_MESSAGE } from '../user-profiles/everyone.ts';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -159,11 +161,11 @@ export async function registerTakeoverRoutes(app: FastifyInstance, context: ApiC
 
   // ── the peer API: one end's operations ────────────────────────────────
 
-  const op = (route: string, run: (body: Record<string, unknown>, reply: FastifyReply) => Promise<unknown>): void => {
+  const op = (route: string, run: (body: Record<string, unknown>, reply: FastifyReply, request: FastifyRequest) => Promise<unknown>): void => {
     app.post(`/api/takeover/${route}`, async (request, reply) => {
       if (!isRecord(request.body)) return invalid(reply, 'body', 'the body must be an object');
       try {
-        return await run(request.body, reply);
+        return await run(request.body, reply, request);
       } catch (error) {
         return sendError(reply, error);
       }
@@ -181,7 +183,11 @@ export async function registerTakeoverRoutes(app: FastifyInstance, context: ApiC
   };
 
   // `opId` (optional): the run this check belongs to, for the move log (`docs/peers.md` → *The move log*).
-  op('source/inspect', (body) => takeover.inspect(need(body, 'sessionId'), text(body['opId']) ?? undefined));
+  op('source/inspect', async (body, _reply, request) => {
+    const sessionId = need(body, 'sessionId');
+    await refuseOlderTaker(context, request, sessionId, body['everyoneAware'] === true);
+    return takeover.inspect(sessionId, text(body['opId']) ?? undefined);
+  });
   op('source/stop', (body) => takeover.stop(need(body, 'opId'), need(body, 'sessionId')));
   op('source/capture', (body) => takeover.capture(need(body, 'opId'), excludeReposOf(body['excludeRepos']) ?? []));
   op('source/stop-terminal', (body) => takeover.stopTerminal(need(body, 'opId')));
@@ -275,4 +281,16 @@ export async function registerTakeoverRoutes(app: FastifyInstance, context: ApiC
       return sendError(reply, error);
     }
   });
+}
+
+/**
+ * D193 review: an older runner (no `everyoneAware`) would make an Everyone agent or chat the
+ * mover's on its computer: refused (403 `admin-only`) unless the asking profile is an admin.
+ */
+export async function refuseOlderTaker(context: Pick<ApiContext, 'store' | 'userProfiles'>, request: FastifyRequest, sessionId: string, aware: boolean): Promise<void> {
+  if (aware) return;
+  const record = await context.store.sessions.get(sessionId);
+  if (record?.userProfileId !== EVERYONE_USER_PROFILE_ID) return;
+  if (!context.userProfiles || (await context.userProfiles.isAdmin(request.userProfileScope))) return;
+  throw new TakeoverError(403, 'admin-only', OLDER_TARGET_MESSAGE);
 }

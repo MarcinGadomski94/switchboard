@@ -30,6 +30,16 @@ export function readShareChoice(body: unknown, scope: ProfileScope): ShareChoice
  * account is one Everyone may use (an unbound one, D192), and only saved folders every profile can
  * use are offered (a folder bound to a profile is not, ASSUMED D193-folder).
  */
+/** D193 review: a target's plan answer marked as keeping an Everyone agent Everyone's (an older target never marks it). */
+export function withEveryone<T extends { readonly result: object }>(answer: T, everyone: boolean): T {
+  // Tests only (`SWITCHBOARD_PEER_TEST_HOOKS=1` + `SWITCHBOARD_TEST_NO_EVERYONE=1`): this computer plans like one before D193.
+  if (process.env['SWITCHBOARD_PEER_TEST_HOOKS'] === '1' && process.env['SWITCHBOARD_TEST_NO_EVERYONE'] === '1') return answer;
+  return everyone ? { ...answer, result: { ...answer.result, everyone: true } } : answer;
+}
+
+/** D193 review: the refusal of an Everyone agent's or chat's move to a computer that would make it the mover's. */
+export const OLDER_TARGET_MESSAGE = 'That computer’s Switchboard is older and would make this shared agent yours: only an admin can move it there. Update that computer first.';
+
 export function startForChoice<T>(choice: { readonly everyone: boolean }, work: () => Promise<T>): Promise<T> {
   return choice.everyone ? runInProfileScope(EVERYONE_USER_PROFILE_ID, work) : work();
 }

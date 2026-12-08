@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { access, constants } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { scopeSees } from '../../core/user-profiles.ts';
 import {
   TERMINAL_IDLE_MS,
   TERMINAL_MAX_OPEN,
@@ -215,11 +216,10 @@ export class TerminalService {
     for (const terminal of this.#terminals.values()) if (terminal.owner === from) terminal.owner = to;
   }
 
-  /** Whether scope `scope` sees terminal `terminal` (`'*'`: everything; else its own profile's). */
+  /** Whether scope `scope` sees terminal `terminal` (`'*'`: everything; else its own profile's; D193: an Everyone terminal, such as an Everyone agent's CLI mode, every profile's). */
   #sees(scope: string | null, terminal: Terminal): boolean {
-    if (scope === '*') return true;
-    if (scope === null) return false;
-    return terminal.owner === scope;
+    if (terminal.owner === null) return scope === '*';
+    return scopeSees(scope, terminal.owner);
   }
 
   #info(terminal: Terminal): TerminalInfo {

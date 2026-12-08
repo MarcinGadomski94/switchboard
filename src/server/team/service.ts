@@ -136,6 +136,8 @@ export interface TeamServiceOptions {
   readonly startSession?: (body: unknown, beforeSpawn: (sessionId: string) => Promise<void>) => Promise<{ readonly ok: true; readonly sessionId: string } | { readonly ok: false; readonly status: number; readonly body: unknown }>;
   /** D193: moves this computer's sessions to a profile (a crew shared with Everyone, or moved out of it: its members' agents follow). */
   readonly moveSessions?: (sessionIds: readonly string[], to: string) => Promise<void>;
+  /** D193 review: whether the current request's profile is an admin (an Everyone crew's delete); absent: yes. */
+  readonly isAdmin?: () => Promise<boolean>;
   readonly now?: () => number;
   /** D100-T2: the keychain access values go to (default: this OS's, or the in-memory one under tests). */
   readonly secretStore?: SecretStore;
@@ -963,6 +965,8 @@ export class TeamService {
    */
   async deleteTeam(id: string): Promise<{ readonly ok: true; readonly returned: number }> {
     const team = this.#team(id);
+    // D193 review: a crew every profile shares is deleted by an admin only.
+    if (team.userProfileId === EVERYONE_USER_PROFILE_ID && this.#o.isAdmin && !(await this.#o.isAdmin())) throw new TeamError(403, 'admin-only', 'Every profile shares this crew: only an admin can delete it.');
     // Any team, the first one too, while another one remains (D100 follow-up 2026-10-14, the developer's ruling).
     if (this.#teams().length <= 1) throw new TeamError(409, 'last-team', 'the last team cannot be deleted: create another team first, or return its members');
     const members = this.#teamMembers(team.id);

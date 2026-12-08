@@ -9,6 +9,7 @@ import type { FolderService } from '../folders/service.ts';
 import type { PeerService } from '../peers/service.ts';
 import { CLOSE_PEER_UNREACHABLE, pipeToPeer, serveTerminalSocket } from '../terminals/socket.ts';
 import { TerminalError, type TerminalProgram, type TerminalService, availableShells, resolveShell } from '../terminals/service.ts';
+import { EVERYONE_USER_PROFILE_ID } from '../../core/user-profiles.ts';
 
 /**
  * D170 · the terminals' routes (`docs/terminals.md`, contract → *Terminals*), every one behind the
@@ -149,8 +150,9 @@ export async function registerTerminalRoutes(
       if (!program) throw new TerminalError(422, 'no-shell', `${shell} is not installed on this computer.`);
       const { cols, rows } = terminalSize(body['cols'], body['rows']);
       const owner = scope === '*' ? (record.userProfileId ?? null) : scope;
-      // D190: the agent's profile's GitHub account, as the agent itself has.
-      const env = owner ? await githubEnvOf(owner) : {};
+      // D190: the agent's profile's GitHub account, as the agent itself has. D193 review: an Everyone agent has none (its folder is
+      // writable by every profile, so no profile's GitHub sign-in goes into a shell there), like the agent itself.
+      const env = owner && record.userProfileId !== EVERYONE_USER_PROFILE_ID ? await githubEnvOf(owner) : {};
       const info = await terminals.create({ program, cwd, owner, cols, rows, env, unset: env['GH_CONFIG_DIR'] ? GH_TOKEN_ENV_KEYS : [], agent: { sessionId: request.params.id, closeUnattendedMs: options.agentTerminalGraceMs ?? AGENT_TERMINAL_GRACE_MS } });
       return reply.code(201).header('cache-control', 'no-store').send(info);
     } catch (error) {

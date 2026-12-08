@@ -1,6 +1,6 @@
 import { CHAT_TAKEOVER_REFUSAL } from '../../core/chats.ts';
 import { isEveryone } from '../../core/user-profiles.ts';
-import { startForChoice } from '../user-profiles/everyone.ts';
+import { startForChoice, withEveryone } from '../user-profiles/everyone.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { type FileHandle, chmod, copyFile, mkdir, open, readFile, readdir, realpath, rm, stat } from 'node:fs/promises';
 import os from 'node:os';
@@ -456,7 +456,7 @@ export class TakeoverService {
    */
   async plan(body: Pick<TargetBody, 'source' | 'clonePaths' | 'placement' | 'stashTargets' | 'overwriteTargets' | 'conversationOnly'> & { readonly opId?: string }): Promise<OpAnswer<TargetPlan>> {
     // D193: an Everyone agent's move plans and lands in the Everyone scope (its account, its folders, the new session's owner).
-    return this.#moveLog.step(moveLogRunId(body.opId), 'plan', 'target', () => startForChoice({ everyone: body.source?.everyone === true }, () => this.#plan(body)), { from: body.source.machine.name, ...(body.conversationOnly === true ? { conversationOnly: true } : {}) }, (answer) => ({
+    return this.#moveLog.step(moveLogRunId(body.opId), 'plan', 'target', () => startForChoice({ everyone: body.source?.everyone === true }, async () => withEveryone(await this.#plan(body), body.source?.everyone === true)), { from: body.source.machine.name, ...(body.conversationOnly === true ? { conversationOnly: true } : {}) }, (answer) => ({
       repos: answer.result.repos.map((repo) => `${repo.name}:${repo.action}`),
       blockers: answer.result.blockers.length,
       ...(answer.result.blockers.length > 0 ? { reason: moveLogReason(answer.result.blockers.join('; ')) } : {}),

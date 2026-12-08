@@ -79,6 +79,13 @@ export interface ProfileScopeResolvers {
 const BODY_KEYED: ReadonlyArray<readonly [string, string, string]> = [
   ['/api/sidebar/place', 'POST', 'sessionId'],
   ['/api/team/members', 'POST', 'sessionId'],
+  // D193 review: moving an agent or a chat to another computer (and the preview), and a paired runner's look at it, name it in the body.
+  ['/api/takeover', 'POST', 'sessionId'],
+  ['/api/takeover/preview', 'POST', 'sessionId'],
+  ['/api/takeover/chat', 'POST', 'chatId'],
+  ['/api/takeover/chat/preview', 'POST', 'chatId'],
+  ['/api/takeover/source/inspect', 'POST', 'sessionId'],
+  ['/api/takeover/chat/source/inspect', 'POST', 'chatId'],
 ];
 
 type Kind = 'session' | 'plan' | 'member' | 'team' | 'inbox' | 'batch' | 'artifact' | 'schedule' | 'move' | 'folder';

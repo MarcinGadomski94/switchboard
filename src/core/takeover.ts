@@ -299,6 +299,8 @@ export interface RepoResolution {
 
 /** What the target machine says about a take-over (`POST /api/takeover/target/plan`). */
 export interface TargetPlan {
+  /** D193 review: `true` when this (D193) target keeps an Everyone agent Everyone's; absent from an older target (the runner then refuses a non-admin, 403 `admin-only`). */
+  readonly everyone?: boolean;
   readonly machine: { readonly id: string; readonly name: string };
   readonly platform: string;
   /** The CLI the session continues on, and whether it can run here. */
