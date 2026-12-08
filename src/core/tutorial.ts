@@ -2424,6 +2424,15 @@ export const WHATS_NEW: readonly WhatsNewFeature[] = [
         v2Route: '/',
         missing: 'The Everyone group shows in the rail once an agent is shared.',
       },
+      {
+        id: 'crew',
+        title: 'Share a crew',
+        what: 'A whole crew can be shared too: ⋯ › Move crew to profile › Everyone. Every profile then sees the crew (marked Everyone) and works with its teammates, whose agents become shared agents on accounts bound to no profile. Only an admin moves a shared crew back to one profile.',
+        todo: ['Open Crews and a crew’s ⋯ menu.'],
+        anchors: ['v2-crew-menu'],
+        v2Route: '/crews',
+        missing: 'Open Crews: each crew’s ⋯ menu has Move crew to profile once Crews is on.',
+      },
     ],
   },
 ];

@@ -391,6 +391,8 @@ export interface TeamSummary {
   readonly roster?: readonly TeamRosterEntry[];
   /** D100 follow-up 2026-10-16: the sidebar shows the team folded to its row (remembered per install; absent / `false` = expanded). */
   readonly collapsed?: boolean;
+  /** D165 / D193: the crew's profile (`everyone`: every profile's crew, marked Everyone). Additive: absent from an older answer. */
+  readonly userProfileId?: string;
 }
 
 /**

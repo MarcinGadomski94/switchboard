@@ -297,7 +297,7 @@ Ruling 2026-10-14 (q4) asked for a confirmation an agent cannot give: an agent r
 
 ## Agents for Everyone (D193)
 
-`docs/profiles.md` → *Everyone (D193)*. An Everyone agent is visible to and usable by every profile on this computer and every paired one (read, message, answer, stop, archive): sharing one with Everyone exposes its transcript and lets every profile drive it. Any profile may share its own; only an admin takes one back to a profile (403 `admin-only`). It runs only on accounts bound to no profile, so a profile's bound account is never used by an agent other profiles drive. `everyone` is a reserved id: no profile record, cookie, device or peer record can take it. Like profiles themselves this is separation of everyday use, not isolation.
+`docs/profiles.md` → *Everyone (D193)*. An Everyone agent is visible to and usable by every profile on this computer and every paired one (read, message, answer, stop, archive): sharing one with Everyone exposes its transcript and lets every profile drive it. Any profile may share its own; only an admin takes one back to a profile (403 `admin-only`). It runs only on accounts bound to no profile, so a profile's bound account is never used by an agent other profiles drive. A crew shared with Everyone (same rules: any profile shares its own, only an admin takes one back) makes every teammate an Everyone agent, including an agent later adopted into it: adopting is sharing. `everyone` is a reserved id: no profile record, cookie, device or peer record can take it. Like profiles themselves this is separation of everyday use, not isolation.
 
 ## Terminals (D170)
 

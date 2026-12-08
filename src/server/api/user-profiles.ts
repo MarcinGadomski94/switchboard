@@ -2,6 +2,8 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { UserProfilesView } from '../../core/user-profiles.ts';
 import type { ApiContext } from '../routes.ts';
 import { toSession } from '../sessions/wire.ts';
+import { teamServiceOf } from '../team/install.ts';
+import { TeamError } from '../team/service.ts';
 import { UserProfileError, type UserProfileService } from '../user-profiles/service.ts';
 
 /**
@@ -19,6 +21,9 @@ import { UserProfileError, type UserProfileService } from '../user-profiles/serv
  *   `{ survivor, mergedAway }`: two profiles become one on purpose; `keep.*` is `'a'` or `'b'`.
  * - `PUT /api/sessions/{id}/user-profile` `{ userProfileId, password? }` → moves the agent (a paired computer's
  *   agent: on its computer, through the peer API).
+ * - D193: `PUT /api/team/teams/{id}/user-profile` `{ userProfileId, password? }` → `{ teamId, userProfileId, moved }`:
+ *   a crew shared with Everyone (`"everyone"`, no password) or, by an admin only, moved out of it (403 `admin-only`);
+ *   its members' agents follow.
  *
  * - D173: `PUT /api/user-profiles/{id}/admin { admin, adminPassword }` and `PUT /api/user-profiles/{id}/access
  *   { computers: 'all' | [machine ids], adminPassword }` → the profile (403 `not-admin`, 409 `last-admin` /
@@ -115,6 +120,21 @@ export async function registerUserProfileRoutes(app: FastifyInstance, context: A
       const { profile, cookie } = await service.switchTo(request.body);
       return reply.header('set-cookie', service.serializeCookie(cookie)).header('cache-control', 'no-store').send(profile);
     } catch (error) {
+      return send(reply, error);
+    }
+  });
+
+  // D193: a crew shared with Everyone, or (an admin) moved to a profile; the id guard let only the caller's own or an Everyone crew through.
+  app.put<{ Params: { teamId: string } }>('/api/team/teams/:teamId/user-profile', async (request, reply) => {
+    try {
+      const team = teamServiceOf(app);
+      const from = team?.teamProfile(request.params.teamId) ?? null;
+      if (!team || from === null) return reply.code(404).header('cache-control', 'no-store').send({ error: 'not-found', message: `no crew ${request.params.teamId}` });
+      const to = await service.authorizeMove(from, request.body, request.userProfileScope, 'a crew');
+      const moved = await team.setTeamProfile(request.params.teamId, to);
+      return { teamId: request.params.teamId, userProfileId: to, moved };
+    } catch (error) {
+      if (error instanceof TeamError) return reply.code(error.status).header('cache-control', 'no-store').send({ error: error.code, message: error.message });
       return send(reply, error);
     }
   });

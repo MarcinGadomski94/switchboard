@@ -6,6 +6,7 @@ import { everyoneAgents, isEveryoneAgent } from '../../src/web/v2/shared/everyon
 /** D193 · the rail's Everyone group and the "Everyone" tag on lists. */
 
 const ROW = '../../src/web/v2/shared/agent-row.tsx';
+const CREWS = '../../src/web/v2/crews/CrewsPage.tsx';
 
 const at = (id: string, userProfileId: string | undefined, lastActivityAt: string | null, closedAt: string | null = null) => ({ id, userProfileId, createdAt: '2026-01-01T00:00:00Z', lastActivityAt, closedAt });
 
@@ -28,5 +29,12 @@ describe('D193 · Everyone in the UI', () => {
     const { EveryoneTag } = (await import(/* @vite-ignore */ ROW)) as { EveryoneTag: (props: Record<string, unknown>) => ReturnType<typeof createElement> };
     expect(renderToStaticMarkup(createElement(EveryoneTag, { session: { userProfileId: 'everyone' } }))).toContain('data-testid="v2-everyone-tag"');
     expect(renderToStaticMarkup(createElement(EveryoneTag, { session: { userProfileId: 'ann' } }))).toBe('');
+  });
+
+  it('a crew every profile shares is tagged Everyone on the Crews and crew pages', async () => {
+    const { EveryoneCrewTag } = (await import(/* @vite-ignore */ CREWS)) as { EveryoneCrewTag: (props: Record<string, unknown>) => ReturnType<typeof createElement> };
+    expect(renderToStaticMarkup(createElement(EveryoneCrewTag, { crew: { userProfileId: 'everyone' } }))).toContain('data-testid="v2-crew-everyone"');
+    expect(renderToStaticMarkup(createElement(EveryoneCrewTag, { crew: { userProfileId: 'ann' } }))).toBe('');
+    expect(renderToStaticMarkup(createElement(EveryoneCrewTag, { crew: {} }))).toBe('');
   });
 });

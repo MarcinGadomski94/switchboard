@@ -143,7 +143,8 @@ An agent or conversation can belong to **Everyone** instead of one profile: `Ses
 - **Its account.** Only accounts bound to no profile (D192): an Everyone start picks among them, and moving an agent into Everyone moves it off a bound account (`keepAccountUsable`).
 - **Folders.** An Everyone start sees only the saved folders bound to no profile, and binding a folder to a profile (D169) never moves an Everyone agent (ASSUMED D193-folder).
 - **Insights** count Everyone agents for every profile (ASSUMED D193-insights).
-- **Deleting / merging a profile** never touches Everyone agents.
+- **Crews** (ruling 2026-12-08): a crew can be Everyone's too (`TeamRecord.userProfileId` `everyone`). Any profile shares its own from the crew's ⋯ › **Move crew to profile** › Everyone (`PUT /api/team/teams/{id}/user-profile`, no password); only an admin moves an Everyone crew to a profile. Every profile sees it (Crews and the crew page tag it **Everyone**) and works with its teammates. Its teammates' agents are Everyone agents: sharing the crew moves them there (each computer its own, also when the record arrives from a paired one), an agent adopted into it becomes Everyone's, a new teammate starts in the Everyone scope (unbound accounts only); an admin's move to a profile takes the Everyone teammates with it.
+- **Deleting / merging / repairing a profile** never touches Everyone agents or crews.
 - **Paired computers:** `docs/peers.md` → *Everyone (D193)*.
 
 ## The machine's, by design

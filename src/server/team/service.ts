@@ -99,8 +99,9 @@ import { memoryMemberMoved } from '../memory/hooks.ts';
 import { peerCall } from './peer-call.ts';
 import { computeSuggestions, type TeamSuggestion } from './suggestions.ts';
 import type { UsageReadingRecord } from '../db/repos/usage.ts';
-import { DEFAULT_USER_PROFILE_ID } from '../../core/user-profiles.ts';
+import { DEFAULT_USER_PROFILE_ID, EVERYONE_USER_PROFILE_ID } from '../../core/user-profiles.ts';
 import { currentProfileForCreate } from '../user-profiles/context.ts';
+import { startForChoice } from '../user-profiles/everyone.ts';
 
 /** A refusal of a Team operation (`{ error: code, message }` with `status`). */
 export class TeamError extends Error {
@@ -133,6 +134,8 @@ export interface TeamServiceOptions {
   readonly isHooked: (sessionId: string) => Promise<boolean>;
   /** Starts a new session (`POST /api/sessions`'s logic) and runs `beforeSpawn` once it is stored, before its process starts. */
   readonly startSession?: (body: unknown, beforeSpawn: (sessionId: string) => Promise<void>) => Promise<{ readonly ok: true; readonly sessionId: string } | { readonly ok: false; readonly status: number; readonly body: unknown }>;
+  /** D193: moves this computer's sessions to a profile (a crew shared with Everyone, or moved out of it: its members' agents follow). */
+  readonly moveSessions?: (sessionIds: readonly string[], to: string) => Promise<void>;
   readonly now?: () => number;
   /** D100-T2: the keychain access values go to (default: this OS's, or the in-memory one under tests). */
   readonly secretStore?: SecretStore;
@@ -725,7 +728,7 @@ export class TeamService {
         if (facts.archived) archived += 1;
         roster.push(await this.#rosterEntry(member, facts, waiting, machines));
       }
-      out.push({ id: team.id, name: team.name, order: team.order, members: members.length, needsYou, archived, roster, collapsed: collapsed.has(team.id) });
+      out.push({ id: team.id, name: team.name, order: team.order, members: members.length, needsYou, archived, roster, collapsed: collapsed.has(team.id), userProfileId: team.userProfileId ?? DEFAULT_USER_PROFILE_ID });
     }
     return out;
   }
@@ -837,6 +840,51 @@ export class TeamService {
     if (!this.#db) return null;
     const team = this.#teams().find((candidate) => candidate.id === teamId);
     return team ? (team.userProfileId ?? DEFAULT_USER_PROFILE_ID) : null;
+  }
+
+  /**
+   * D193 · `PUT /api/team/teams/{id}/user-profile` (the caller checked the move: any profile shares
+   * its own crew with Everyone, only an admin moves an Everyone crew to a profile): the crew now
+   * belongs to `to`, synced with the paired computers like any crew change, and its members' agents
+   * here follow ({@link #alignMembers}; a paired computer aligns its own when the record arrives).
+   * Answers this computer's moved agents.
+   */
+  async setTeamProfile(teamId: string, to: string): Promise<string[]> {
+    const id = await this.#serial(async () => {
+      const team = this.#team(teamId);
+      if ((team.userProfileId ?? DEFAULT_USER_PROFILE_ID) !== to) this.#need().putTeam({ ...team, userProfileId: to, clock: this.#stamp(), updatedAt: this.#iso() });
+      return team.id;
+    });
+    this.#changed(['teams', 'members'], id);
+    return this.#alignMembers([id]);
+  }
+
+  /**
+   * D193: an Everyone crew's members are Everyone agents: this computer's members of crews `teamIds`
+   * that are not move to Everyone; a crew that is no longer Everyone's takes its Everyone members to
+   * its profile (other members keep theirs, as before D193).
+   */
+  async #alignMembers(teamIds: readonly string[]): Promise<string[]> {
+    if (!this.#o.moveSessions || teamIds.length === 0) return [];
+    const byProfile = new Map<string, string[]>();
+    for (const teamId of teamIds) {
+      const profile = this.teamProfile(teamId);
+      if (profile === null) continue;
+      for (const member of this.#teamMembers(teamId)) {
+        if (member.machineId !== this.#selfId()) continue;
+        const session = await this.#o.store.sessions.get(member.sessionId);
+        if (!session) continue;
+        const everyone = session.userProfileId === EVERYONE_USER_PROFILE_ID;
+        if (profile === EVERYONE_USER_PROFILE_ID ? everyone : !everyone) continue;
+        byProfile.set(profile, [...(byProfile.get(profile) ?? []), session.id]);
+      }
+    }
+    const moved: string[] = [];
+    for (const [profile, ids] of byProfile) {
+      await this.#o.moveSessions(ids, profile);
+      moved.push(...ids);
+    }
+    return moved;
   }
 
   /** D165: the session of a crew member as this computer names it (`null`: no such member, or Team is off). */
@@ -1161,6 +1209,8 @@ export class TeamService {
       return member;
     });
     this.#changed(['members', 'activity']);
+    // D193: an agent adopted into an Everyone crew becomes an Everyone agent (sharing it, like Move to profile › Everyone).
+    if (team.userProfileId === EVERYONE_USER_PROFILE_ID && session.userProfileId !== EVERYONE_USER_PROFILE_ID) await this.#o.moveSessions?.([sessionId], EVERYONE_USER_PROFILE_ID);
     await this.#applyCharter(sessionId);
     // D105: the Adopt form asks the new member's agent for a specific charter (the developer still approves it).
     if (body['askCharter'] === true) await this.askCharter(record.id).catch((error: unknown) => this.#error(error));
@@ -1187,7 +1237,9 @@ export class TeamService {
     if (sessionBody['model'] === undefined && fields.model) sessionBody['model'] = fields.model;
     if (sessionBody['effort'] === undefined && fields.effort) sessionBody['effort'] = fields.effort;
     let memberId: string | null = null;
-    const outcome = await this.#o.startSession(sessionBody, async (sessionId) => {
+    // D193: a new member of an Everyone crew is an Everyone agent (the start runs in the Everyone scope: only unbound accounts).
+    const startSession = this.#o.startSession;
+    const outcome = await startForChoice({ everyone: team.userProfileId === EVERYONE_USER_PROFILE_ID }, () => startSession(sessionBody, async (sessionId) => {
       const session = await this.#o.store.sessions.get(sessionId);
       const now = this.#iso();
       const member: TeamMemberRecord = {
@@ -1225,7 +1277,7 @@ export class TeamService {
       });
       memberId = member.id;
       this.#changed(['members', 'activity']);
-    });
+    }));
     if (!outcome.ok) throw new TeamError(outcome.status, 'invalid', 'the session could not be started', (outcome.body ?? null) as Record<string, unknown> | null);
     if (!memberId) throw new TeamError(500, 'failed', 'the session started but the member was not recorded');
     return this.member(memberId);
@@ -2131,6 +2183,9 @@ export class TeamService {
       const map = this.mapProfile;
       const theirs = map && typeof sender === 'string' ? s.teams.map((team) => (team.userProfileId === undefined ? team : { ...team, userProfileId: map(sender, team.userProfileId) })) : s.teams;
       const teams = keepOrder(db.teams(), newerRecords(db.teams(), theirs));
+      // D193: the crews whose owner changed (shared with Everyone, or moved out of it on another computer): their members here follow.
+      const ownerBefore = new Map(db.teams().map((team) => [team.id, team.userProfileId ?? DEFAULT_USER_PROFILE_ID]));
+      const reowned = teams.filter((team) => ownerBefore.has(team.id) ? ownerBefore.get(team.id) !== (team.userProfileId ?? DEFAULT_USER_PROFILE_ID) : team.userProfileId === EVERYONE_USER_PROFILE_ID).map((team) => team.id);
       // An older peer's records carry no order: the local one is kept (D100 follow-up 2026-10-14).
       const members = keepOrder(db.members(), newerRecords(db.members(), s.members));
       // The model / effort chosen on the other machine for a member that runs here (applied below).
@@ -2151,7 +2206,7 @@ export class TeamService {
         for (const record of access) db.putAccess(record);
       });
       db.addActivity(activity);
-      return { any: teams.length + members.length + handoffs.length + requests.length + activity.length + access.length > 0, members, access, models };
+      return { any: teams.length + members.length + handoffs.length + requests.length + activity.length + access.length > 0, members, access, models, reowned };
     });
     this.#syncedWith.add(message.machine.id);
     if (changed.any) {
@@ -2167,6 +2222,9 @@ export class TeamService {
       }
       // D100-T2: a revoked access's values leave this machine's keychain too; a member that runs here picks its access up.
       for (const sessionId of await this.access.received(changed.access)) await this.#applyCharter(sessionId);
+      // D193: a member that runs here of a crew shared with Everyone (or moved out of it) elsewhere, or newly in an Everyone crew.
+      const everyoneTeams = changed.members.filter((member) => member.machineId === this.#selfId() && this.teamProfile(member.teamId) === EVERYONE_USER_PROFILE_ID).map((member) => member.teamId);
+      await this.#alignMembers([...new Set([...changed.reowned, ...everyoneTeams])]).catch((error: unknown) => this.#error(error));
       await this.#republishMembers();
       await this.#deliverHandoffs();
     }

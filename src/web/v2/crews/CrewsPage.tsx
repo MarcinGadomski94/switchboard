@@ -5,7 +5,9 @@ import { reloadTeam, useTeamData } from '../../team/useTeamData.ts';
 import { useLayout } from '../../shell/useLayout.ts';
 import { Avatar, Button, Card, ComputerTag, EmptyState, Icon, MenuButton, type MenuItem, Skeleton, StatusBadge, useToast } from '../components/index.ts';
 import { MoveBadge } from '../shared/MoveBadge.tsx';
-import { CREW_WORDS, teammateStatusToV2 } from '../glossary.ts';
+import { CREW_WORDS, EVERYONE_WORDS, teammateStatusToV2 } from '../glossary.ts';
+import { EVERYONE_USER_PROFILE_ID } from '../../../core/user-profiles.ts';
+import { MoveToProfileDialog } from '../profiles/Profiles.tsx';
 import { V2Link, useV2Router } from '../nav.tsx';
 import { useCrewPins } from '../shared/crew-pins.ts';
 import { useOpenAgent } from '../shared/open-agent.ts';
@@ -40,13 +42,13 @@ export function ArchivedLine({ archived }: { readonly archived: number }) {
   );
 }
 
-type Overlay = { readonly kind: 'new-crew' } | { readonly kind: 'new-teammate'; readonly crewId: string | null } | { readonly kind: 'rename'; readonly crew: TeamSummary } | { readonly kind: 'delete'; readonly crew: TeamSummary } | { readonly kind: 'move-computer'; readonly crew: TeamSummary };
+type Overlay = { readonly kind: 'profile'; readonly crew: TeamSummary } | { readonly kind: 'new-crew' } | { readonly kind: 'new-teammate'; readonly crewId: string | null } | { readonly kind: 'rename'; readonly crew: TeamSummary } | { readonly kind: 'delete'; readonly crew: TeamSummary } | { readonly kind: 'move-computer'; readonly crew: TeamSummary };
 
 /** The crew ⋯ menu (Open, Pin to sidebar / Unpin, Move up / down, New teammate here, Rename, Delete). */
 export function crewMenuItems(
   crew: TeamSummary,
   ids: readonly string[],
-  actions: { readonly open: () => void; readonly pinned: boolean; readonly togglePin: () => void; readonly move: (delta: -1 | 1) => void; readonly newTeammate: () => void; readonly rename: () => void; readonly remove: () => void; readonly moveComputer?: () => void },
+  actions: { readonly open: () => void; readonly pinned: boolean; readonly togglePin: () => void; readonly move: (delta: -1 | 1) => void; readonly newTeammate: () => void; readonly rename: () => void; readonly remove: () => void; readonly moveComputer?: () => void; readonly moveProfile?: () => void },
 ): MenuItem[] {
   const up = moveCrewReason(ids, crew.id, -1);
   const down = moveCrewReason(ids, crew.id, 1);
@@ -59,9 +61,26 @@ export function crewMenuItems(
     { id: 'rename', label: CREW_WORDS.renameCrew, icon: 'edit', onSelect: actions.rename },
     // D152: the whole crew to another computer (every teammate checked first, then one by one).
     ...(actions.moveComputer ? [{ id: 'move-computer', label: 'Move crew to computer…', icon: 'desktop', onSelect: actions.moveComputer }] : []),
+    // D193: share the crew with Everyone, or (an admin) move an Everyone crew to a profile.
+    ...(actions.moveProfile ? [{ id: 'user-profile', label: EVERYONE_WORDS.crewMove, icon: 'share', onSelect: actions.moveProfile }] : []),
     { separator: true, id: 'sep' },
     { id: 'delete', label: CREW_WORDS.deleteCrew, icon: 'trash', danger: true, ...(ids.length <= 1 ? { disabledReason: 'Your only crew stays.' } : {}), onSelect: actions.remove },
   ];
+}
+
+/** D193: the "Everyone" tag of a crew every profile shares. */
+export function EveryoneCrewTag({ crew }: { readonly crew: Pick<TeamSummary, 'userProfileId'> }) {
+  if (crew.userProfileId !== EVERYONE_USER_PROFILE_ID) return null;
+  return (
+    <span className="v2-chip" data-tone="outline" data-testid="v2-crew-everyone" title={EVERYONE_WORDS.crewTagTitle}>
+      {EVERYONE_WORDS.tag}
+    </span>
+  );
+}
+
+/** D193: the crew's ⋯ › Move crew to profile… (Everyone, or a profile for an admin); its teammates' agents follow. */
+export function CrewProfileDialog({ crew, onClose }: { readonly crew: TeamSummary; readonly onClose: () => void }) {
+  return <MoveToProfileDialog title={crew.name} currentId={crew.userProfileId ?? null} send={(to, password) => teamApi.setTeamProfile(crew.id, to, password)} onClose={onClose} />;
 }
 
 /** Reorders the crews (optimistic; Undo puts the old order back). */
@@ -162,7 +181,7 @@ export function CrewsPage() {
               <button key={crew.id} type="button" className="v2-c-prow" onClick={() => open(crew.id)} data-testid="v2-crew-row" data-crew={crew.id}>
                 <CrewAvatar name={crew.name} size={40} />
                 <span className="v2-grow">
-                  <b>{crew.name}</b>
+                  <b>{crew.name}</b> <EveryoneCrewTag crew={crew} />
                   <span className="v2-muted v2-c-small">
                     {crewLine(stats)}
                     {stats.archived > 0 ? <span data-testid="v2-crew-archived"> · {archivedLine(stats.archived)}</span> : null}
@@ -218,7 +237,9 @@ export function CrewsPage() {
                     </span>
                     <CrewAvatar name={crew.name} />
                     <div className="v2-grow">
-                      <h3 className="v2-c-crew-name">{crew.name}</h3>
+                      <h3 className="v2-c-crew-name">
+                        {crew.name} <EveryoneCrewTag crew={crew} />
+                      </h3>
                       <span className="v2-muted v2-c-small">
                         {CREW_WORDS.inOrder(index)} · {CREW_WORDS.teammates(stats.members)}
                       </span>
@@ -240,6 +261,7 @@ export function CrewsPage() {
                           rename: () => setOverlay({ kind: 'rename', crew }),
                           remove: () => setOverlay({ kind: 'delete', crew }),
                           moveComputer: () => setOverlay({ kind: 'move-computer', crew }),
+                          moveProfile: () => setOverlay({ kind: 'profile', crew }),
                         })}
                       />
                       </span>
@@ -311,6 +333,15 @@ export function CrewsPage() {
             void reloadTeam();
             toast({ text: `${member.name} joined ${ordered.find((crew) => crew.id === member.teamId)?.name ?? 'the crew'}.` });
             open(member.teamId);
+          }}
+        />
+      ) : null}
+      {overlay?.kind === 'profile' ? (
+        <CrewProfileDialog
+          crew={overlay.crew}
+          onClose={() => {
+            setOverlay(null);
+            void reloadTeam();
           }}
         />
       ) : null}

@@ -1,12 +1,13 @@
 import type { FastifyInstance } from 'fastify';
 import type { ApiContext } from '../routes.ts';
 import { startNewSession } from '../sessions/start.ts';
+import { toSession } from '../sessions/wire.ts';
 import { registerAccessRoutes } from './access/routes.ts';
 import { registerTeamRoutes } from './routes.ts';
 import { TeamService } from './service.ts';
 
 /** What {@link installTeam} needs from the app (the route context it already built). */
-export type TeamAppContext = Pick<ApiContext, 'config' | 'store' | 'bus' | 'supervisor' | 'loops' | 'todos' | 'peers' | 'takeoverRunner' | 'moves' | 'hooks' | 'providers' | 'worktrees' | 'folders' | 'attachments' | 'clis'>;
+export type TeamAppContext = Pick<ApiContext, 'config' | 'store' | 'bus' | 'supervisor' | 'loops' | 'todos' | 'peers' | 'takeoverRunner' | 'moves' | 'hooks' | 'providers' | 'worktrees' | 'folders' | 'attachments' | 'clis' | 'userProfiles'>;
 
 /** The Team service of an app (tests: its access part's in-memory keychain, `receive`). */
 const services = new WeakMap<FastifyInstance, TeamService>();
@@ -36,6 +37,14 @@ export async function installTeam(app: FastifyInstance, context: TeamAppContext)
     startSession: async (body, beforeSpawn) => {
       const outcome = await startNewSession(context, body, { beforeSpawn: (session) => beforeSpawn(session.id) });
       return outcome.ok ? { ok: true, sessionId: outcome.record.id } : { ok: false, status: outcome.status, body: outcome.body };
+    },
+    // D193: a crew shared with Everyone (or moved out of it): its members' agents here follow, and the lists hear it.
+    moveSessions: async (sessionIds, to) => {
+      context.userProfiles?.moveSessionsTo(sessionIds, to);
+      for (const id of sessionIds) {
+        const record = await context.store.sessions.get(id);
+        if (record) context.bus.publish('sessionUpdated', await toSession(context.store, record, context.supervisor.activity(record.id)));
+      }
     },
   });
   services.set(app, team);

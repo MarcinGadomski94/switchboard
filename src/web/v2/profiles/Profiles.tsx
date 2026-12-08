@@ -154,7 +154,14 @@ export function ProfileSwitcher() {
  * **Everyone** (any profile shares its agent with every profile, no password); an Everyone agent
  * moves to one profile only for an admin (the others read why).
  */
-export function MoveToProfileDialog({ sessionId, title, currentId, onClose }: { readonly sessionId: string; readonly title: string; readonly currentId: string | null; readonly onClose: () => void }) {
+export function MoveToProfileDialog({ sessionId, send, title, currentId, onClose }: {
+  readonly sessionId?: string;
+  /** D193: what moves it (a crew's own route); default: the agent `sessionId`'s. */
+  readonly send?: (to: string, password: string | undefined) => Promise<unknown>;
+  readonly title: string;
+  readonly currentId: string | null;
+  readonly onClose: () => void;
+}) {
   const { view } = useUserProfiles();
   const toast = useToast();
   const shared = currentId === EVERYONE_USER_PROFILE_ID;
@@ -174,7 +181,9 @@ export function MoveToProfileDialog({ sessionId, title, currentId, onClose }: { 
     setBusy(true);
     setError(null);
     try {
-      await api.moveToUserProfile(sessionId, toEveryone ? EVERYONE_USER_PROFILE_ID : (chosen as UserProfile).id, chosen?.hasPassword ? password : undefined);
+      const to = toEveryone ? EVERYONE_USER_PROFILE_ID : (chosen as UserProfile).id;
+      const given = chosen?.hasPassword ? password : undefined;
+      await (send ? send(to, given) : api.moveToUserProfile(sessionId ?? '', to, given));
       toast({ text: toEveryone ? EVERYONE_WORDS.moved(title) : W.moved(title, (chosen as UserProfile).name) });
       onClose();
     } catch (caught) {

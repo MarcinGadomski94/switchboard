@@ -989,21 +989,33 @@ export class UserProfileService {
     this.#sessionsMoved = listener;
   }
 
-  async moveSession(sessionId: string, body: unknown, actor?: ProfileScope): Promise<string> {
+  /**
+   * D165 / D193: checks a move of something owned by `from` (an agent, a crew) to the profile named
+   * by the body's `userProfileId`, and answers it. `everyone`: no password (the id guard let only the
+   * caller's own, or an Everyone one, through). A profile: it must exist, its password when it has
+   * one, and from Everyone only an admin (403 `admin-only`).
+   */
+  async authorizeMove(from: string, body: unknown, actor?: ProfileScope, what = 'an agent'): Promise<string> {
     const input = isRecord(body) ? body : {};
     const to = typeof input['userProfileId'] === 'string' ? input['userProfileId'] : '';
+    if (to === EVERYONE_USER_PROFILE_ID) return to;
+    const record = await this.get(to);
+    if (!record) throw new UserProfileError(404, 'not-found', `no profile ${to}`);
+    // D193 (the developer's ruling): only an admin moves an Everyone agent or crew to a profile.
+    if (from === EVERYONE_USER_PROFILE_ID && !(await this.isAdmin(actor))) throw new UserProfileError(403, 'admin-only', `Only an admin profile can move ${what} every profile shares to one profile.`);
+    await this.#check(record, input['password']);
+    return to;
+  }
+
+  /** D193: moves this computer's sessions to profile `to` after the caller checked the move (a crew's members). */
+  moveSessionsTo(sessionIds: readonly string[], to: string): void {
+    this.#moveSessions(sessionIds, to);
+  }
+
+  async moveSession(sessionId: string, body: unknown, actor?: ProfileScope): Promise<string> {
     const session = await this.#o.store.sessions.get(sessionId);
     if (!session) throw new UserProfileError(404, 'not-found', `no session ${sessionId}`);
-    const from = session.userProfileId ?? DEFAULT_USER_PROFILE_ID;
-    if (to === EVERYONE_USER_PROFILE_ID) {
-      // D193: any profile shares its own agent with Everyone (the id guard let only its own, or an Everyone one, through): no password.
-    } else {
-      const record = await this.get(to);
-      if (!record) throw new UserProfileError(404, 'not-found', `no profile ${to}`);
-      // D193 (the developer's ruling): only an admin moves an Everyone agent to a profile.
-      if (from === EVERYONE_USER_PROFILE_ID && !(await this.isAdmin(actor))) throw new UserProfileError(403, 'admin-only', 'Only an admin profile can move an agent every profile shares to one profile.');
-      await this.#check(record, input['password']);
-    }
+    const to = await this.authorizeMove(session.userProfileId ?? DEFAULT_USER_PROFILE_ID, body, actor);
     // A crew member moves with its crew, a plan's step with its plan: refused when it is one of them? Kept simple: the agent alone (its crew / plan keep theirs).
     this.#o.store.userProfiles.setSessionProfile([sessionId], to);
     this.noteSession(sessionId, to);

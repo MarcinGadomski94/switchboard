@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, InjectOptions } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { InboxItem, Session } from '../../../src/core/api.ts';
+import type { TeamSummary } from '../../../src/core/team.ts';
 import { EVERYONE_USER_PROFILE_ID, scopeSees } from '../../../src/core/user-profiles.ts';
 import type { UserProfile } from '../../../src/core/user-profiles.ts';
 import { buildApp } from '../../../src/server/app.ts';
@@ -129,6 +130,38 @@ describe('D193 · Everyone', () => {
     await call('DELETE', `/api/user-profiles/${bo.id}`, undefined, annCookie);
     expect((await store.sessions.get(ids.e))?.closedAt ?? null).toBeNull();
     expect((await store.sessions.get(ids.e))?.userProfileId).toBe(EVERYONE_USER_PROFILE_ID);
+  });
+
+  it('a crew shared with Everyone: every profile sees it, its teammates’ agents are Everyone’s; only an admin takes it back', async () => {
+    const boCookie = await cookieOf(bo.id);
+    const annCookie = await cookieOf(ann.id, 'ann-secret');
+    const crew = (await call('POST', '/api/team/teams', { name: 'Bo crew' }, boCookie)).json() as TeamSummary;
+    expect((await call('POST', '/api/team/members', { sessionId: ids.b, name: 'Bo dev', teamId: crew.id }, boCookie)).statusCode).toBe(201);
+    const crewsOf = async (cookie: string): Promise<TeamSummary[]> => ((await call('GET', '/api/team/teams', undefined, cookie)).json() as TeamSummary[]).filter((team) => team.id === crew.id);
+    expect(await crewsOf(annCookie)).toEqual([]);
+    expect((await call('PUT', `/api/team/teams/${crew.id}/user-profile`, { userProfileId: EVERYONE_USER_PROFILE_ID }, annCookie)).statusCode).toBe(404);
+    // Bo shares it (no password): its teammate's agent is an Everyone agent now.
+    const shared = await call('PUT', `/api/team/teams/${crew.id}/user-profile`, { userProfileId: EVERYONE_USER_PROFILE_ID }, boCookie);
+    expect(shared.json()).toEqual({ teamId: crew.id, userProfileId: EVERYONE_USER_PROFILE_ID, moved: [ids.b] });
+    expect((await crewsOf(annCookie)).map((team) => team.userProfileId)).toEqual([EVERYONE_USER_PROFILE_ID]);
+    expect((await store.sessions.get(ids.b))?.userProfileId).toBe(EVERYONE_USER_PROFILE_ID);
+    expect(await listed(annCookie)).toContain(ids.b);
+    expect((await call('GET', `/api/team?teamId=${crew.id}`, undefined, annCookie)).statusCode).toBe(200);
+    expect((await call('GET', `/api/team/needs-you?teamId=${crew.id}`, undefined, annCookie)).statusCode).toBe(200);
+    // Ann adopts her own agent into it: it becomes an Everyone agent too.
+    expect((await call('POST', '/api/team/members', { sessionId: ids.a, name: 'Ann dev', teamId: crew.id }, annCookie)).statusCode).toBe(201);
+    expect((await store.sessions.get(ids.a))?.userProfileId).toBe(EVERYONE_USER_PROFILE_ID);
+    // Deleting a profile leaves the Everyone crew alone.
+    await call('DELETE', `/api/user-profiles/${bo.id}`, undefined, annCookie);
+    expect((await crewsOf(annCookie)).map((team) => team.userProfileId)).toEqual([EVERYONE_USER_PROFILE_ID]);
+    // Not an admin: taking it back is refused; an admin moves it (and its Everyone teammates) to a profile.
+    const refused = await call('PUT', `/api/team/teams/${crew.id}/user-profile`, { userProfileId: ann.id, password: 'ann-secret' }, annCookie);
+    expect([refused.statusCode, refused.json()]).toMatchObject([403, { error: 'admin-only' }]);
+    expect((await call('PUT', `/api/user-profiles/${ann.id}/admin`, { admin: true, adminPassword: 'ann-secret' }, annCookie)).statusCode).toBe(200);
+    const back = (await call('PUT', `/api/team/teams/${crew.id}/user-profile`, { userProfileId: ann.id, password: 'ann-secret' }, annCookie)).json() as { moved: string[] };
+    expect(back.moved.sort()).toEqual([ids.a, ids.b].sort());
+    expect((await store.sessions.get(ids.b))?.userProfileId).toBe(ann.id);
+    expect(await crewsOf(await cookieOf('default'))).toEqual([]);
   });
 
   it('the start body: userProfileId "everyone" runs the start in the Everyone scope; anything else is refused', async () => {

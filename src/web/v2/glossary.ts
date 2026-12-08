@@ -1131,6 +1131,8 @@ export const EVERYONE_WORDS = {
   moveEveryoneHint: 'Every profile on your computers will see it and work with it. It moves to an account bound to no profile if its own is bound.',
   adminOnly: 'It is shared with every profile: only an admin can move it to one profile.',
   moved: (title: string): string => `“${title}” is shared with every profile now.`,
+  crewMove: 'Move crew to profile…',
+  crewTagTitle: 'Every profile sees this crew and works with its teammates',
 };
 
 export const SETTINGS_WORDS = {

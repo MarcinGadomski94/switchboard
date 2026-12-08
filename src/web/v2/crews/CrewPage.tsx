@@ -21,7 +21,7 @@ import type { NeedsItem } from '../shared/needs-you-model.ts';
 import { clock } from '../shared/time.ts';
 import { AccessPanel } from './AccessPanel.tsx';
 import { ScrollText } from './ScrollText.tsx';
-import { ArchivedLine, CrewAvatar, crewMenuItems, useCrewOrder } from './CrewsPage.tsx';
+import { ArchivedLine, CrewAvatar, CrewProfileDialog, EveryoneCrewTag, crewMenuItems, useCrewOrder } from './CrewsPage.tsx';
 import { type TeammateTab, activityRows, budgetMeter, crewHref, crewLine, crewQuery, crewStats, handoffRows, moveComputerReason, openChatReason, rhythmText, teammateStatus, undoOrder, v2ModelText } from './crew-model.ts';
 import { BudgetDialog, CharterEditDialog, DeleteCrewDialog, ModelDialog, MoveCrewDialog, MoveToComputerDialog, MoveToCrewDialog, NewTeammateDialog, RenameCrewDialog } from './dialogs.tsx';
 import './crews.css';
@@ -35,7 +35,8 @@ type Overlay =
   | { readonly kind: 'new-teammate' }
   | { readonly kind: 'rename'; readonly crew: TeamSummary }
   | { readonly kind: 'delete'; readonly crew: TeamSummary }
-  | { readonly kind: 'move-computer'; readonly crew: TeamSummary };
+  | { readonly kind: 'move-computer'; readonly crew: TeamSummary }
+  | { readonly kind: 'profile'; readonly crew: TeamSummary };
 
 /** The teammate's job description in one paragraph: what it owns and produces. */
 function jobText(member: Pick<TeamMember, 'charter'>): string {
@@ -432,6 +433,7 @@ export function CrewPage({ id }: { readonly id: string }) {
       )}
       <div className="v2-row v2-c-wrap v2-c-crew-head">
         <h1 className="v2-c-crew-title">Crew · {crew.name}</h1>
+        <EveryoneCrewTag crew={crew} />
         {stats.needs > 0 ? <StatusBadge status="needs" label={`${stats.needs} need${stats.needs === 1 ? 's' : ''} you`} size="s" /> : null}
         {/* D154: a teammate of this crew moving to another computer: opens the move. */}
         <MoveBadge of={{ teamId: id }} size="s" />
@@ -468,6 +470,7 @@ export function CrewPage({ id }: { readonly id: string }) {
             rename: () => setOverlay({ kind: 'rename', crew }),
             remove: () => setOverlay({ kind: 'delete', crew }),
             moveComputer: () => setOverlay({ kind: 'move-computer', crew }),
+            moveProfile: () => setOverlay({ kind: 'profile', crew }),
           }).filter((item) => item.id !== 'open')}
         />
         </span>
@@ -556,6 +559,15 @@ export function CrewPage({ id }: { readonly id: string }) {
         </Sheet>
       ) : null}
       <CrewOverlays overlay={overlay} setOverlay={setOverlay} crews={ordered} crewId={id} onMove={actions.moveTo} />
+      {overlay?.kind === 'profile' ? (
+        <CrewProfileDialog
+          crew={overlay.crew}
+          onClose={() => {
+            setOverlay(null);
+            void reloadTeam();
+          }}
+        />
+      ) : null}
       {overlay?.kind === 'move-computer' ? (
         <MoveCrewDialog
           crew={overlay.crew}
