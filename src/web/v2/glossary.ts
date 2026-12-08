@@ -1116,6 +1116,23 @@ export const COMPUTER_UPDATE_WORDS = {
   started: (name: string, v: string): string => `${name} is updating to ${v}.`,
 };
 
+/** D193 · Everyone: the agents and conversations every profile shares. */
+export const EVERYONE_WORDS = {
+  name: 'Everyone',
+  group: 'Everyone',
+  groupHint: 'Agents and conversations every profile shares.',
+  tag: 'Everyone',
+  tagTitle: 'Every profile sees and works with it',
+  choice: 'Everyone (shared with every profile)',
+  startFor: 'For',
+  startForMine: (name: string): string => `Me (${name})`,
+  startForHint: 'Everyone: every profile on your computers sees it and works with it. It runs only on accounts bound to no profile.',
+  moveOption: 'Everyone (every profile shares it)',
+  moveEveryoneHint: 'Every profile on your computers will see it and work with it. It moves to an account bound to no profile if its own is bound.',
+  adminOnly: 'It is shared with every profile: only an admin can move it to one profile.',
+  moved: (title: string): string => `“${title}” is shared with every profile now.`,
+};
+
 export const SETTINGS_WORDS = {
   title: 'Settings',
   sub: 'The few things most people need. Everything else is under Advanced.',

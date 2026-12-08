@@ -25,7 +25,7 @@ import { agentTasksPath } from '../agents/tasks/tasks-agents.ts';
 import { MoveToProfileDialog } from '../profiles/Profiles.tsx';
 import { V2Link, useV2Router } from '../nav.tsx';
 import type { AgentTab } from '../routes.ts';
-import { AgentComputerTag, AgentHomeTag, CrewTag } from '../shared/agent-row.tsx';
+import { AgentComputerTag, AgentHomeTag, CrewTag, EveryoneTag } from '../shared/agent-row.tsx';
 import { MoveBadge } from '../shared/MoveBadge.tsx';
 import { agentName, agentStatusOf, statusWithApps } from '../shared/agent-line.ts';
 import { type TeamMemberRef, agentDisplayName, reloadTeammates, sessionOwnName, teammateOf, useCrewsList, useTeamMembers } from '../shared/teammates.ts';
@@ -189,6 +189,8 @@ export function AgentHeader({ data, tab, onTab, view, onView, sideShown, onToggl
           {session ? <InlineTitle sessionId={sessionId} name={name} mate={mate} disabled={blocked !== null} onRenamed={data.reload} /> : <span className="v2-skel" style={{ width: 200, height: 22 }} />}
           {mate ? <CrewTag crew={mate.crewName} /> : null}
           {session ? <AgentHomeTag machine={session.machine} /> : null}
+          {/* D193: shared with every profile. */}
+          <EveryoneTag session={session} />
         </div>
         {status ? <StatusBadge status={status} size={phone ? 's' : undefined} {...(statusLabel ? { label: statusLabel } : {})} /> : null}
         {/* D154: while it moves to another computer (from any tab, after a reload, on a phone): opens the move. */}

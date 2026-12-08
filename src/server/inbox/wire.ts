@@ -1,6 +1,7 @@
 import type { BranchRef, InboxAction, InboxItem, NewSessionPrefill, Question } from '../../core/api.ts';
 import { type CliProviderId, isCliProviderId } from '../../core/cli-providers.ts';
 import { toolLabel } from '../../core/derive/event-kind.ts';
+import { EVERYONE_USER_PROFILE_ID } from '../../core/user-profiles.ts';
 import { type QueuedReason, clipInput } from '../../core/event-payload.ts';
 import type { EventRecord } from '../db/repos/events.ts';
 import type { PermissionRequestRecord } from '../db/repos/permissions.ts';
@@ -430,12 +431,14 @@ export async function inboxChangedPayload(store: Store): Promise<{ readonly coun
     else owned.push(owner);
   }
   const profileOf = store.userProfiles.sessionProfiles();
-  const shared = sessions.filter((id) => id === null).length;
+  // D193: an Everyone agent's item counts for every profile, like an item of no agent.
+  const everyone = (id: string | null): boolean => id === null || profileOf.get(id) === EVERYONE_USER_PROFILE_ID;
+  const shared = sessions.filter(everyone).length;
   const byProfile: Record<string, number> = {};
   for (const profile of await store.userProfiles.list()) byProfile[profile.id] = shared;
   for (const owner of owned) byProfile[owner] = (byProfile[owner] ?? shared) + 1;
   for (const id of sessions) {
-    if (id === null) continue;
+    if (id === null || everyone(id)) continue;
     const profile = profileOf.get(id) ?? 'default';
     byProfile[profile] = (byProfile[profile] ?? shared) + 1;
   }

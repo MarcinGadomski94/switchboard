@@ -30,6 +30,8 @@ import {
 } from '../../core/chat-move.ts';
 import { CLI_LABELS } from '../../core/cli-providers.ts';
 import { type ConversationFile, TAKEOVER_CHUNK_BYTES, normalizeRemoteUrl, sessionShortId } from '../../core/takeover.ts';
+import { isEveryone } from '../../core/user-profiles.ts';
+import { startForChoice } from '../user-profiles/everyone.ts';
 import { slugForCwd } from '../../core/transcript.ts';
 import type { AccountService } from '../accounts/service.ts';
 import type { CliStatusService } from '../cli/status.ts';
@@ -174,7 +176,8 @@ export class ChatMoveService {
 
   /** The target's judgement (see {@link #plan}); `opId` names the run in the move log. */
   async plan(body: { readonly source: ChatMoveInspect; readonly lookAt?: ChatLookAtChoice | null; readonly opId?: string }): Promise<OpAnswer<ChatMovePlan>> {
-    return this.#moveLog.step(moveLogRunId(body.opId), 'plan', 'target', () => this.#plan(body), { from: body.source?.machine?.name ?? null }, (answer) => ({
+    // D193: an Everyone conversation's move plans and lands in the Everyone scope (its account, its folders, the new session's owner).
+    return this.#moveLog.step(moveLogRunId(body.opId), 'plan', 'target', () => startForChoice({ everyone: body.source?.everyone === true }, () => this.#plan(body)), { from: body.source?.machine?.name ?? null }, (answer) => ({
       lookAt: answer.result.lookAt.map((row) => (row.target === null ? 'left-out' : row.problem !== null ? 'blocked' : (row.match ?? 'picked'))),
       blockers: answer.result.blockers.length,
     }));
@@ -182,7 +185,7 @@ export class ChatMoveService {
 
   /** Makes the chat here and starts it (see {@link #resume}). */
   async resume(body: { readonly opId: string; readonly source: ChatMoveInspect; readonly files: readonly ConversationFile[]; readonly lookAt?: ChatLookAtChoice | null; readonly from: { readonly id: string; readonly name: string } }): Promise<OpAnswer<{ readonly sessionId: string; readonly name: string; readonly lookAt: readonly string[]; readonly note: string | null }>> {
-    return this.#moveLog.step(body.opId, 'resume', 'target', () => this.#resume(body), {}, (answer) => ({ session: answer.result.sessionId, lookAt: answer.result.lookAt.length }));
+    return this.#moveLog.step(body.opId, 'resume', 'target', () => startForChoice({ everyone: body.source?.everyone === true }, () => this.#resume(body)), {}, (answer) => ({ session: answer.result.sessionId, lookAt: answer.result.lookAt.length }));
   }
 
   /** The target's undo (see {@link #abort}). */
@@ -227,6 +230,8 @@ export class ChatMoveService {
     return {
       result: {
         machine: self,
+        // D193: an Everyone conversation stays Everyone's on the target.
+        ...(isEveryone(record.userProfileId) ? { everyone: true } : {}),
         platform: process.platform,
         chatId,
         name: record.name,

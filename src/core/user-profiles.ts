@@ -11,6 +11,21 @@
 /** The profile every existing agent lands in (seeded by migration 0055); never deleted. */
 export const DEFAULT_USER_PROFILE_ID = 'default';
 
+/**
+ * D193 · the **Everyone** owner (`docs/profiles.md` → *Everyone*): an agent or conversation whose
+ * `userProfileId` is this belongs to no profile, so every profile (on every paired computer) sees it
+ * and works with it like its own. Not a profile: no record, never a browser's or a phone's profile,
+ * no password, no settings; a new profile can't take this id or the name "Everyone". An Everyone agent
+ * runs only on Everyone (unbound, D192) accounts. Any profile may share its own agent with Everyone;
+ * only an admin moves one out to a profile.
+ */
+export const EVERYONE_USER_PROFILE_ID = 'everyone';
+
+/** D193: whether `id` is {@link EVERYONE_USER_PROFILE_ID}. */
+export function isEveryone(id: string | null | undefined): boolean {
+  return id === EVERYONE_USER_PROFILE_ID;
+}
+
 /** The settings key of each profile's default account per CLI on this computer (`{ <profile>: { <cli>: <cli profile id> } }`). */
 export const USER_PROFILE_ACCOUNTS_SETTING = 'userProfiles.defaultAccounts';
 
@@ -141,9 +156,9 @@ export function profileOf(value: { readonly userProfileId?: string | null } | nu
  */
 export type ProfileScope = string | '*' | null;
 
-/** Whether scope `scope` sees something of profile `profileId`. */
+/** Whether scope `scope` sees something of profile `profileId`. D193: an Everyone item is seen by every profile (not by no profile). */
 export function scopeSees(scope: ProfileScope, profileId: string): boolean {
-  return scope === '*' || (scope !== null && scope === profileId);
+  return scope === '*' || (scope !== null && (scope === profileId || profileId === EVERYONE_USER_PROFILE_ID));
 }
 
 /** A paired computer's session id prefix (`r~<machine>~<id>`, as `core/peers.ts` makes them). */

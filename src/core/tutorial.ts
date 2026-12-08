@@ -2399,6 +2399,33 @@ export const WHATS_NEW: readonly WhatsNewFeature[] = [
       },
     ],
   },
+  // D193: agents and conversations every profile shares (docs/profiles.md → Everyone).
+  {
+    id: 'everyone-agents',
+    decision: 'D193',
+    version: V2_5_19,
+    title: 'Agents for everyone',
+    ui: 'v2',
+    steps: [
+      {
+        id: 'start',
+        title: 'Start one for Everyone',
+        what: 'In + New, an agent or a conversation can be For: Everyone instead of you. Every profile on your paired computers then sees it and works with it: reads it, writes to it, answers its questions, stops or archives it. It runs only on accounts bound to no profile. An agent you have can be shared too: ⋯ › Move to profile › Everyone.',
+        todo: ['Open + New, pick Agent or Conversation, and choose For: Everyone.'],
+        anchors: ['v2-new-for'],
+        missing: 'Open + New and pick Agent or Conversation: the For choice is there once you work in a profile.',
+      },
+      {
+        id: 'rail',
+        title: 'The Everyone group',
+        what: 'The shared agents have their own group in the rail, under Pinned, in every profile; their questions show in every profile’s Needs you. Only an admin moves a shared agent back to one profile.',
+        todo: ['Look under Pinned in the rail.'],
+        anchors: ['v2-everyone'],
+        v2Route: '/',
+        missing: 'The Everyone group shows in the rail once an agent is shared.',
+      },
+    ],
+  },
 ];
 /** A tour's id: {@link MAIN_TOUR_ID} or a {@link WhatsNewFeature.id}. */
 export function isTourId(id: string, registry: readonly WhatsNewFeature[] = WHATS_NEW): boolean {

@@ -295,6 +295,10 @@ Ruling 2026-10-14 (q4) asked for a confirmation an agent cannot give: an agent r
 
 `docs/accounts.md` → *Accounts bound to a profile (D192)*. Only an admin profile binds or unbinds an account (403 `admin-only` otherwise; phones are refused the route). A bound account is hidden from other non-admin profiles and refused to them (403 on every per-account route, skipped or 422 at every start and switch, filtered from the hub's `system` event, `/api/system`, the usage views and the account Inbox items and pushes). The binding of a Claude Code account syncs as part of the profile's record: the account's login email (its D98 identity, which paired computers already exchange) travels to the paired computers; no sign-in, token or CLI config is ever sent. Codex / OpenCode bindings never leave the computer. Like the profile password itself, this is a separation of everyday use, **not isolation**: every profile's agents run as the same OS user and can read every account folder on the computer (`docs/profiles.md` → *Scope*).
 
+## Agents for Everyone (D193)
+
+`docs/profiles.md` → *Everyone (D193)*. An Everyone agent is visible to and usable by every profile on this computer and every paired one (read, message, answer, stop, archive): sharing one with Everyone exposes its transcript and lets every profile drive it. Any profile may share its own; only an admin takes one back to a profile (403 `admin-only`). It runs only on accounts bound to no profile, so a profile's bound account is never used by an agent other profiles drive. `everyone` is a reserved id: no profile record, cookie, device or peer record can take it. Like profiles themselves this is separation of everyday use, not isolation.
+
 ## Terminals (D170)
 
 `docs/terminals.md`. **A terminal is a shell with the developer's OS rights: whoever can open Switchboard's page can now run anything on this computer, and on every paired computer that is online, from any paired phone.** That was nearly true before (an agent can be told to run commands), but now it is direct and needs no agent. The developer's ruling: no extra password per terminal; the existing doors are the boundary. What guards it:

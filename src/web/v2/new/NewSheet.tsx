@@ -15,7 +15,9 @@ import { attachmentsBlocker } from '../../components/attachments.ts';
 import { plansApi, refusalText as planRefusal } from '../../plans/api.ts';
 import { pageClientId } from '../../pwa/presence.ts';
 import { Button, Checkbox, Dialog, Field, Icon, Kbd, Select, Switch, TextArea, useToast } from '../components/index.ts';
-import { NEW_WORDS } from '../glossary.ts';
+import { EVERYONE_WORDS, NEW_WORDS } from '../glossary.ts';
+import { EVERYONE_USER_PROFILE_ID } from '../../../core/user-profiles.ts';
+import { useUserProfiles } from '../profiles/Profiles.tsx';
 import { ModelEffortSelects } from '../shared/ModelEffort.tsx';
 import { pickEffort, pickModel, startField } from '../shared/model-effort.ts';
 import { useV2Router } from '../nav.tsx';
@@ -106,6 +108,11 @@ export function NewSheetBody({ request, onClose, onDialog }: { readonly request:
   const [failure, setFailure] = useState<string | null>(null);
   const [hadDraft, setHadDraft] = useState(false);
   const [jiraOpen, setJiraOpen] = useState(false);
+  // D193: an agent or conversation for Everyone (every profile shares it) instead of this browser's profile.
+  const [forEveryone, setForEveryone] = useState(false);
+  const { view: profilesView } = useUserProfiles();
+  const myProfile = profilesView?.profiles.find((profile) => profile.id === profilesView.activeId) ?? null;
+  const share = forEveryone && myProfile !== null ? ({ userProfileId: EVERYONE_USER_PROFILE_ID } as const) : {};
   const bodyRef = useRef<HTMLDivElement | null>(null);
 
   // D88: this computer's `new-session` draft comes back when the sheet opens plain (no text, no prefill)
@@ -219,14 +226,14 @@ export function NewSheetBody({ request, onClose, onDialog }: { readonly request:
         case 'agent': {
           const ids = attach.items.length > 0 ? await attach.uploadAll((body) => machineApi(machine).uploadAttachment(body)) : [];
           const body = agentBody(formAgent, folder, takenNames, modelSettings, provider);
-          const session = await machineApi(machine).createSession({ ...body, ...(ids.length > 0 ? { attachments: ids } : {}) });
+          const session = await machineApi(machine).createSession({ ...body, ...(ids.length > 0 ? { attachments: ids } : {}), ...share });
           if (agent.sidebarFolder && machine === null) await api.placeSidebarSession({ sessionId: session.id, place: 'folder', folderId: agent.sidebarFolder }).catch(() => undefined);
           finish(W.started(agentName(session)), `/agents/${encodeURIComponent(session.id)}`);
           break;
         }
         case 'conversation': {
           const ids = attach.items.length > 0 ? await attach.uploadAll((body) => machineApi(null).uploadAttachment(body)) : [];
-          const chat = await api.createChat(chatBody(agent, modelSettings, provider, ids));
+          const chat = await api.createChat({ ...chatBody(agent, modelSettings, provider, ids), ...share });
           finish(W.started(agentName(chat)), `/agents/${encodeURIComponent(chat.id)}`);
           break;
         }
@@ -458,6 +465,23 @@ export function NewSheetBody({ request, onClose, onDialog }: { readonly request:
                   })}
                 </div>
                 {peerList.some((p) => p.state === 'offline') ? <div className="v2-field-hint">{W.offlineWhy(peerList.find((p) => p.state === 'offline')?.name ?? '')}</div> : null}
+              </div>
+            ) : null}
+            {/* D193: for me (this browser's profile) or for Everyone (every profile shares it). */}
+            {myProfile ? (
+              <div>
+                <Label>{EVERYONE_WORDS.startFor}</Label>
+                <div className="v2-seg" role="group" aria-label={EVERYONE_WORDS.startFor} data-testid="v2-new-for" data-tour="v2-new-for">
+                  <button type="button" aria-pressed={!forEveryone} onClick={() => setForEveryone(false)} data-testid="v2-new-for-me">
+                    <Icon name="dot" size="s" />
+                    {EVERYONE_WORDS.startForMine(myProfile.name)}
+                  </button>
+                  <button type="button" aria-pressed={forEveryone} onClick={() => setForEveryone(true)} data-testid="v2-new-for-everyone">
+                    <Icon name="share" size="s" />
+                    {EVERYONE_WORDS.name}
+                  </button>
+                </div>
+                {forEveryone ? <div className="v2-field-hint">{EVERYONE_WORDS.startForHint}</div> : null}
               </div>
             ) : null}
           </div>

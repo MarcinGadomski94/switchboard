@@ -121,7 +121,7 @@ export async function registerUserProfileRoutes(app: FastifyInstance, context: A
 
   app.put<{ Params: { id: string } }>('/api/sessions/:id/user-profile', async (request, reply) => {
     try {
-      const to = await service.moveSession(request.params.id, request.body);
+      const to = await service.moveSession(request.params.id, request.body, request.userProfileScope);
       const record = await context.store.sessions.get(request.params.id);
       if (record) context.bus.publish('sessionUpdated', await toSession(context.store, record, context.supervisor.activity(record.id)));
       return { sessionId: request.params.id, userProfileId: to };

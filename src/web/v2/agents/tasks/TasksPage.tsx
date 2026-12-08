@@ -14,6 +14,7 @@ import { captureTodo } from '../../../capture/capture.ts';
 import { usePlans } from '../../../plans/store.ts';
 import { savePatch } from '../../../views/session/TodoStrip.tsx';
 import { TodoCard } from '../../shared/TodoCard.tsx';
+import { EveryoneTag } from '../../shared/agent-row.tsx';
 import { type TodoPlanLink, todoPlanLink } from '../../shared/todo-card-model.ts';
 import { BottomSheet, Button, Checkbox, Chip, ComputerTag, Dialog, EmptyState, Field, Icon, type MenuItem, Popover, Segmented, Select, Skeleton, Switch, useToast } from '../../components/index.ts';
 import { TASKS_WORDS as W, computerStateToV2 } from '../../glossary.ts';
@@ -295,6 +296,8 @@ function AgentFilter({ agents, picked, onChange }: { readonly agents: readonly T
 function AgentSectionView({ section, folded, onFold, phoneColumn, actions, busy, now, extras }: { readonly section: ReturnType<typeof agentSections>[number]; readonly folded: boolean; readonly onFold: () => void; readonly phoneColumn: TaskColumn; readonly actions: CardActions; readonly busy: ReadonlySet<string>; readonly now: number; readonly extras: CardExtras }) {
   const { group } = section;
   const machine = useLiveMachine(group.machine ?? null);
+  const sessions = useSessionListOf();
+  const owner = sessions.data?.find((session) => session.id === group.sessionId) ?? null;
   const id = `v2-tasks-sec-${group.sessionId}`;
   return (
     <section className="v2-tasks-section" data-folded={folded ? 'true' : undefined} data-testid="v2-tasks-section" data-session={group.sessionId} aria-labelledby={id}>
@@ -306,6 +309,8 @@ function AgentSectionView({ section, folded, onFold, phoneColumn, actions, busy,
           {group.title}
         </V2Link>
         {machine ? <ComputerTag name={machine.name} state={computerStateToV2(machine.state)} short /> : null}
+        {/* D193: an agent every profile shares. */}
+        <EveryoneTag session={owner} />
         <span className="v2-muted v2-tasks-section-counts">{W.sectionCounts(section.total, section.open)}</span>
       </h2>
       {folded ? null : (

@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import type { ProfileScope } from '../../core/user-profiles.ts';
+import { EVERYONE_USER_PROFILE_ID, type ProfileScope } from '../../core/user-profiles.ts';
 
 /**
  * D165 · the profile scope of the work in progress (`docs/profiles.md` → *Scope*): set for each
@@ -47,7 +47,11 @@ export function scopedSessionTest(profileOf: () => ReadonlyMap<string, string>):
   if (scope === undefined || scope === '*') return null;
   if (scope === null) return () => false;
   const profiles = profileOf();
-  return (sessionId) => profiles.get(sessionId) === scope;
+  // D193 (ASSUMED D193-insights): an Everyone agent counts in every profile's Insights (every profile sees it and works with it).
+  return (sessionId) => {
+    const profile = profiles.get(sessionId);
+    return profile === scope || profile === EVERYONE_USER_PROFILE_ID;
+  };
 }
 
 /** D165: a cache key part for the current scope (answers differ per profile). */

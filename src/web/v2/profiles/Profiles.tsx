@@ -1,10 +1,10 @@
 import { type ReactElement, useMemo, useState } from 'react';
-import type { UserProfile, UserProfilesView } from '../../../core/user-profiles.ts';
+import { EVERYONE_USER_PROFILE_ID, type UserProfile, type UserProfilesView } from '../../../core/user-profiles.ts';
 import { ApiError, api } from '../../api/client.ts';
 import { useApi } from '../../api/useApi.ts';
 import { useHubEvent } from '../../api/useHub.ts';
 import { Button, Dialog, Field, Icon, Menu, type MenuItem, Select, useToast } from '../components/index.ts';
-import { PROFILE_WORDS as W } from '../glossary.ts';
+import { EVERYONE_WORDS, PROFILE_WORDS as W } from '../glossary.ts';
 import { useV2Router } from '../nav.tsx';
 
 /**
@@ -149,23 +149,33 @@ export function ProfileSwitcher() {
   );
 }
 
-/** The agent's ⋯ → Move to profile…: pick a profile (its password when it has one). */
+/**
+ * The agent's ⋯ → Move to profile…: pick a profile (its password when it has one). D193: or
+ * **Everyone** (any profile shares its agent with every profile, no password); an Everyone agent
+ * moves to one profile only for an admin (the others read why).
+ */
 export function MoveToProfileDialog({ sessionId, title, currentId, onClose }: { readonly sessionId: string; readonly title: string; readonly currentId: string | null; readonly onClose: () => void }) {
   const { view } = useUserProfiles();
   const toast = useToast();
-  const others = (view?.profiles ?? []).filter((profile) => profile.id !== currentId);
+  const shared = currentId === EVERYONE_USER_PROFILE_ID;
+  const admin = view?.profiles.find((profile) => profile.id === view.activeId)?.admin === true;
+  const locked = shared && !admin;
+  const others = locked ? [] : (view?.profiles ?? []).filter((profile) => profile.id !== currentId);
   const [target, setTarget] = useState<string>('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const chosen = others.find((profile) => profile.id === (target || others[0]?.id)) ?? null;
+  const options = [...others.map((profile) => ({ value: profile.id, label: profile.name })), ...(shared ? [] : [{ value: EVERYONE_USER_PROFILE_ID, label: EVERYONE_WORDS.moveOption }])];
+  const pick = target || options[0]?.value || '';
+  const toEveryone = pick === EVERYONE_USER_PROFILE_ID;
+  const chosen = toEveryone ? null : (others.find((profile) => profile.id === pick) ?? null);
   const move = async (): Promise<void> => {
-    if (!chosen) return;
+    if (!chosen && !toEveryone) return;
     setBusy(true);
     setError(null);
     try {
-      await api.moveToUserProfile(sessionId, chosen.id, chosen.hasPassword ? password : undefined);
-      toast({ text: W.moved(title, chosen.name) });
+      await api.moveToUserProfile(sessionId, toEveryone ? EVERYONE_USER_PROFILE_ID : (chosen as UserProfile).id, chosen?.hasPassword ? password : undefined);
+      toast({ text: toEveryone ? EVERYONE_WORDS.moved(title) : W.moved(title, (chosen as UserProfile).name) });
       onClose();
     } catch (caught) {
       setError(errorText(caught));
@@ -182,18 +192,24 @@ export function MoveToProfileDialog({ sessionId, title, currentId, onClose }: { 
       footer={
         <>
           <Button onClick={onClose}>{W.cancel}</Button>
-          <Button variant="primary" disabled={!chosen || busy || (chosen.hasPassword && !password)} onClick={() => void move()} data-testid="v2-move-profile-go">
-            {W.moveAction}
-          </Button>
+          {locked ? null : (
+            <Button variant="primary" disabled={(!chosen && !toEveryone) || busy || (chosen?.hasPassword === true && !password)} onClick={() => void move()} data-testid="v2-move-profile-go">
+              {W.moveAction}
+            </Button>
+          )}
         </>
       }
     >
-      {others.length === 0 ? (
+      {locked ? (
+        <p className="v2-muted" data-testid="v2-move-profile-admin-only">
+          {EVERYONE_WORDS.adminOnly}
+        </p>
+      ) : options.length === 0 ? (
         <p className="v2-muted">{W.noOther}</p>
       ) : (
         <>
-          <p className="v2-muted">{W.moveHint}</p>
-          <Select label={W.profile} value={chosen?.id ?? ''} options={others.map((profile) => ({ value: profile.id, label: profile.name }))} onChange={(event) => setTarget(event.currentTarget.value)} data-testid="v2-move-profile-select" />
+          <p className="v2-muted">{toEveryone ? EVERYONE_WORDS.moveEveryoneHint : W.moveHint}</p>
+          <Select label={W.profile} value={pick} options={options} onChange={(event) => setTarget(event.currentTarget.value)} data-testid="v2-move-profile-select" />
           {chosen?.hasPassword ? <Field label={W.passwordOf(chosen.name)} type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.currentTarget.value)} data-testid="v2-move-profile-password" /> : null}
           {error ? (
             <p className="v2-field-error" role="alert">

@@ -137,6 +137,8 @@ export interface SourceRepo {
 /** What the source machine reports about a session it could hand over (`POST /api/takeover/source/inspect`). */
 export interface SourceInspect {
   readonly machine: { readonly id: string; readonly name: string };
+  /** D193: the agent is Everyone's (it stays Everyone's on the target, whoever moves it). Absent from an older source. */
+  readonly everyone?: boolean;
   readonly platform: string;
   readonly sessionId: string;
   readonly name: string;

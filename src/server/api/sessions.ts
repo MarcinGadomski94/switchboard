@@ -16,6 +16,7 @@ import { AttachmentError, NO_ATTACHMENTS, parseAttachmentIds } from '../attachme
 import { toEvent, toSession, toSessionDetail } from '../sessions/wire.ts';
 import { restoreFullEvent } from '../sessions/full-event.ts';
 import { startNewSession } from '../sessions/start.ts';
+import { readShareChoice, startForChoice } from '../user-profiles/everyone.ts';
 import { closeSession } from '../sessions/close.ts';
 import { deleteChat, resolveLookAt, startChat } from '../chats/start.ts';
 import { isCliProviderId, supports } from '../../core/cli-providers.ts';
@@ -182,7 +183,10 @@ export async function registerSessionRoutes(app: FastifyInstance, context: ApiCo
   app.post('/api/sessions', async (request, reply) => {
     try {
       // Validation, worktrees (M2.2), the first-turn payload (M5.2) and the start: sessions/start.ts (shared with the M7.1 scheduler).
-      const outcome = await startNewSession(context, request.body);
+      // D193: `userProfileId: "everyone"` starts an agent every profile shares.
+      const choice = readShareChoice(request.body, request.userProfileScope);
+      if (!choice.ok) return reply.code(choice.status).send(choice.body);
+      const outcome = await startForChoice(choice, () => startNewSession(context, choice.body));
       if (!outcome.ok) return reply.code(outcome.status).send(outcome.body);
       // D42: a start that names a model or effort is the developer's last choice (the form's next default).
       // Scheduled runs start through `startNewSession` too, but not here: they never change it.
@@ -634,7 +638,10 @@ export async function registerSessionRoutes(app: FastifyInstance, context: ApiCo
   // Start a chat: `{ message, attachments?, provider?, profileId?, model?, effort?, lookAt? }` → 201 Session (`kind: 'chat'`).
   app.post('/api/chats', async (request, reply) => {
     try {
-      const outcome = await startChat({ ...context, dataDir: context.config.dataDir }, request.body);
+      // D193: `userProfileId: "everyone"` starts a conversation every profile shares.
+      const choice = readShareChoice(request.body, request.userProfileScope);
+      if (!choice.ok) return reply.code(choice.status).send(choice.body);
+      const outcome = await startForChoice(choice, () => startChat({ ...context, dataDir: context.config.dataDir }, choice.body));
       if (!outcome.ok) return reply.code(outcome.status).send(outcome.body);
       // D42: like a session's start, a named model / effort is the form's next default for that CLI.
       if (outcome.named) await rememberModelChoice(store.settings, { model: outcome.model, effort: outcome.effort }, outcome.record.provider);

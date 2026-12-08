@@ -7,6 +7,7 @@ import { type GitHubIdentity, readGitHubIdentity } from '../../core/github-bindi
 import { HybridClock } from '../../core/hlc.ts';
 import {
   DEFAULT_USER_PROFILE_ID,
+  EVERYONE_USER_PROFILE_ID,
   type ProfileScope,
   USER_PROFILE_ACCOUNTS_SETTING,
   USER_PROFILE_COOKIE_MAX_AGE_S,
@@ -231,7 +232,9 @@ export class UserProfileService {
    */
   fromRemote(machineId: string, raw: string | null | undefined): string {
     const id = typeof raw === 'string' && raw !== '' ? raw : DEFAULT_USER_PROFILE_ID;
-    const wire = id === DEFAULT_USER_PROFILE_ID ? (this.#peerDefaults[machineId] ?? homeDefaultId(machineId)) : id;
+    // D193: Everyone is the same on every computer (no profile, nothing to translate).
+    if (id === EVERYONE_USER_PROFILE_ID) return id;
+    const wire =id === DEFAULT_USER_PROFILE_ID ? (this.#peerDefaults[machineId] ?? homeDefaultId(machineId)) : id;
     return this.#localOf(wire);
   }
 
@@ -710,6 +713,8 @@ export class UserProfileService {
   }
 
   async #uniqueName(name: string, except: string | null): Promise<void> {
+    // D193: "Everyone" names the shared owner of agents (not a profile): no profile takes the name.
+    if (name.toLowerCase() === 'everyone') throw new UserProfileError(409, 'name-taken', '“Everyone” is the name of the agents every profile shares: pick another name.');
     for (const record of (await this.#records()).values()) {
       if (record.deletedAt === null && record.id !== except && record.name.toLowerCase() === name.toLowerCase()) throw new UserProfileError(409, 'name-taken', `A profile is already called “${record.name}”.`);
     }
@@ -909,7 +914,8 @@ export class UserProfileService {
     if (!(await this.get(to))) throw new UserProfileError(404, 'not-found', `no profile ${to}`);
     const inside = (dir: string | null): boolean => dir !== null && path.isAbsolute(dir) && folderContains(folder, dir);
     const agents = (await this.#o.store.sessions.list())
-      .filter((session) => (session.userProfileId ?? DEFAULT_USER_PROFILE_ID) !== to && (session.folderId === folder.id || inside(session.root) || inside(session.cwd)))
+      // D193 (ASSUMED D193-folder): an Everyone agent stays Everyone's (only an admin moves one to a profile).
+      .filter((session) => (session.userProfileId ?? DEFAULT_USER_PROFILE_ID) !== to && session.userProfileId !== EVERYONE_USER_PROFILE_ID && (session.folderId === folder.id || inside(session.root) || inside(session.cwd)))
       .map((session) => ({ sessionId: session.id, title: session.title ?? session.name, userProfileId: session.userProfileId ?? DEFAULT_USER_PROFILE_ID, closed: session.closedAt !== null }));
     const schedules = (this.#o.store.db.prepare('SELECT id, name, user_profile_id FROM schedules WHERE folder_id = ? AND user_profile_id <> ? ORDER BY name').all(folder.id, to) as Array<{ id: string; name: string; user_profile_id: string }>).map((row) => ({
       id: row.id,
@@ -983,14 +989,21 @@ export class UserProfileService {
     this.#sessionsMoved = listener;
   }
 
-  async moveSession(sessionId: string, body: unknown): Promise<string> {
+  async moveSession(sessionId: string, body: unknown, actor?: ProfileScope): Promise<string> {
     const input = isRecord(body) ? body : {};
     const to = typeof input['userProfileId'] === 'string' ? input['userProfileId'] : '';
-    const record = await this.get(to);
-    if (!record) throw new UserProfileError(404, 'not-found', `no profile ${to}`);
     const session = await this.#o.store.sessions.get(sessionId);
     if (!session) throw new UserProfileError(404, 'not-found', `no session ${sessionId}`);
-    await this.#check(record, input['password']);
+    const from = session.userProfileId ?? DEFAULT_USER_PROFILE_ID;
+    if (to === EVERYONE_USER_PROFILE_ID) {
+      // D193: any profile shares its own agent with Everyone (the id guard let only its own, or an Everyone one, through): no password.
+    } else {
+      const record = await this.get(to);
+      if (!record) throw new UserProfileError(404, 'not-found', `no profile ${to}`);
+      // D193 (the developer's ruling): only an admin moves an Everyone agent to a profile.
+      if (from === EVERYONE_USER_PROFILE_ID && !(await this.isAdmin(actor))) throw new UserProfileError(403, 'admin-only', 'Only an admin profile can move an agent every profile shares to one profile.');
+      await this.#check(record, input['password']);
+    }
     // A crew member moves with its crew, a plan's step with its plan: refused when it is one of them? Kept simple: the agent alone (its crew / plan keep theirs).
     this.#o.store.userProfiles.setSessionProfile([sessionId], to);
     this.noteSession(sessionId, to);
@@ -1037,7 +1050,8 @@ export class UserProfileService {
     const written: UserProfileRecord[] = [];
     let learned = false;
     // Defaults first (their homes), so the ids below translate right.
-    const wires = incoming.map((raw) => readWire(raw)).filter((wire): wire is UserProfileWire & { homeOf?: string; mergedInto?: string | null } => wire !== null);
+    // D193: Everyone is no profile: a record under its id is never taken.
+    const wires = incoming.map((raw) => readWire(raw)).filter((wire): wire is UserProfileWire & { homeOf?: string; mergedInto?: string | null } => wire !== null && wire.id !== EVERYONE_USER_PROFILE_ID);
     for (const wire of wires) {
       const home = wire.id === DEFAULT_USER_PROFILE_ID ? fromMachine : (wire.homeOf ?? null);
       if (!home || home === this.#self) continue;

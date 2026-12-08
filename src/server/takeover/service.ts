@@ -1,4 +1,6 @@
 import { CHAT_TAKEOVER_REFUSAL } from '../../core/chats.ts';
+import { isEveryone } from '../../core/user-profiles.ts';
+import { startForChoice } from '../user-profiles/everyone.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { type FileHandle, chmod, copyFile, mkdir, open, readFile, readdir, realpath, rm, stat } from 'node:fs/promises';
 import os from 'node:os';
@@ -453,7 +455,8 @@ export class TakeoverService {
    * apply's own re-check are not.
    */
   async plan(body: Pick<TargetBody, 'source' | 'clonePaths' | 'placement' | 'stashTargets' | 'overwriteTargets' | 'conversationOnly'> & { readonly opId?: string }): Promise<OpAnswer<TargetPlan>> {
-    return this.#moveLog.step(moveLogRunId(body.opId), 'plan', 'target', () => this.#plan(body), { from: body.source.machine.name, ...(body.conversationOnly === true ? { conversationOnly: true } : {}) }, (answer) => ({
+    // D193: an Everyone agent's move plans and lands in the Everyone scope (its account, its folders, the new session's owner).
+    return this.#moveLog.step(moveLogRunId(body.opId), 'plan', 'target', () => startForChoice({ everyone: body.source?.everyone === true }, () => this.#plan(body)), { from: body.source.machine.name, ...(body.conversationOnly === true ? { conversationOnly: true } : {}) }, (answer) => ({
       repos: answer.result.repos.map((repo) => `${repo.name}:${repo.action}`),
       blockers: answer.result.blockers.length,
       ...(answer.result.blockers.length > 0 ? { reason: moveLogReason(answer.result.blockers.join('; ')) } : {}),
@@ -495,7 +498,7 @@ export class TakeoverService {
 
   /** Step 6 (target): installs the conversation and starts the session ({@link #resume}). */
   async resume(body: ResumeBody): Promise<OpAnswer<{ readonly sessionId: string; readonly name: string; readonly note: string | null }>> {
-    return this.#moveLog.step(body.opId, 'resume', 'target', () => this.#resume(body), { from: body.from.name }, (answer) => ({ session: answer.result.sessionId }));
+    return this.#moveLog.step(body.opId, 'resume', 'target', () => startForChoice({ everyone: body.source?.everyone === true }, () => this.#resume(body)), { from: body.from.name }, (answer) => ({ session: answer.result.sessionId }));
   }
 
   /** Forgets a finished operation's target state (the working tree is kept). */
@@ -732,6 +735,8 @@ export class TakeoverService {
     return {
       result: {
         machine: self,
+        // D193: an Everyone agent stays Everyone's on the target.
+        ...(isEveryone(record.userProfileId) ? { everyone: true } : {}),
         platform: process.platform,
         sessionId,
         name: record.name,

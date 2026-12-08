@@ -9,6 +9,7 @@ import { RAIL_AREAS, type RailArea, type V2Route, railAreaOf, v2Path } from '../
 import { useOpenTerminalCount } from '../terminals/useOpenTerminalCount.ts';
 import { type PinnedProject as PinnedProjectData, needsByAgent, pinnedProjectLabel } from '../shared/pinned-model.ts';
 import { RecentList } from '../shared/RecentList.tsx';
+import { EveryoneList, useEveryoneAgents } from '../shared/EveryoneList.tsx';
 import { useNeedsYou } from '../shared/needs-you.ts';
 import { agentDisplayName, useTeamMembers } from '../shared/teammates.ts';
 import type { StatusPill } from './status-model.ts';
@@ -96,7 +97,8 @@ function useRailTip(): { readonly tip: ReactNode; readonly show: (event: Synthet
  * their teammates, projects), Recent, and the computers and phones at its foot.
  * D181 (corrected 2026-11-20): on a desktop the destinations are icons in a grid of two rows of
  * four, each with a tooltip; Pinned and Recent stay lists under them; pinned and recent agents
- * name their computer once one is paired. ≤ 1279 px the rail narrows to icons with their labels
+ * name their computer once one is paired. D193: an **Everyone** group under Pinned lists the agents
+ * every profile shares (Recent leaves them out). ≤ 1279 px the rail narrows to icons with their labels
  * under them and the pins and foot hide (the prototype's tablet rail).
  */
 export function Rail({ route, counts, pill }: { readonly route: V2Route; readonly counts: RailCounts; readonly pill: StatusPill }) {
@@ -104,6 +106,8 @@ export function Rail({ route, counts, pill }: { readonly route: V2Route; readonl
   const pins = usePinned();
   const members = useTeamMembers();
   const pinnedIds = useMemo(() => pins.filter((entry) => entry.kind === 'agent').map((entry) => entry.id), [pins]);
+  const everyone = useEveryoneAgents();
+  const recentSkips = useMemo(() => [...pinnedIds, ...everyone.map((session) => session.id)], [pinnedIds, everyone]);
   const phones = usePhones();
   const unfinished = useUnfinishedTaskCount();
   const anyPaired = useAnyPaired();
@@ -193,7 +197,9 @@ export function Rail({ route, counts, pill }: { readonly route: V2Route; readonl
         })}
         {pins.length === 0 ? <p className="v2-rail-note">{WORDS.pinnedHint}</p> : null}
       </div>
-      <RecentList pinned={pinnedIds} currentId={route.area === 'agent' ? route.id : null} />
+      {/* D193: the agents every profile shares, in their own group (Recent leaves them out). */}
+      <EveryoneList currentId={route.area === 'agent' ? route.id : null} />
+      <RecentList pinned={recentSkips} currentId={route.area === 'agent' ? route.id : null} />
       <div className="v2-rail-foot" data-testid="v2-rail-foot">
         {pill.computerRows.map((row) => (
           <div key={row.id ?? 'self'} className="v2-row" data-state={row.state}>

@@ -78,6 +78,8 @@ export type { SidebarFolder, SidebarFolderCreate, SidebarFolderMove, SidebarFold
  * the one solution (`[<repo name>]`), and any other name is refused (422).
  */
 export interface NewSession {
+  /** Additive (D193, `docs/profiles.md` → *Everyone*): `"everyone"` starts it for every profile (shared); absent = the request's profile. No other value is taken. */
+  readonly userProfileId?: 'everyone';
   readonly name: string;
   readonly task: string;
   readonly workType: WorkType;
@@ -299,6 +301,8 @@ export interface BranchingPreflight {
  * folder and ignores its router fields.
  */
 export interface NewRepoSession {
+  /** Additive (D193, `docs/profiles.md` → *Everyone*): `"everyone"` starts it for every profile (shared); absent = the request's profile. No other value is taken. */
+  readonly userProfileId?: 'everyone';
   readonly name: string;
   readonly task: string;
   /** The saved repo folder's id (`Folder.kind` = `repo`). */
@@ -339,6 +343,8 @@ export interface NewRepoSession {
  * repo without `origin` from its HEAD; an existing branch reused).
  */
 export interface NewSimpleSession {
+  /** Additive (D193, `docs/profiles.md` → *Everyone*): `"everyone"` starts it for every profile (shared); absent = the request's profile. No other value is taken. */
+  readonly userProfileId?: 'everyone';
   readonly simple: true;
   readonly name: string;
   readonly task: string;
@@ -376,6 +382,8 @@ export interface NewSimpleSession {
  * folders, at most 10; 422 on field `lookAt` otherwise).
  */
 export interface NewChat {
+  /** Additive (D193, `docs/profiles.md` → *Everyone*): `"everyone"` starts it for every profile (shared); absent = the request's profile. No other value is taken. */
+  readonly userProfileId?: 'everyone';
   readonly message: string;
   readonly attachments?: readonly string[];
   readonly provider?: CliProviderId | null;

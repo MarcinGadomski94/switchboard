@@ -47,7 +47,7 @@ A new agent takes, in order: an explicit `userProfileId`; its source's (`continu
 
 - The profiles (id, name, colour, password hash, clock, deletion; D173 admin and access, D176 `decidedFor`) sync with **every** paired computer over `POST /peer/v1/user-profiles` (bearer auth on the Tailscale-only peer listener): a full exchange each time a connection comes (back) online, the changed records on every change; D176: the records a paired computer's exchange wrote go on to the other paired computers. Last write wins per profile (a hybrid clock; equal clocks by value). Default is never deleted by a peer. A hash of another shape is dropped. Each computer's default accounts stay its own.
 - A paired computer's agents show in their own profile (`Session.userProfileId` on the wire; an older computer's are its Default's). D178: an agent of a paired computer not in its last known list yet takes the profile its Inbox items or notices name (`InboxItem.userProfileId`, a notice's `userProfileId`), else that computer's Default: never this computer's own Default (before D178 it was, so this computer's Default got a new agent's items there).
-- A move between computers keeps the agent's profile: the move runs in the initiating request's profile, which is the agent's (strict scope).
+- A move between computers keeps the agent's profile: the move runs in the initiating request's profile, which is the agent's (strict scope). D193: an Everyone agent's move carries `everyone: true`, so it stays Everyone's on the target.
 - Sidebar folders carry their profile in the D71 records (`userProfileId`; an older computer's arrive as Default's).
 
 ## Identity across computers (D172)
@@ -133,6 +133,18 @@ Each profile can be bound to its own GitHub account: Settings › Profiles › *
 ## A profile's AI accounts (D192)
 
 Each profile row in Settings › Profiles lists the CLI accounts bound to it ("accounts: Work (Claude Code)", or "no accounts of its own"). **Accounts…** (admins only, ruling 2026-12-08) shows them (Codex / OpenCode ones marked "on this computer only"), unbinds one (back to Everyone) and adds a new account already bound to the profile. Only an admin binds or unbinds; the others see the list read only (403 `admin-only` on the routes). Only the profile's agents use its accounts, and other non-admin profiles don't see them; details in `docs/accounts.md` → *Accounts bound to a profile (D192)*. The Claude Code bindings are part of the profile's record (`accounts`: the logins), so they sync, merge (a union on the survivor) and go with a deleted profile like the rest of it.
+
+## Everyone (D193)
+
+An agent or conversation can belong to **Everyone** instead of one profile: `Session.userProfileId` is the reserved `everyone` (`EVERYONE_USER_PROFILE_ID`). Everyone is not a profile record: nobody switches to it, no profile may be named "Everyone" (409 `name-taken`), and a paired computer's record with that id is dropped.
+
+- **Making one.** New agent / New conversation's **For: Me / Everyone** choice (`userProfileId: "everyone"` on the start; the start runs in the Everyone scope), or ⋯ › Move to profile › **Everyone** on one of my own (no password). Only an **admin** (D173) moves an Everyone agent back to a profile (403 `admin-only` otherwise; the dialog says so).
+- **Seeing and using one.** Every profile's `scopeSees` sees Everyone: the lists, the id guard, the hub, the Inbox and pushes (an Everyone agent's items count for every profile), plans and crews that carry it. Every profile reads, messages, answers, stops and archives it. The rail has its own **Everyone** group (Recent leaves them out); the Agents, Tasks (group by agent) and Home lists and the agent header tag it **Everyone**.
+- **Its account.** Only accounts bound to no profile (D192): an Everyone start picks among them, and moving an agent into Everyone moves it off a bound account (`keepAccountUsable`).
+- **Folders.** An Everyone start sees only the saved folders bound to no profile, and binding a folder to a profile (D169) never moves an Everyone agent (ASSUMED D193-folder).
+- **Insights** count Everyone agents for every profile (ASSUMED D193-insights).
+- **Deleting / merging a profile** never touches Everyone agents.
+- **Paired computers:** `docs/peers.md` → *Everyone (D193)*.
 
 ## The machine's, by design
 

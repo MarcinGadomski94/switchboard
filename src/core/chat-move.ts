@@ -107,6 +107,8 @@ export interface ChatArtifactInfo {
 /** What the source reports about a chat it could move (`POST /api/takeover/chat/source/inspect`, read-only). */
 export interface ChatMoveInspect {
   readonly machine: { readonly id: string; readonly name: string };
+  /** D193: the conversation is Everyone's (it stays Everyone's on the target, whoever moves it). Absent from an older source. */
+  readonly everyone?: boolean;
   readonly platform: string;
   readonly chatId: string;
   readonly name: string;

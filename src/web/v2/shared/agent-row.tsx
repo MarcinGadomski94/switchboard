@@ -5,7 +5,8 @@ import { api } from '../../api/client.ts';
 import { useLiveMachine, useMachines } from '../../api/useMachines.ts';
 import { rowComputerName } from '../shell/rail-model.ts';
 import { Avatar, Card, ComputerTag, Icon, StatusBadge } from '../components/index.ts';
-import { STATUS, TERMS, computerStateToV2 } from '../glossary.ts';
+import { EVERYONE_WORDS, STATUS, TERMS, computerStateToV2 } from '../glossary.ts';
+import { isEveryoneAgent } from './everyone-model.ts';
 import { agentDisplayName, teammateOf, useTeamMembers } from './teammates.ts';
 import { type AgentLine, type AgentRowExtras, agentLine, agentStatusOf } from './agent-line.ts';
 import { timeAgo } from './time.ts';
@@ -163,6 +164,7 @@ export function AgentRow({ session, activity, extras = {}, onOpen, trailing, now
             <span className="v2-ctop">
               <b>{name}</b>
               {mate ? <CrewTag crew={mate.crewName} /> : null}
+              <EveryoneTag session={session} />
               {tags}
               {extras.kindLabel ?? (session.kind === 'chat' ? <span className="v2-chip" data-tone="outline">{TERMS.conversation.one}</span> : null)}
               {extras.draft ? <DraftMark /> : null}
@@ -187,6 +189,7 @@ export function AgentRow({ session, activity, extras = {}, onOpen, trailing, now
           <span className="v2-ctop">
             <b>{name}</b>
             {mate ? <CrewTag crew={mate.crewName} /> : null}
+            <EveryoneTag session={session} />
             {tags}
             <span className="v2-ctime" {...(extras.unread ? { 'data-unread': '' } : {})}>
               {timeAgo(session.lastActivityAt, now)}
@@ -223,6 +226,7 @@ export function AgentCard({ session, activity, extras = {}, onOpen, footer, now 
         <h3 className="v2-grow">
           {name}
           {mate ? <CrewTag crew={mate.crewName} /> : null}
+          <EveryoneTag session={session} />
         </h3>
         <StatusBadge status={status} />
       </div>
@@ -234,6 +238,16 @@ export function AgentCard({ session, activity, extras = {}, onOpen, footer, now 
         {footer}
       </div>
     </Card>
+  );
+}
+
+/** D193 · the "Everyone" chip of an agent or conversation every profile shares (nothing for any other). */
+export function EveryoneTag({ session }: { readonly session: { readonly userProfileId?: string | null } | null | undefined }) {
+  if (!isEveryoneAgent(session)) return null;
+  return (
+    <span className="v2-chip" data-tone="outline" data-testid="v2-everyone-tag" title={EVERYONE_WORDS.tagTitle}>
+      {EVERYONE_WORDS.tag}
+    </span>
   );
 }
 
