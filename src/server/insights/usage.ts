@@ -41,7 +41,7 @@ export const USAGE_CACHE_MS = 15_000;
 export interface UsageServiceOptions {
   readonly store: Store;
   readonly backfill: Pick<UsageTurnsBackfill, 'progress'>;
-  readonly accounts: Pick<AccountService, 'usageOf' | 'identityOf'>;
+  readonly accounts: Pick<AccountService, 'usageOf' | 'identityOf'> & Partial<Pick<AccountService, 'owners' | 'viewerSees'>>;
   readonly peers?: Pick<PeerService, 'machines' | 'fanOutGet'> | null;
   readonly now?: () => Date;
   readonly cacheMs?: number;
@@ -65,7 +65,7 @@ interface PeerCopy {
 export class UsageService {
   readonly #store: Store;
   readonly #backfill: Pick<UsageTurnsBackfill, 'progress'>;
-  readonly #accounts: Pick<AccountService, 'usageOf' | 'identityOf'>;
+  readonly #accounts: Pick<AccountService, 'usageOf' | 'identityOf'> & Partial<Pick<AccountService, 'owners' | 'viewerSees'>>;
   readonly #peers: Pick<PeerService, 'machines' | 'fanOutGet'> | null;
   readonly #now: () => Date;
   readonly #cacheMs: number;
@@ -95,7 +95,10 @@ export class UsageService {
     // D165: a profile counts only its own sessions' turns (the accounts and their windows are shared).
     const counted = scopedSessionTest(() => this.#store.userProfiles.sessionProfiles());
     const turns = counted ? insights.usageTurns(fromIso, toIso).filter((turn) => counted(turn.sessionId)) : insights.usageTurns(fromIso, toIso);
-    const profiles = await this.#store.profiles.list();
+    // D192 review: another profile's bound accounts are left out (admins see every one).
+    const owners = await this.#accounts.owners?.();
+    const sees = (await this.#accounts.viewerSees?.()) ?? (() => true);
+    const profiles = (await this.#store.profiles.list()).filter((record) => sees(owners?.get(record.id) ?? null));
     const accounts: UsageAccountRow[] = [];
     for (const record of profiles) {
       const used = turns.some((t) => t.profileId === record.id);

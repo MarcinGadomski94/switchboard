@@ -53,7 +53,7 @@ import type { ProviderUsage } from '../cli/bridge-common.ts';
 import { CLI_LABELS, type CliProviderId, type HandoverSource, switchDividerLabel, terminalResumeCommand, unavailableText } from '../../core/cli-providers.ts';
 import { chatMarkdown, findCodexRollout, freshHandoverRequest, handoverRequest, incomingAfterAccountSwitch, incomingFresh, incomingFromHistory, incomingWithHandover, writeExport } from '../cli/handover.ts';
 import { FRESH_BUSY_REASON, FRESH_HOOKED_REASON, type FreshStep, continuationNumber, continuedFromLabel, continuedInLabel, freshName, freshTitle } from '../../core/fresh-session.ts';
-import { CONTINUE_AFTER_SWITCH, accountSwitchLabel, clock, sessionProfileId } from '../../core/accounts.ts';
+import { CONTINUE_AFTER_SWITCH, accountSwitchLabel, clock, defaultProfileId, sessionProfileId } from '../../core/accounts.ts';
 import type { AccountService } from '../accounts/service.ts';
 import { copyClaudeConversation, copyCodexRollout } from '../accounts/transplant.ts';
 import type { ProviderSwitchRecord } from '../db/repos/providers.ts';
@@ -1746,7 +1746,8 @@ export class SessionSupervisor {
         model: old.model,
         effort: old.effort,
         provider: old.provider,
-        profileId: old.profileId,
+        // D192 review: the account goes through the profile check too (moved to another profile since: one it may use).
+        profileId: await this.#accountFor(old.provider, old.profileId, this.#store.sessions.profileFor({ continuedFrom: old.id })),
         profilePinned: old.profilePinned,
         continuedFrom: old.id,
         // D106: a chat continues as a chat (its scratch folder, read-only mode and folders).
@@ -2081,6 +2082,30 @@ export class SessionSupervisor {
       if ((error as { code?: unknown }).code === 'no-account') throw new SupervisorError('no-account', (error as Error).message);
       throw error;
     }
+  }
+
+  /**
+   * D192 review: after session `sessionId` moved to another Switchboard profile, its account must be
+   * one the new profile may use: when it is not, the session switches (as Switch account does) to the
+   * account the new profile's rule picks. Answers the session (unchanged when its account is fine, it
+   * is hooked or closed, or no account here may be used by its profile: then it stays, ASSUMED).
+   */
+  async keepAccountUsable(sessionId: string, options: Pick<AccountSwitchOptions, 'handoverDir'>): Promise<SessionRecord> {
+    const accounts = this.#accounts;
+    const session = await this.#get(sessionId);
+    if (!accounts || session.hooked || session.closedAt !== null) return session;
+    const profile = session.userProfileId ?? 'default';
+    if (await accounts.usableBy(session.profileId, session.provider, profile)) return session;
+    let target: string | null;
+    try {
+      target = await this.#accountFor(session.provider, null, profile);
+    } catch (error) {
+      if (error instanceof SupervisorError && error.code === 'no-account') return session;
+      throw error;
+    }
+    const to = target ?? defaultProfileId(session.provider);
+    if (to === (session.profileId ?? defaultProfileId(session.provider))) return session;
+    return this.switchAccount(sessionId, to, { reason: 'its account belongs to another profile', handoverDir: options.handoverDir });
   }
 
   async switchAccount(sessionId: string, toProfileId: string, options: AccountSwitchOptions): Promise<SessionRecord> {
@@ -2498,7 +2523,8 @@ export class SessionSupervisor {
       origin: input.origin,
       requestedPermissionMode: DEFAULT_PERMISSION_MODE,
       provider: input.provider,
-      profileId: input.profileId,
+      // D192 review: a taken-over agent runs on an account its profile may use (the one asked for when it may).
+      profileId: await this.#accountFor(input.provider, input.profileId),
       model: input.model,
       effort: input.effort,
       branch: input.branch,
@@ -2565,7 +2591,8 @@ export class SessionSupervisor {
       rootKind: null,
       requestedPermissionMode: CHAT_PERMISSION_MODE,
       provider: input.provider,
-      profileId: input.profileId,
+      // D192 review: a taken-over agent runs on an account its profile may use (the one asked for when it may).
+      profileId: await this.#accountFor(input.provider, input.profileId),
       model: input.model,
       effort: input.effort,
       movedFrom: input.movedFrom,

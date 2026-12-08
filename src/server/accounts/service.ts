@@ -1,6 +1,6 @@
-import { ACCOUNT_BINDINGS_KEY, type AccountBoundTo, type BindingProfile, accountOwner, accountUsableBy, readLocalBindings } from '../../core/account-bindings.ts';
+import { ACCOUNT_BINDINGS_KEY, type AccountBoundTo, type BindingProfile, accountOwner, accountUsableBy, identityOwnerOf, readLocalBindings } from '../../core/account-bindings.ts';
 import { USER_PROFILE_ACCOUNTS_SETTING } from '../../core/user-profiles.ts';
-import { currentProfileForCreate } from '../user-profiles/context.ts';
+import { currentProfileForCreate, currentProfileScope } from '../user-profiles/context.ts';
 import { mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import {
@@ -25,7 +25,7 @@ import {
 } from '../../core/accounts.ts';
 import { CLI_LABELS, CLI_PROVIDERS, type CliProviderId, isCliProviderId } from '../../core/cli-providers.ts';
 import { accountCredits } from '../../core/credits.ts';
-import { ACCOUNT_IDENTITIES_KEY, type PeerAccounts, type RemoteCopy, accountIdentity, newestUsage, spentAcross } from '../../core/shared-accounts.ts';
+import { ACCOUNT_IDENTITIES_KEY, type PeerAccounts, type PeerOnlyAccount, type RemoteCopy, accountIdentity, newestUsage, spentAcross } from '../../core/shared-accounts.ts';
 import type { ProfileRecord } from '../db/repos/profiles.ts';
 import type { Store } from '../db/store.ts';
 import { type RunResult, runCommand, succeeded } from '../exec.ts';
@@ -98,15 +98,25 @@ export interface SharedAccountsSource {
  * are bound to (the profiles service; set once it exists).
  */
 export interface AccountBindingSource {
-  /** The live profiles with their bound identities, Default first. */
-  profiles(): Promise<readonly BindingProfile[]>;
-  /** A removed profile's live successor (`null`: none). */
-  liveOf(profileId: string): string | null;
+  /**
+   * One consistent read: every profile with its bound identities (removed ones `live: false`) and
+   * `liveOf` (a live profile itself, a merged-away one's live survivor, else `null`).
+   */
+  snapshot(): Promise<{ readonly profiles: readonly BindingProfile[]; readonly liveOf: (profileId: string) => string | null }>;
   /** A live profile's name (`null`: none). */
   nameOf(profileId: string): Promise<string | null>;
   /** Binds identity `identity` to profile `to` (`null`: Everyone), synced with the profiles. */
   bindIdentity(identity: string, to: string | null): Promise<void>;
+  /** Whether profile `profileId` is an admin (D173; absent: no). */
+  isAdmin?(profileId: string): Promise<boolean>;
+  /** A profile's peer-link id (D172; absent: the id itself). */
+  linkOf?(profileId: string): string;
+  /** A profile id as paired computer `machineId` sent it → this computer's id (D172; absent: the id itself). */
+  fromRemote?(machineId: string, profileId: string): string;
 }
+
+/** D192 review: the bindings this computer keeps for accounts that forgot their identity (signed out): `{ <account id>: <profile id> }`. */
+const ACCOUNT_KEPT_BINDINGS_KEY = 'accounts.keptBindings';
 
 /** The environment variable that points each CLI at a profile's folder. */
 export const PROFILE_ENV: Readonly<Record<CliProviderId, string>> = { claude: 'CLAUDE_CONFIG_DIR', codex: 'CODEX_HOME', opencode: 'XDG_DATA_HOME' };
@@ -180,11 +190,14 @@ export class AccountService {
     const before = map.get(id);
     if (signIn === 'signed-out') {
       if (!before) return;
+      // D192 review: its binding by identity stays its owner's (kept on this computer).
+      await this.#keepOwnerLocally(id, before.identity).catch(() => undefined);
       map.delete(id);
     } else if (signIn === 'signed-in') {
       const identity = accountIdentity(cli, account);
       if (identity === null) {
         if (account === null || !before) return;
+        await this.#keepOwnerLocally(id, before.identity).catch(() => undefined);
         map.delete(id);
       } else {
         if (before?.identity === identity && before.account === account) return;
@@ -425,28 +438,97 @@ export class AccountService {
     const local = await this.#localBindings();
     const owner = local[id];
     if (owner === undefined || !this.#bindings) return;
-    const profiles = await this.#bindings.profiles();
-    const live = this.#bindings.liveOf(owner);
-    if (live !== null && !profiles.some((profile) => profile.accounts?.includes(identity))) await this.#bindings.bindIdentity(identity, live);
+    const { profiles, liveOf } = await this.#bindings.snapshot();
+    const live = liveOf(owner);
+    const kept = await this.#keptBindings();
+    const byIdentity = identityOwnerOf(profiles, identity);
+    // A binding kept only while the identity was forgotten yields to the identity's own (it may have moved
+    // meanwhile); one the developer chose here while it had no identity is the newer intent: it moves to the identity.
+    const chosen = kept[id] === undefined;
+    if (live !== null && (byIdentity === undefined || (chosen && byIdentity !== live))) await this.#bindings.bindIdentity(identity, live);
     delete local[id];
     await this.#store.settings.set(ACCOUNT_BINDINGS_KEY, local);
+    if (!chosen) {
+      delete kept[id];
+      await this.#store.settings.set(ACCOUNT_KEPT_BINDINGS_KEY, kept);
+    }
   }
 
-  /** D192: every account's owner (`account id → profile id`, `null` = Everyone), one read of the profiles. */
+  async #keptBindings(): Promise<Record<string, string>> {
+    return readLocalBindings(await this.#store.settings.get(ACCOUNT_KEPT_BINDINGS_KEY));
+  }
+
+  /**
+   * D192 review: an account forgets its identity (signed out, or another answer): its owner by identity
+   * is kept as this computer's own binding, so the account stays its profile's (hidden, refused) until
+   * it is signed in again (then the binding follows the new identity, {@link #moveLocalBinding}).
+   */
+  async #keepOwnerLocally(id: string, identity: string): Promise<void> {
+    if (!this.#bindings) return;
+    const owner = identityOwnerOf((await this.#bindings.snapshot()).profiles, identity);
+    if (owner === undefined || owner === null) return;
+    const local = await this.#localBindings();
+    if (local[id] !== undefined) return;
+    local[id] = owner;
+    await this.#store.settings.set(ACCOUNT_BINDINGS_KEY, local);
+    const kept = await this.#keptBindings();
+    kept[id] = owner;
+    await this.#store.settings.set(ACCOUNT_KEPT_BINDINGS_KEY, kept);
+  }
+
+  /** D192: every account's owner (`account id → profile id`, `null` = Everyone), one consistent read of the profiles. */
   async owners(): Promise<Map<string, string | null>> {
     const out = new Map<string, string | null>();
     const records = await this.#store.profiles.list();
-    const profiles = (await this.#bindings?.profiles()) ?? [];
+    const snapshot = (await this.#bindings?.snapshot()) ?? { profiles: [], liveOf: () => null };
     const local = await this.#localBindings();
+    const identities = await this.#identityMap();
     for (const record of records) {
-      out.set(record.id, accountOwner({ accountId: record.id, identity: await this.identityOf(record.id), profiles, local, liveOf: (id) => this.#bindings?.liveOf(id) ?? null }));
+      out.set(record.id, accountOwner({ accountId: record.id, identity: identities.get(record.id)?.identity ?? null, profiles: snapshot.profiles, local, liveOf: snapshot.liveOf }));
     }
     return out;
   }
 
   /** D192: the profile an account identity is bound to (a paired computer's account not here: by identity only). */
   async identityOwner(identity: string): Promise<string | null> {
-    return ((await this.#bindings?.profiles()) ?? []).find((profile) => profile.accounts?.includes(identity))?.id ?? null;
+    return identityOwnerOf((await this.#bindings?.snapshot())?.profiles ?? [], identity) ?? null;
+  }
+
+  /**
+   * D192 review: whether the request's profile sees accounts of owner `owner` (`null` = Everyone's):
+   * outside a request or Switchboard's own work, and an admin, every account; another profile only
+   * Everyone's and its own. For the views that list accounts (Insights, the usage breakdown).
+   */
+  async viewerSees(): Promise<(owner: string | null) => boolean> {
+    const scope = currentProfileScope();
+    if (scope === undefined || scope === '*') return () => true;
+    if (scope !== null && (await this.#bindings?.isAdmin?.(scope))) return () => true;
+    return (owner) => owner === null || owner === scope;
+  }
+
+  /** D192 review: a profile's peer-link id (what the D98 exchange sends as an account's owner). */
+  linkOf(profileId: string): string {
+    return this.#bindings?.linkOf?.(profileId) ?? profileId;
+  }
+
+  /**
+   * D192 review: the profile a paired computer's account (one not on this computer) is bound to: by
+   * identity (the synced binding) when it has one, else the owner its machine sent (a Codex / OpenCode
+   * account bound there), mapped to this computer's id; a profile not live here: Everyone.
+   */
+  async peerOnlyOwner(account: Pick<PeerOnlyAccount, 'identity' | 'machines'>): Promise<string | null> {
+    const snapshot = await this.#bindings?.snapshot();
+    if (!snapshot) return null;
+    if (account.identity !== null) {
+      const byIdentity = identityOwnerOf(snapshot.profiles, account.identity);
+      if (byIdentity !== undefined) return byIdentity;
+    }
+    for (const machine of account.machines) {
+      if (machine.owner === undefined) continue;
+      const local = this.#bindings?.fromRemote?.(machine.id, machine.owner) ?? machine.owner;
+      return snapshot.liveOf(local);
+    }
+    return null;
   }
 
   /** D192: the profile account `accountId` is bound to (`null` = Everyone, or an unknown account). */
@@ -493,6 +575,12 @@ export class AccountService {
       local[accountId] = to;
     }
     await this.#store.settings.set(ACCOUNT_BINDINGS_KEY, local);
+    // A binding chosen here is the developer's, no longer one kept for a forgotten identity.
+    const kept = await this.#keptBindings();
+    if (kept[accountId] !== undefined) {
+      delete kept[accountId];
+      await this.#store.settings.set(ACCOUNT_KEPT_BINDINGS_KEY, kept);
+    }
     this.#localChanged();
   }
 

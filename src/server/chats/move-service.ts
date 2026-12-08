@@ -450,7 +450,7 @@ export class ChatMoveService {
     const blockers: string[] = [];
     const refusal = await this.#clis.refusal(source.provider).catch((error: unknown) => (error instanceof Error ? error.message : String(error)));
     if (refusal) blockers.push(`${CLI_LABELS[source.provider] ?? source.provider} cannot run on ${self.name}: ${refusal}`);
-    const profileId = await this.#accounts.pick(source.provider).catch(() => null);
+    const profileId = await this.#accounts.pick(source.provider, { userProfile: this.#store.sessions.profileFor() }).catch(() => null);
     const profile = profileId ? await this.#store.profiles.get(profileId) : null;
     if (source.provider === 'claude') {
       const existing = await this.#store.sessions.getByClaudeSessionId(source.claudeSessionId);
@@ -645,7 +645,7 @@ export class ChatMoveService {
     await mkdir(scratchDir, { mode: 0o700 });
     op.scratchDir = scratchDir;
     const scratch = await realpath(scratchDir);
-    const profileId = (await this.#accounts.pick(source.provider).catch(() => null)) ?? null;
+    const profileId = (await this.#accounts.pick(source.provider, { userProfile: this.#store.sessions.profileFor() }).catch(() => null)) ?? null;
     let note: string | null = null;
     const stagedConversation = (name: string): string => path.join(this.#takeover.stagingRoot(), body.opId.replace(/[^A-Za-z0-9-]/g, ''), 'files', ...name.split('/'));
     const listed = new Set(body.files.map((file) => file.name));

@@ -67,7 +67,7 @@ export function createUsageMeter(input: CreateUsageMeterInput): UsageMeter {
                   return new UsagePoller({ claudeCommand: input.config.claudeCommand, extraArgs: input.config.claudeExtraArgs, cwd: input.config.dataDir, env }).getUsage();
                 },
               },
-        active: async () => (await accounts.pick('claude', { check: false })) ?? (await input.store.profiles.list('claude')).find((p) => p.enabled)?.id ?? defaultProfileId('claude'),
+        active: async () => (await accounts.pick('claude', { check: false, userProfile: null }).catch(() => null)) ?? (await input.store.profiles.list('claude')).find((p) => p.enabled)?.id ?? defaultProfileId('claude'),
       }
     : undefined;
   return new UsageMeter({
@@ -176,7 +176,8 @@ export function withAccountUsage(
         const list = all.filter((p) => p.cli === cli && p.enabled);
         const others = extra.get(cli) ?? [];
         if (list.length === 0 && others.length === 0) continue;
-        const active = list.length > 0 ? await accounts.pick(cli, { check: false }) : null;
+        // D192 review: the computer's pick, no profile in question (a profile with no usable account must never fail the footer).
+        const active = list.length > 0 ? await accounts.pick(cli, { check: false, userProfile: null }).catch(() => null) : null;
         // D66: the active account's name, also with a single one (the footer grid's line label).
         const current = list.find((p) => p.id === active) ?? list[0];
         if (current) actives.push({ cli, profileId: current.id, name: current.name, ...(current.usage?.credits ? { credits: current.usage.credits } : {}), ...(current.boundTo ? { boundTo: current.boundTo.id } : {}) });
@@ -201,7 +202,7 @@ export function withAccountUsage(
           });
         }
         for (const other of others) {
-          const otherOwner = other.identity !== null ? await accounts.identityOwner(other.identity) : null;
+          const otherOwner = await accounts.peerOnlyOwner(other);
           rows.push({
             ...(otherOwner !== null ? { boundTo: otherOwner } : {}),
             profileId: other.key,

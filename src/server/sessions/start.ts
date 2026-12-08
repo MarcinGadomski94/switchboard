@@ -67,7 +67,9 @@ export async function resolveSessionProfile(
   if (!profile.enabled) return invalid(`the account ${profile.name} is disabled`);
   // D192: an account bound to another profile is not this agent's to use (the profile the request works in).
   const userProfile = currentProfileForCreate();
-  if (userProfile !== null && context.supervisor.accounts && !(await context.supervisor.accounts.usableBy(profile.id, provider, userProfile))) return invalid(`the account ${profile.name} belongs to another profile`);
+  if (userProfile !== null && context.supervisor.accounts && !(await context.supervisor.accounts.usableBy(profile.id, provider, userProfile))) {
+    return { ok: false, status: 422, body: { error: 'bound-elsewhere', message: `the account ${profile.name} belongs to another profile`, errors: [{ field: 'profileId', message: `the account ${profile.name} belongs to another profile` }] } };
+  }
   return { ok: true, profileId: profile.id };
 }
 

@@ -380,6 +380,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const item = [...(await listInbox(options.store)), ...(peersRef?.remoteInbox() ?? [])].find((candidate) => candidate.id === itemId);
       return item === undefined ? undefined : item.sessionId;
     },
+    inboxItem: async (itemId) => [...(await listInbox(options.store)), ...(peersRef?.remoteInbox() ?? [])].find((candidate) => candidate.id === itemId),
     batchSession: async (batchId) => (batchId.startsWith('r~') ? null : ((await options.store.questions.getBatch(batchId))?.sessionId ?? null)),
     artifactSession: async (artifactId) => (artifactId.startsWith('r~') ? null : ((await options.store.artifacts.get(artifactId))?.sessionId ?? null)),
     scheduleProfile: (scheduleId) => {
@@ -470,11 +471,20 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const accounts = supervisor.accounts ?? new AccountService({ store: options.store, dataDir: config.dataDir, registry: supervisor.cliRegistry });
   // D192: the profiles accounts are bound to (by identity on the profile records, synced with them).
   accounts.useBindings({
-    profiles: () => userProfiles.bindingProfiles(),
-    liveOf: (id) => userProfiles.liveOrNull(id),
+    snapshot: () => userProfiles.bindingSnapshot(),
     nameOf: (id) => userProfiles.nameOf(id),
     bindIdentity: (identity, to) => userProfiles.bindAccountIdentity(identity, to),
+    linkOf: (id) => userProfiles.linkIdOf(id),
+    isAdmin: (id) => userProfiles.isAdmin(id),
+    fromRemote: (machineId, id) => userProfiles.fromRemote(machineId, id),
   });
+  // D192 review: an agent moved to another profile leaves an account that profile may not use.
+  userProfiles.onSessionsMoved((sessionIds) => {
+    for (const id of sessionIds) {
+      void supervisor.keepAccountUsable(id, { handoverDir: path.join(config.dataDir, 'handovers') }).catch((error: unknown) => app.log.warn({ err: error, sessionId: id }, 'could not move the agent to an account of its new profile'));
+    }
+  });
+  app.addHook('onClose', async () => userProfiles.onSessionsMoved(null));
   // D192: an account's Inbox items go to the profile it is bound to.
   const offInboxOwner = registerInboxAccountOwner(options.store, (accountId) => accounts.ownerOf(accountId));
   app.addHook('onClose', async () => {

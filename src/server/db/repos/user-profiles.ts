@@ -1,3 +1,4 @@
+import type { BoundIdentity } from '../../../core/account-bindings.ts';
 import type { GitHubIdentity } from '../../../core/github-binding.ts';
 import type { UserProfileColor } from '../../../core/user-profiles.ts';
 import type { RepoContext } from '../context.ts';
@@ -30,9 +31,8 @@ export interface UserProfileRecord {
   readonly decidedFor: readonly string[] | null;
   /** D190 (0064): the GitHub account the profile is bound to (synced with the profile); `null` = none. */
   readonly github: GitHubIdentity | null;
-  /** D192 (0065): the CLI accounts bound to the profile, by identity (claude:<email>; synced with the profile); 
-ull / empty = none. */
-  readonly accounts: readonly string[] | null;
+  /** D192 (0065): the CLI accounts bound to the profile, by identity (`claude:<email>`), each with its own clock (tombstones too); synced with the profile; `null` = none. */
+  readonly accounts: readonly BoundIdentity[] | null;
 }
 
 const SPEC: TableSpec<UserProfileRecord> = {

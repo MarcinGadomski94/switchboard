@@ -1521,7 +1521,7 @@ export class TakeoverService {
     blockers.push(...planBlockers(repos));
     // The CLI and the account.
     const refusal = await this.#clis.refusal(source.provider).catch((error: unknown) => (error instanceof Error ? error.message : String(error)));
-    const profileId = await this.#accounts.pick(source.provider).catch(() => null);
+    const profileId = await this.#accounts.pick(source.provider, { userProfile: this.#store.sessions.profileFor() }).catch(() => null);
     const profile = profileId ? await this.#store.profiles.get(profileId) : null;
     if (refusal) blockers.push(`${CLI_LABELS[source.provider]} cannot run on ${self.name}: ${refusal}`);
     // A conversation that is already a session here.
@@ -2114,7 +2114,7 @@ export class TakeoverService {
     const source = body.source;
     const place = op.place;
     const self = await this.#self();
-    const profileId = (await this.#accounts.pick(source.provider).catch(() => null)) ?? null;
+    const profileId = (await this.#accounts.pick(source.provider, { userProfile: this.#store.sessions.profileFor() }).catch(() => null)) ?? null;
     let note: string | null = null;
     // The conversation: where it goes, what is imported.
     const claudeSessionId = source.provider === 'claude' ? source.claudeSessionId : randomUUID();

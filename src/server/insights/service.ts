@@ -50,7 +50,7 @@ export type PeerMode = 'cached' | 'wait';
 export interface InsightsServiceOptions {
   readonly store: Store;
   readonly backfill: InsightsBackfill;
-  readonly accounts: Pick<AccountService, 'usageOf' | 'identityOf'>;
+  readonly accounts: Pick<AccountService, 'usageOf' | 'identityOf'> & Partial<Pick<AccountService, 'owners' | 'viewerSees'>>;
   readonly peers?: Pick<PeerService, 'machines' | 'fanOutGet'> | null;
   readonly now?: () => Date;
   readonly cacheMs?: number;
@@ -80,7 +80,7 @@ interface PeerCopy {
 export class InsightsService {
   readonly #store: Store;
   readonly #backfill: InsightsBackfill;
-  readonly #accounts: Pick<AccountService, 'usageOf' | 'identityOf'>;
+  readonly #accounts: Pick<AccountService, 'usageOf' | 'identityOf'> & Partial<Pick<AccountService, 'owners' | 'viewerSees'>>;
   readonly #peers: Pick<PeerService, 'machines' | 'fanOutGet'> | null;
   readonly #now: () => Date;
   readonly #cacheMs: number;
@@ -138,7 +138,10 @@ export class InsightsService {
       plans = outcomes.map((o) => ({ itemId: o.itemId, outcome: o.outcome, at: o.at, ...(dims.get(o.runSessionId ?? '') ?? { provider: '', model: '', profileId: '', folder: '' }) }));
     }
 
-    const profiles = await this.#store.profiles.list();
+    // D192 review: another profile's bound accounts are left out (admins see every one).
+    const owners = await this.#accounts.owners?.();
+    const sees = (await this.#accounts.viewerSees?.()) ?? (() => true);
+    const profiles = (await this.#store.profiles.list()).filter((record) => sees(owners?.get(record.id) ?? null));
     const accounts: InsightAccount[] = [];
     for (const record of profiles) {
       if (record.cli !== 'claude') continue;

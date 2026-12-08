@@ -7,7 +7,7 @@ import type { SharedAccounts } from './shared.ts';
 
 /** Options of {@link AccountHint}. */
 export interface AccountHintOptions {
-  readonly accounts: Pick<AccountService, 'settings' | 'list' | 'check' | 'onLocalChange'>;
+  readonly accounts: Pick<AccountService, 'settings' | 'list' | 'check' | 'onLocalChange'> & Partial<Pick<AccountService, 'peerOnlyOwner'>>;
   /** D98's exchange: the paired machines' accounts as last known, and this machine's name. */
   readonly shared: Pick<SharedAccounts, 'peers' | 'selfName' | 'ready' | 'onChange'>;
   readonly systemItems?: Pick<SystemItemService, 'accountHintNotice' | 'closeAccountHints'>;
@@ -83,7 +83,17 @@ export class AccountHint {
   async hints(): Promise<SingleAccountHint[]> {
     const settings = await this.#o.accounts.settings();
     if (!settings.enabled || !settings.perCli.claude) return [];
-    const peers = await this.#o.shared.peers();
+    // D192 review: the hint and its Inbox item are every profile's: they offer only accounts bound to no profile (Everyone's).
+    const peers = await Promise.all(
+      (await this.#o.shared.peers()).map(async (peer) => {
+        const kept = [];
+        for (const account of peer.accounts) {
+          const owner = (await this.#o.accounts.peerOnlyOwner?.({ identity: account.identity, machines: [{ id: peer.machineId, name: peer.machineName, profileId: account.profileId, ...(account.owner !== undefined ? { owner: account.owner } : {}) }] })) ?? null;
+          if (owner === null) kept.push(account);
+        }
+        return { ...peer, accounts: kept };
+      }),
+    );
     if (!peers.some((peer) => !peer.legacy && peer.accounts.some((a) => a.cli === 'claude' && a.enabled && a.signIn !== 'signed-out' && a.identity !== null))) return [];
     const profiles: HintProfile[] = [];
     for (const profile of await this.#o.accounts.list({ check: false, local: true })) {

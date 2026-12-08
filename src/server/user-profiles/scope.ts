@@ -59,6 +59,8 @@ export interface ProfileScopeResolvers {
   readonly teamProfile?: (teamId: string) => Promise<string | null> | string | null;
   /** An Inbox item's session (`undefined`: unknown item; `null`: an item of no session). */
   readonly inboxSession?: (itemId: string) => Promise<string | null | undefined>;
+  /** D192 review: an Inbox item (this computer's or a paired one's), for {@link UserProfileService.seesInboxItem}. */
+  readonly inboxItem?: (itemId: string) => Promise<InboxItem | undefined>;
   /** A question batch's session. */
   readonly batchSession?: (batchId: string) => Promise<string | null> | string | null;
   /** An artifact's session. */
@@ -207,6 +209,9 @@ async function seesKey(profiles: UserProfileService, r: ProfileScopeResolvers, s
       return profile == null || scopeSees(scope, profile);
     }
     case 'inbox': {
+      // D192 review: the whole item when known (an account's item with no session goes to its account's profile).
+      const item = await r.inboxItem?.(id);
+      if (item) return profiles.seesInboxItem(scope, item);
       const session = await r.inboxSession?.(id);
       return session == null || profiles.sees(scope, session);
     }
@@ -395,8 +400,8 @@ export function hubTransform(profiles: UserProfileService, scope: ProfileScope):
     }
     // D178: a toast goes to its agent's profile (`sessionId`, else the session its link opens): an Inbox notice links to /inbox, so the link alone let every profile's pages show another's.
     if (message.name === 'notice') {
-      const notice = (payload ?? {}) as { sessionId?: unknown; userProfileId?: unknown; url?: unknown; accountOnly?: unknown };
-      const seen = profiles.seesNotice(scope, { sessionId: str(notice.sessionId) ?? undefined, userProfileId: str(notice.userProfileId) ?? undefined, url: str(notice.url) ?? '', accountOnly: notice.accountOnly === true });
+      const notice = (payload ?? {}) as { sessionId?: unknown; userProfileId?: unknown; url?: unknown; accountOnly?: unknown; ownerMachine?: unknown };
+      const seen = profiles.seesNotice(scope, { sessionId: str(notice.sessionId) ?? undefined, userProfileId: str(notice.userProfileId) ?? undefined, url: str(notice.url) ?? '', accountOnly: notice.accountOnly === true, ownerMachine: str(notice.ownerMachine) ?? undefined });
       return seen ? message : null;
     }
     // The Inbox count of this client's profile (the map never leaves the server). D178: every publisher sends the map

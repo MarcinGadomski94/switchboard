@@ -54,6 +54,12 @@ export interface SharedAccount {
   readonly signIn: ProfileSignIn;
   readonly usage: ProfileUsage | null;
   readonly exhausted: ProfileExhausted | null;
+  /**
+   * D192 review: the Switchboard profile the account is bound to on its machine (its peer-link id);
+   * absent = Everyone, or an older machine. Lets the receiver hide a paired computer's account bound
+   * there without an identity (Codex, OpenCode).
+   */
+  readonly owner?: string;
 }
 
 /** A shared display name (last writer wins by `at`, epoch ms). */
@@ -137,6 +143,8 @@ export function readSharedAccount(value: unknown, options: { readonly legacy?: b
     signIn,
     usage: readUsage(o['usage']),
     exhausted: readExhausted(o['exhausted']),
+    // D192 review: the profile it is bound to there (an older machine's `boundTo`, when legacy, is ignored: it names no link id).
+    ...(!options.legacy && typeof o['owner'] === 'string' && /^[A-Za-z0-9-]{1,80}$/.test(o['owner']) ? { owner: o['owner'] } : {}),
   };
 }
 
@@ -284,7 +292,8 @@ export interface PeerOnlyAccount {
   readonly account: string | null;
   /** The first copy's sign-in. */
   readonly signIn: ProfileSignIn;
-  readonly machines: ReadonlyArray<{ readonly id: string; readonly name: string; readonly profileId: string }>;
+  /** Its copies' machines; `owner` = the profile it is bound to there (peer-link id, D192), absent = Everyone. */
+  readonly machines: ReadonlyArray<{ readonly id: string; readonly name: string; readonly profileId: string; readonly owner?: string }>;
   readonly usage: ProfileUsage | null;
   readonly exhausted: ProfileExhausted | null;
 }
@@ -304,7 +313,7 @@ export function peerOnlyAccounts(peers: readonly PeerAccounts[], cli: CliProvide
     const accounts = peer.accounts.filter((a) => a.cli === cli && a.enabled).sort((a, b) => a.position - b.position);
     for (const account of accounts) {
       if (account.identity !== null && localIdentities.has(account.identity)) continue;
-      const machine = { id: peer.machineId, name: peer.machineName, profileId: account.profileId };
+      const machine = { id: peer.machineId, name: peer.machineName, profileId: account.profileId, ...(account.owner !== undefined ? { owner: account.owner } : {}) };
       const copy: RemoteCopy = { machineId: peer.machineId, machineName: peer.machineName, online: true, account };
       const at = account.identity !== null ? byIdentity.get(account.identity) : undefined;
       if (at !== undefined) {

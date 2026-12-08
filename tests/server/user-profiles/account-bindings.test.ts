@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { accountOwner, boundIdentities, identityOwnerOf } from '../../../src/core/account-bindings.ts';
 import type { Store } from '../../../src/server/db/store.ts';
 import { HubBus } from '../../../src/server/hub/bus.ts';
 import { inboxChangedPayload, listInbox, registerInboxAccountOwner } from '../../../src/server/inbox/wire.ts';
@@ -33,32 +34,54 @@ afterEach(async () => {
 const A = 'claude:a@example.test';
 
 describe('D192 · account bindings on the profiles', () => {
+  const ownerOfA = async (): Promise<string | null | undefined> => identityOwnerOf(await service.bindingProfiles(), A);
+  const boundOn = async (id: string): Promise<string[]> => boundIdentities((await service.bindingProfiles()).find((p) => p.id === id)?.accounts);
+
   it('binding moves the identity to one profile and syncs the records that changed', async () => {
     const ann = await service.create({ name: 'Ann' });
     const bo = await service.create({ name: 'Bo' });
     await service.bindAccountIdentity(A, ann.id);
-    expect((await service.bindingProfiles()).find((p) => p.id === ann.id)?.accounts).toEqual([A]);
-    expect((synced.at(-1) as Array<{ id: string; accounts?: unknown }>).map((r) => [r.id, r.accounts])).toEqual([[ann.id, [A]]]);
+    expect(await boundOn(ann.id)).toEqual([A]);
+    expect((synced.at(-1) as Array<{ id: string; accounts?: Array<{ identity: string; bound: boolean }> }>).map((r) => [r.id, r.accounts?.map((e) => [e.identity, e.bound])])).toEqual([[ann.id, [[A, true]]]]);
     await service.bindAccountIdentity(A, bo.id);
-    const profiles = await service.bindingProfiles();
-    expect(profiles.find((p) => p.id === ann.id)?.accounts ?? null).toBeNull();
-    expect(profiles.find((p) => p.id === bo.id)?.accounts).toEqual([A]);
+    expect(await boundOn(ann.id)).toEqual([]);
+    expect(await boundOn(bo.id)).toEqual([A]);
+    expect(await ownerOfA()).toBe(bo.id);
     await service.bindAccountIdentity(A, null);
-    expect((await service.bindingProfiles()).every((p) => p.accounts === null)).toBe(true);
+    expect(await ownerOfA()).toBeNull();
     await expect(service.bindAccountIdentity(A, 'nobody')).rejects.toMatchObject({ status: 404 });
   });
 
   it('a paired computer’s newer record brings its bindings; an older computer’s (no field) keeps the ones here', async () => {
     const ann = await service.create({ name: 'Ann' });
     const [wire] = (await service.wire()).filter((p) => p.id === ann.id);
-    await service.merge([{ ...wire, accounts: [A, 'not an identity'], clock: `${wire?.clock}z` }]);
-    expect((await service.bindingProfiles()).find((p) => p.id === ann.id)?.accounts).toEqual([A]);
+    await service.merge([{ ...wire, accounts: [{ identity: A, at: '1', bound: true }, 'not an identity'] as never, clock: `${wire?.clock}z` }]);
+    expect(await boundOn(ann.id)).toEqual([A]);
     // An older computer renames Ann: its record has no `accounts`.
     const { accounts: _gone, ...older } = { ...(await service.wire()).find((p) => p.id === ann.id) };
     await service.merge([{ ...older, name: 'Ann B', clock: `${older.clock}z` }]);
-    const after = (await service.bindingProfiles()).find((p) => p.id === ann.id);
-    expect(after?.accounts).toEqual([A]);
+    expect(await boundOn(ann.id)).toEqual([A]);
     expect((await service.list()).find((p) => p.id === ann.id)?.name).toBe('Ann B');
+  });
+
+  it('an unrelated later edit of a profile on another computer never brings back a binding moved since (each bind has its own clock)', async () => {
+    const ann = await service.create({ name: 'Ann' });
+    const bo = await service.create({ name: 'Bo' });
+    await service.bindAccountIdentity(A, ann.id);
+    // A paired computer still has Ann's record with A bound, and renames her later than the move below.
+    const stale = (await service.wire()).find((p) => p.id === ann.id);
+    await service.bindAccountIdentity(A, bo.id);
+    expect(await ownerOfA()).toBe(bo.id);
+    await service.merge([{ ...stale, name: 'Ann R', clock: `${(await service.wire()).find((p) => p.id === ann.id)?.clock}z` } as never]);
+    expect((await service.list()).find((p) => p.id === ann.id)?.name).toBe('Ann R');
+    expect(await ownerOfA()).toBe(bo.id);
+    // And the other way: an older record here takes a paired computer's newer bind even when the record here wins.
+    const carol = await service.create({ name: 'Carol' });
+    const remote = (await service.wire()).find((p) => p.id === carol.id);
+    await service.update(carol.id, { color: 'amber' });
+    await service.merge([{ ...remote, accounts: [{ identity: A, at: 'zzzz', bound: true }] } as never]);
+    expect((await service.list()).find((p) => p.id === carol.id)?.color).toBe('amber');
+    expect(await ownerOfA()).toBe(carol.id);
   });
 
   it('merging two profiles keeps both one’s accounts on the survivor; an admin may change any profile’s, others need its password', async () => {
@@ -70,17 +93,23 @@ describe('D192 · account bindings on the profiles', () => {
     await expect(service.authorizeAccounts(ann.id, bo.id, 'ann-secret')).resolves.toMatchObject({ id: ann.id });
     await expect(service.authorizeAccounts(bo.id, ann.id, undefined)).resolves.toMatchObject({ id: bo.id });
     const { survivor } = await service.mergeProfiles({ a: ann.id, b: bo.id, passwordA: 'ann-secret' });
-    expect((await service.bindingProfiles()).find((p) => p.id === survivor.id)?.accounts).toEqual(expect.arrayContaining([A, 'claude:b@example.test']));
+    expect(await boundOn(survivor.id)).toEqual(expect.arrayContaining([A, 'claude:b@example.test']));
+    expect(await ownerOfA()).toBe(survivor.id);
+    expect(identityOwnerOf(await service.bindingProfiles(), 'claude:b@example.test')).toBe(survivor.id);
   });
 
-  it('deleting a profile frees its accounts (Everyone again; the tombstone carries it to the paired computers)', async () => {
+  it('deleting a profile frees its accounts (Everyone again; the tombstone carries it); a namesake never inherits them', async () => {
     const ann = await service.create({ name: 'Ann' });
     await service.bindAccountIdentity(A, ann.id);
     await service.remove(ann.id, {});
-    const profiles = await service.bindingProfiles();
-    expect(profiles.some((p) => p.id === ann.id)).toBe(false);
-    expect(profiles.some((p) => p.accounts?.includes(A))).toBe(false);
+    expect(await ownerOfA()).toBeNull();
     expect(await service.liveOrNull(ann.id)).toBeNull();
+    // A new profile of the same name is another person's: this computer's bindings of the old one don't go to it.
+    const twin = await service.create({ name: 'Ann' });
+    const snapshot = await service.bindingSnapshot();
+    expect(snapshot.liveOf(ann.id)).toBeNull();
+    expect(snapshot.liveOf(twin.id)).toBe(twin.id);
+    expect(accountOwner({ accountId: 'cx', identity: null, profiles: snapshot.profiles, local: { cx: ann.id }, liveOf: snapshot.liveOf })).toBeNull();
   });
 
   it('an account’s Inbox item goes to the profile the account is bound to (the list, the counts, the guard)', async () => {

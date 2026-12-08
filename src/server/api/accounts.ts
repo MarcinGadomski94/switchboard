@@ -71,10 +71,10 @@ export async function registerAccountRoutes(app: FastifyInstance, context: ApiCo
     const peers = await shared.peers();
     const now = Date.now();
     const all = CLI_PROVIDERS.flatMap((cli) => peerOnlyAccounts(peers, cli, new Set(profiles.filter((p) => p.cli === cli && p.identity).map((p) => p.identity as string)), now));
-    // D192: a paired computer's account bound to another profile (by identity) is that profile's to see.
+    // D192: a paired computer's account bound to another profile (by identity, or bound on its machine) is that profile's to see.
     const others = [];
     for (const other of all) {
-      const owner = other.identity !== null ? await accounts.identityOwner(other.identity) : null;
+      const owner = await accounts.peerOnlyOwner(other);
       if (!viewer || viewer.admin || owner === null || owner === viewer.profile) others.push(other);
     }
     return { profiles, settings, ...(others.length > 0 ? { others } : {}), ...hints };
@@ -88,10 +88,10 @@ export async function registerAccountRoutes(app: FastifyInstance, context: ApiCo
     const shared = sharedAccounts;
     if (!shared) return reply.code(404).send({ error: 'not-found', message: 'accounts are not shared in this Switchboard' });
     const from = request.headers[PEER_REQUEST_HEADER];
-    if (typeof from === 'string' && from !== '') {
-      const machine = (await context.peers.machines()).find((m) => m.id === from);
-      if (!(await shared.receive(from, machine?.name ?? from, request.body))) return reply.code(422).send({ error: 'invalid', errors: [{ field: 'body', message: 'not a shared-accounts message' }] });
-    }
+    // D192 review: the exchange is the paired computers' only (it lists every account here, bound ones too).
+    if (typeof from !== 'string' || from === '') return reply.code(403).send({ error: 'peer-only', message: 'the accounts exchange is for paired computers' });
+    const machine = (await context.peers.machines()).find((m) => m.id === from);
+    if (!(await shared.receive(from, machine?.name ?? from, request.body))) return reply.code(422).send({ error: 'invalid', errors: [{ field: 'body', message: 'not a shared-accounts message' }] });
     return shared.message();
   });
 
@@ -118,6 +118,8 @@ export async function registerAccountRoutes(app: FastifyInstance, context: ApiCo
     const body = record(request.body);
     const input = choiceInput(body);
     if (typeof input === 'string') return reply.code(422).send({ error: 'invalid', errors: [{ field: 'cli', message: input }] });
+    // D192 review: another profile's account is not previewed either (403, as choosing it).
+    if (await guardChoice(request, reply, input.profileId)) return reply;
     const planId = typeof body['planId'] === 'string' && body['planId'] !== '' ? body['planId'] : null;
     try {
       return await choice.preview({ ...input, planId });

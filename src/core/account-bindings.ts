@@ -25,16 +25,75 @@ export function bindableIdentity(value: unknown): string | null {
   return typeof value === 'string' && value.length <= 320 && IDENTITY.test(value) ? value : null;
 }
 
-/** A profile's bound identities as stored / sent (`null`: none); malformed entries are dropped. */
-export function readBoundIdentities(value: unknown): string[] | null {
-  if (!Array.isArray(value)) return null;
-  const out: string[] = [];
-  for (const entry of value) {
+/**
+ * One account identity's binding on a profile's record, with its own clock (D192 review, 2026-12-08):
+ * the records sync last-write-wins as a whole, so each identity's binding carries the clock of the
+ * bind that wrote it, and the newest one wins wherever it sits ({@link identityOwnerOf}). `bound:
+ * false` is a tombstone: the identity left this profile (moved, or back to Everyone).
+ */
+export interface BoundIdentity {
+  readonly identity: string;
+  /** The clock of the bind (the profiles' hybrid clock; compared as strings). */
+  readonly at: string;
+  readonly bound: boolean;
+}
+
+function readEntry(entry: unknown): BoundIdentity | null {
+  // A plain identity: the first D192 builds' form (no clock).
+  if (typeof entry === 'string') {
     const identity = bindableIdentity(entry);
-    if (identity !== null && !out.includes(identity)) out.push(identity);
-    if (out.length >= MAX_BOUND_IDENTITIES) break;
+    return identity === null ? null : { identity, at: '', bound: true };
   }
-  return out.length > 0 ? out : null;
+  if (typeof entry !== 'object' || entry === null) return null;
+  const value = entry as Record<string, unknown>;
+  const identity = bindableIdentity(value['identity']);
+  const at = typeof value['at'] === 'string' && value['at'].length <= 64 ? value['at'] : null;
+  if (identity === null || at === null || typeof value['bound'] !== 'boolean') return null;
+  return { identity, at, bound: value['bound'] };
+}
+
+/** The newer of two entries of one identity (a later clock; the same clock: bound over a tombstone). */
+function newer(a: BoundIdentity, b: BoundIdentity): BoundIdentity {
+  if (a.at !== b.at) return a.at > b.at ? a : b;
+  return a.bound || !b.bound ? a : b;
+}
+
+/** Cuts a list to {@link MAX_BOUND_IDENTITIES}: the bound ones first, then the newest tombstones; sorted by identity. */
+function capped(entries: readonly BoundIdentity[]): BoundIdentity[] | null {
+  const ranked = [...entries].sort((a, b) => (a.bound !== b.bound ? (a.bound ? -1 : 1) : a.at > b.at ? -1 : a.at < b.at ? 1 : 0));
+  const out = ranked.slice(0, MAX_BOUND_IDENTITIES);
+  return out.length > 0 ? out.sort((a, b) => (a.identity < b.identity ? -1 : a.identity > b.identity ? 1 : 0)) : null;
+}
+
+/** A profile's bound identities as stored / sent (`null`: none); malformed entries are dropped, one entry per identity (the newest). */
+export function readBoundIdentities(value: unknown): BoundIdentity[] | null {
+  if (!Array.isArray(value)) return null;
+  const byIdentity = new Map<string, BoundIdentity>();
+  for (const raw of value.slice(0, MAX_BOUND_IDENTITIES * 4)) {
+    const entry = readEntry(raw);
+    if (!entry) continue;
+    const before = byIdentity.get(entry.identity);
+    byIdentity.set(entry.identity, before ? newer(before, entry) : entry);
+  }
+  return capped([...byIdentity.values()]);
+}
+
+/**
+ * Two copies of one profile's list merged entry by entry (the newer entry of each identity wins), so
+ * an unrelated edit of the record on another computer never brings an old binding back.
+ */
+export function mergeBoundIdentities(a: readonly BoundIdentity[] | null | undefined, b: readonly BoundIdentity[] | null | undefined): BoundIdentity[] | null {
+  return readBoundIdentities([...(a ?? []), ...(b ?? [])]);
+}
+
+/** Whether two lists hold the same entries. */
+export function sameBoundIdentities(a: readonly BoundIdentity[] | null | undefined, b: readonly BoundIdentity[] | null | undefined): boolean {
+  return JSON.stringify(readBoundIdentities(a ?? []) ?? []) === JSON.stringify(readBoundIdentities(b ?? []) ?? []);
+}
+
+/** The identities a list binds (its tombstones left out). */
+export function boundIdentities(list: readonly BoundIdentity[] | null | undefined): string[] {
+  return (list ?? []).filter((entry) => entry.bound).map((entry) => entry.identity);
 }
 
 /** This computer's bindings ({@link ACCOUNT_BINDINGS_KEY}) as stored; malformed entries are dropped. */
@@ -47,17 +106,44 @@ export function readLocalBindings(value: unknown): Record<string, string> {
   return out;
 }
 
-/** One live profile as the owner lookup reads it. */
+/** One profile as the owner lookup reads it. */
 export interface BindingProfile {
   readonly id: string;
-  /** Its bound identities (`null`: none). */
-  readonly accounts: readonly string[] | null;
+  /** Its bound identities with their clocks (`null`: none). */
+  readonly accounts: readonly BoundIdentity[] | null;
+  /** `false`: a removed profile (its newest entry still counts: the identity is then Everyone's). Absent = live. */
+  readonly live?: boolean;
 }
 
 /**
- * The profile an account is bound to (`null`: Everyone). By identity first (the synced binding: the
- * first live profile listing it, in the order given); else this computer's own binding of the
- * account id (`liveOf` maps a removed profile to its live successor; one without a live successor:
+ * The profile identity `identity` is bound to: the newest entry for it across the profiles wins (the
+ * same clock: a bound entry, then a live profile, then the smaller id), so two computers that bound
+ * it at once end with the same owner. `null`: Everyone (a tombstone newest, or the newest on a
+ * removed profile); `undefined`: no profile has an entry for it.
+ */
+export function identityOwnerOf(profiles: readonly BindingProfile[], identity: string): string | null | undefined {
+  let best: { readonly profile: BindingProfile; readonly entry: BoundIdentity } | null = null;
+  for (const profile of profiles) {
+    const entry = profile.accounts?.find((candidate) => candidate.identity === identity);
+    if (!entry) continue;
+    if (best === null) {
+      best = { profile, entry };
+      continue;
+    }
+    const a = best.entry;
+    const liveNow = profile.live !== false;
+    const liveBest = best.profile.live !== false;
+    const later = entry.at !== a.at ? entry.at > a.at : entry.bound !== a.bound ? entry.bound : liveNow !== liveBest ? liveNow : profile.id < best.profile.id;
+    if (later) best = { profile, entry };
+  }
+  if (best === null) return undefined;
+  return best.entry.bound && best.profile.live !== false ? best.profile.id : null;
+}
+
+/**
+ * The profile an account is bound to (`null`: Everyone). By identity first (the synced binding,
+ * {@link identityOwnerOf}); else this computer's own binding of the account id (`liveOf` maps a
+ * merged-away profile to its live survivor; a deleted one, or one without a live survivor:
  * Everyone).
  */
 export function accountOwner(input: {
@@ -68,13 +154,13 @@ export function accountOwner(input: {
   readonly liveOf?: (profileId: string) => string | null;
 }): string | null {
   if (input.identity !== null) {
-    const owner = input.profiles.find((profile) => profile.accounts?.includes(input.identity as string));
-    if (owner) return owner.id;
+    const owner = identityOwnerOf(input.profiles, input.identity);
+    if (owner !== undefined) return owner;
   }
   const local = input.local[input.accountId];
   if (local === undefined) return null;
   const live = input.liveOf ? input.liveOf(local) : local;
-  return live !== null && input.profiles.some((profile) => profile.id === live) ? live : null;
+  return live !== null && input.profiles.some((profile) => profile.id === live && profile.live !== false) ? live : null;
 }
 
 /**

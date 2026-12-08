@@ -172,6 +172,8 @@ export interface PushPayload {
   readonly userProfileId?: string;
   /** D192: an account's happening (no agent) for profile {@link userProfileId} only (the account is bound to it). */
   readonly accountOnly?: boolean;
+  /** D192 review: with {@link accountOnly}, the paired computer whose profile id {@link userProfileId} is (mapped here, D172); absent = this computer. */
+  readonly ownerMachine?: string;
 }
 
 /**

@@ -251,6 +251,8 @@ export class SharedAccounts implements SharedAccountsSource {
         signIn: p.signIn,
         usage: p.usage,
         exhausted: p.exhausted,
+        // D192 review: the profile it is bound to here (its peer-link id), so the paired computers hide it from the others too.
+        ...(p.boundTo ? { owner: accounts.linkOf(p.boundTo.id) } : {}),
       })),
       prefs: await this.#prefsNow(),
     };

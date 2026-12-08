@@ -2,7 +2,7 @@ import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto
 import path from 'node:path';
 import type { FolderBindPreview, InboxItem, Session } from '../../core/api.ts';
 import type { PushPayload } from '../../core/devices.ts';
-import { type BindingProfile, readBoundIdentities } from '../../core/account-bindings.ts';
+import { type BindingProfile, type BoundIdentity, mergeBoundIdentities, readBoundIdentities, sameBoundIdentities } from '../../core/account-bindings.ts';
 import { type GitHubIdentity, readGitHubIdentity } from '../../core/github-binding.ts';
 import { HybridClock } from '../../core/hlc.ts';
 import {
@@ -74,9 +74,8 @@ export interface UserProfileWire {
   readonly decidedFor?: readonly string[] | null;
   /** D190: the GitHub account the profile is bound to; `null` = none; absent = an older computer (the merge keeps what is here). */
   readonly github?: GitHubIdentity | null;
-  /** D192: the CLI accounts bound to the profile, by identity; 
-ull = none; absent = an older computer (the merge keeps what is here). */
-  readonly accounts?: readonly string[] | null;
+  /** D192: the CLI accounts bound to the profile, by identity, each with its own clock (merged entry by entry); `null` = none; absent = an older computer (the merge keeps what is here). */
+  readonly accounts?: readonly BoundIdentity[] | null;
 }
 
 /** D172: the settings key of this computer's own Default's peer-link id (absent: `default-<machine id>`). */
@@ -438,9 +437,9 @@ export class UserProfileService {
   }
 
   /** D178: whether scope `scope` gets a notice (a `/hub` toast, a phone's push): by its agent; one of no agent: everyone's. */
-  seesNotice(scope: ProfileScope, notice: Pick<PushPayload, 'sessionId' | 'userProfileId' | 'url' | 'accountOnly'>): boolean {
-    // D192: a bound account's happening goes to its profile only.
-    if (notice.accountOnly === true && notice.sessionId === undefined && notice.userProfileId) return scopeSees(scope, notice.userProfileId);
+  seesNotice(scope: ProfileScope, notice: Pick<PushPayload, 'sessionId' | 'userProfileId' | 'url' | 'accountOnly' | 'ownerMachine'>): boolean {
+    // D192: a bound account's happening goes to its profile only (a paired computer's names its own id).
+    if (notice.accountOnly === true && notice.sessionId === undefined && notice.userProfileId) return scopeSees(scope, notice.ownerMachine ? this.fromRemote(notice.ownerMachine, notice.userProfileId) : notice.userProfileId);
     const session = notice.sessionId ?? sessionOfUrl(notice.url);
     return session === null || this.sees(scope, session, notice.userProfileId ?? null);
   }
@@ -600,19 +599,38 @@ export class UserProfileService {
 
   // ── D192 · CLI accounts bound to a profile ──────────────────────────────
 
-  /** D192: the live profiles with their bound account identities (the owner lookup's input), Default first. */
+  /** D192: every profile with its bound account identities (the owner lookup's input; removed ones `live: false`), Default first. */
   async bindingProfiles(): Promise<BindingProfile[]> {
-    return [...(await this.#records()).values()]
-      .filter((record) => record.deletedAt === null)
-      .sort(order)
-      .map((record) => ({ id: record.id, accounts: record.accounts }));
+    return (await this.bindingSnapshot()).profiles;
   }
 
-  /** D192: a removed profile's live successor (`null`: none, or `id` is not known). */
-  liveOrNull(id: string): string | null {
-    const live = this.#alive(id);
-    const record = this.#profiles?.get(live);
-    return record && record.deletedAt === null ? live : null;
+  /**
+   * D192: one consistent read for the owner lookup: the profiles ({@link bindingProfiles}) and
+   * `liveOf`, which maps a profile id to itself when live, a merged-away one to its live survivor,
+   * and anything else (deleted, unknown) to `null`. Never a namesake (a deleted profile's accounts
+   * bound on this computer are freed, not handed to another person's profile of the same name).
+   * Taken from one read of the records, so a write in between never makes a bound account read as
+   * Everyone.
+   */
+  async bindingSnapshot(): Promise<{ readonly profiles: BindingProfile[]; readonly liveOf: (id: string) => string | null }> {
+    const records = await this.#records();
+    const profiles = [...records.values()].sort(order).map((record) => ({ id: record.id, accounts: record.accounts, ...(record.deletedAt !== null ? { live: false } : {}) }));
+    const isLive = (id: string): boolean => {
+      const record = records.get(id);
+      return record !== undefined && record.deletedAt === null;
+    };
+    const liveOf = (id: string): string | null => {
+      if (isLive(id)) return id;
+      if (!records.has(id)) return null;
+      const survivor = this.#localOf(id);
+      return survivor !== id && isLive(survivor) ? survivor : null;
+    };
+    return { profiles, liveOf };
+  }
+
+  /** D192: a profile's live self or merge survivor (`null`: deleted, or not known); see {@link bindingSnapshot}. */
+  async liveOrNull(id: string): Promise<string | null> {
+    return (await this.bindingSnapshot()).liveOf(id);
   }
 
   /** D192: the name of a live profile (`null`: none). */
@@ -654,17 +672,24 @@ export class UserProfileService {
    */
   async bindAccountIdentity(identity: string, to: string | null): Promise<void> {
     if (to !== null && !(await this.get(to))) throw new UserProfileError(404, 'not-found', `no profile ${to}`);
+    // D192 review: the bind's own clock: the entry it writes wins over any older one, wherever it sits.
+    const at = this.#clock();
     const written: UserProfileRecord[] = [];
     for (const record of [...(await this.#records()).values()]) {
       if (record.deletedAt !== null) continue;
-      const has = (record.accounts ?? []).includes(identity);
+      const entry = (record.accounts ?? []).find((candidate) => candidate.identity === identity);
       const want = record.id === to;
-      if (has === want) continue;
-      const next = want ? [...(record.accounts ?? []), identity] : (record.accounts ?? []).filter((entry) => entry !== identity);
-      const updated = await this.#o.store.userProfiles.update(record.id, { accounts: readBoundIdentities(next), clock: this.#clock() });
+      // The target gets a bound entry; every other profile that has one gets a tombstone of the same clock.
+      if (!want && (!entry || !entry.bound)) continue;
+      const next: BoundIdentity = { identity, at, bound: want };
+      const accounts = readBoundIdentities([...(record.accounts ?? []).filter((candidate) => candidate.identity !== identity), next]);
+      const updated = await this.#o.store.userProfiles.update(record.id, { accounts, clock: this.#clock() });
       if (updated) written.push(updated);
     }
-    if (written.length > 0) await this.#changed(written);
+    if (written.length > 0) {
+      this.#invalidate();
+      await this.#changed(written);
+    }
   }
 
   /** D190: a profile's id as paired computers know it (its peer-link id) and back. */
@@ -948,6 +973,17 @@ export class UserProfileService {
       this.noteSession(id, to);
       unplace.run(id);
     }
+    this.#sessionsMoved?.(sessionIds, to);
+  }
+
+  #sessionsMoved: ((sessionIds: readonly string[], to: string) => void) | null = null;
+
+  /**
+   * D192 review: told after agents moved to another profile (Move to profile, a folder bound to a
+   * profile), so an agent whose account the new profile may not use is moved to one it may.
+   */
+  onSessionsMoved(listener: ((sessionIds: readonly string[], to: string) => void) | null): void {
+    this.#sessionsMoved = listener;
   }
 
   async moveSession(sessionId: string, body: unknown): Promise<string> {
@@ -962,6 +998,7 @@ export class UserProfileService {
     this.#o.store.userProfiles.setSessionProfile([sessionId], to);
     this.noteSession(sessionId, to);
     this.#o.store.db.prepare('DELETE FROM sidebar_places WHERE session_id = ?').run(sessionId);
+    this.#sessionsMoved?.([sessionId], to);
     return to;
   }
 
@@ -1028,7 +1065,17 @@ export class UserProfileService {
         if (wire.mergedInto && this.#localOf(wire.mergedInto) !== DEFAULT_USER_PROFILE_ID) written.push(...(await this.#adoptDefault(wire.mergedInto)));
         continue;
       }
-      if (own && !(wire.clock > own.clock || (wire.clock === own.clock && JSON.stringify(toWire(own)) < JSON.stringify({ ...toWire(own), name: wire.name, color: wire.color, passwordHash: wire.passwordHash, clock: wire.clock, deletedAt: wire.deletedAt, admin: wire.admin ?? false, computers: wire.computers ?? null, decidedFor: listDecided, github: wire.github !== undefined ? wire.github : (own.github ?? null), accounts: wire.accounts !== undefined ? wire.accounts : (own.accounts ?? null) })))) continue;
+      if (own && !(wire.clock > own.clock || (wire.clock === own.clock && JSON.stringify(toWire(own)) < JSON.stringify({ ...toWire(own), name: wire.name, color: wire.color, passwordHash: wire.passwordHash, clock: wire.clock, deletedAt: wire.deletedAt, admin: wire.admin ?? false, computers: wire.computers ?? null, decidedFor: listDecided, github: wire.github !== undefined ? wire.github : (own.github ?? null), accounts: mergeBoundIdentities(own.accounts, wire.accounts) })))) {
+        // D192 review: the record here wins, but the account bindings merge entry by entry (each has its own clock).
+        const accounts = mergeBoundIdentities(own.accounts, wire.accounts);
+        if (wire.accounts && !sameBoundIdentities(own.accounts, accounts)) {
+          const kept: UserProfileRecord = { ...own, accounts };
+          await this.#o.store.userProfiles.put(kept);
+          this.#invalidate();
+          written.push(kept);
+        }
+        continue;
+      }
       const deletedAt = localId === DEFAULT_USER_PROFILE_ID ? null : wire.deletedAt;
       const next: UserProfileRecord = {
         id: localId,
@@ -1046,8 +1093,8 @@ export class UserProfileService {
         decidedFor: listDecided,
         // D190: an older computer sends no binding: the one here stays.
         github: wire.github !== undefined ? wire.github : (own?.github ?? null),
-        // D192: an older computer sends no account bindings: the ones here stay.
-        accounts: wire.accounts !== undefined ? wire.accounts : (own?.accounts ?? null),
+        // D192: merged entry by entry (the newer bind of each identity wins); an older computer sends none: the ones here stay.
+        accounts: mergeBoundIdentities(own?.accounts, wire.accounts),
       };
       await this.#o.store.userProfiles.put(next);
       this.#invalidate();
@@ -1140,7 +1187,7 @@ export class UserProfileService {
     const admin = a.admin || b.admin;
     const { computers, decidedFor } = mergedAccess(a, b);
     if (admin && keepPassword.passwordHash === null) throw new UserProfileError(409, 'needs-password', 'The merged profile is an admin, so it needs a password: keep the password of the one that has one.');
-    const updated = (await this.#o.store.userProfiles.update(survivor.id, { name: keepName.name, color: keepColor.color, passwordHash: keepPassword.passwordHash, admin, computers, decidedFor, github: survivor.github ?? null, accounts: readBoundIdentities([...(survivor.accounts ?? []), ...(gone.accounts ?? [])]), clock: this.#clock() })) ?? survivor;
+    const updated = (await this.#o.store.userProfiles.update(survivor.id, { name: keepName.name, color: keepColor.color, passwordHash: keepPassword.passwordHash, admin, computers, decidedFor, github: survivor.github ?? null, accounts: mergeBoundIdentities(survivor.accounts, gone.accounts), clock: this.#clock() })) ?? survivor;
     const tomb = (await this.#o.store.userProfiles.update(gone.id, { deletedAt: new Date(this.#now()).toISOString(), passwordHash: null, mergedInto: this.#toLink(survivor.id), clock: this.#clock() })) ?? gone;
     this.#invalidate();
     await this.#records();

@@ -2,9 +2,14 @@ import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { FastifyInstance, InjectOptions } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
-import { type BindingProfile, accountOwner, readBoundIdentities } from '../../../src/core/account-bindings.ts';
+import { type BindingProfile, accountOwner, filterBoundAccounts, identityOwnerOf, readBoundIdentities } from '../../../src/core/account-bindings.ts';
 import type { AccountProfile } from '../../../src/core/accounts.ts';
 import type { AccountsOverview } from '../../../src/core/api.ts';
+import { readSharedAccount } from '../../../src/core/shared-accounts.ts';
+import type { SystemInfo } from '../../../src/core/api.ts';
+import type { Providers, SystemProvider } from '../../../src/server/providers.ts';
+import { withAccountUsage } from '../../../src/server/usage/wire.ts';
+import { runInProfileScope } from '../../../src/server/user-profiles/context.ts';
 import type { UserProfile } from '../../../src/core/user-profiles.ts';
 import { AutoSwitcher } from '../../../src/server/accounts/auto-switch.ts';
 import { AccountError, type AccountService } from '../../../src/server/accounts/service.ts';
@@ -40,8 +45,10 @@ function fakeBindings(accounts: AccountService, ids: readonly string[] = ['defau
   const profiles = new Map<string, string[]>(ids.map((id) => [id, []]));
   const calls: Array<{ identity: string; to: string | null }> = [];
   accounts.useBindings({
-    profiles: async (): Promise<BindingProfile[]> => [...profiles.entries()].map(([id, list]) => ({ id, accounts: list.length > 0 ? list : null })),
-    liveOf: (id) => (profiles.has(id) ? id : null),
+    snapshot: async () => ({
+      profiles: [...profiles.entries()].map(([id, list]): BindingProfile => ({ id, accounts: list.length > 0 ? list.map((identity) => ({ identity, at: '1', bound: true })) : null })),
+      liveOf: (id: string) => (profiles.has(id) ? id : null),
+    }),
     nameOf: async (id) => (profiles.has(id) ? id.toUpperCase() : null),
     bindIdentity: async (identity, to) => {
       calls.push({ identity, to });
@@ -114,6 +121,77 @@ describe('D192 · who uses a bound account', () => {
   });
 });
 
+describe('D192 review · moves, take-overs, the footer, a paired computer’s accounts', () => {
+  it('an agent whose profile may no longer use its account (moved to another profile) switches to one it may; one it may use stays', async () => {
+    const w = (world = await makeSupervisorWorld());
+    fakeBindings(w.accounts);
+    const work = await w.accounts.create({ cli: 'claude', name: 'Work' });
+    const session = await w.supervisor.start(newSession({ task: 'first task', profileId: work.id }), w.place);
+    expect((await w.store.sessions.get(session.id))?.profileId).toBe(work.id);
+    await waitForStatus(w.store, session.id, ['done']);
+    const handoverDir = path.join(w.root, 'handovers');
+    // Still usable: nothing happens.
+    expect((await w.supervisor.keepAccountUsable(session.id, { handoverDir })).profileId).toBe(work.id);
+    // Work is now Claudiu's while the agent is Default's (as after Move to profile): it moves off it.
+    await w.accounts.bind(work.id, 'claudiu');
+    const moved = await w.supervisor.keepAccountUsable(session.id, { handoverDir });
+    expect(moved.profileId ?? 'default-claude').not.toBe(work.id);
+  });
+
+  it('a take-over asking for another profile’s account starts on one its profile may use', async () => {
+    const w = (world = await makeSupervisorWorld());
+    fakeBindings(w.accounts);
+    const theirs = await w.accounts.create({ cli: 'claude', name: 'Theirs' });
+    await w.accounts.bind(theirs.id, 'claudiu');
+    const taken = await w.supervisor.takeOver(
+      {
+        name: 'taken-over',
+        title: null,
+        task: 'carry on',
+        provider: 'claude',
+        claudeSessionId: crypto.randomUUID(),
+        nativeId: null,
+        solutions: [],
+        worktrees: false,
+        branch: null,
+        branching: null,
+        origin: 'switchboard',
+        model: null,
+        effort: null,
+        ultracode: false,
+        profileId: theirs.id,
+        transcript: null,
+        messages: [],
+        movedFrom: { machineId: 'm-other', machineName: 'Other', sessionId: 'abc', at: new Date().toISOString() },
+        dividerLabel: 'Taken over from Other',
+        firstMessage: 'Continue.',
+      } as never,
+      w.place,
+    );
+    expect((await w.store.sessions.get(taken.id))?.profileId ?? 'default-claude').not.toBe(theirs.id);
+  });
+
+  it('the footer’s pick never fails for a profile with no usable account; a paired computer’s account bound there keeps its owner', async () => {
+    const w = (world = await makeSupervisorWorld());
+    const fake = fakeBindings(w.accounts);
+    await w.accounts.bind('default-claude', 'claudiu');
+    await expect(w.accounts.pick('claude', { check: false, userProfile: 'default' })).rejects.toMatchObject({ code: 'no-account' });
+    await expect(w.accounts.pick('claude', { check: false, userProfile: null })).resolves.not.toBeUndefined();
+    // A Codex account bound on the paired computer (no identity): its owner comes with the exchange.
+    expect(readSharedAccount({ profileId: 'cx', cli: 'codex', name: 'Cx', owner: 'claudiu' })?.owner).toBe('claudiu');
+    expect(readSharedAccount({ profileId: 'cx', cli: 'codex', name: 'Cx', owner: 'not an id!' })?.owner).toBeUndefined();
+    expect(await w.accounts.peerOnlyOwner({ identity: null, machines: [{ id: 'm-other', name: 'Other', profileId: 'cx', owner: 'claudiu' }] })).toBe('claudiu');
+    expect(await w.accounts.peerOnlyOwner({ identity: null, machines: [{ id: 'm-other', name: 'Other', profileId: 'cx' }] })).toBeNull();
+    // A profile not here: Everyone.
+    expect(await w.accounts.peerOnlyOwner({ identity: null, machines: [{ id: 'm-other', name: 'Other', profileId: 'cx', owner: 'stranger' }] })).toBeNull();
+    // By identity first.
+    fake.profiles.set('default', ['claude:x@example.test']);
+    expect(await w.accounts.peerOnlyOwner({ identity: 'claude:x@example.test', machines: [{ id: 'm-other', name: 'Other', profileId: 'cx', owner: 'claudiu' }] })).toBe('default');
+    // This computer's exchange names the owner of an account bound here (its peer-link id).
+    expect(w.accounts.linkOf('claudiu')).toBe('claudiu');
+  });
+});
+
 describe('D192 · where a binding lives', () => {
   it('a Claude Code account with an identity is bound by identity (synced); a Codex account on this computer only', async () => {
     const w = (world = await makeSupervisorWorld());
@@ -151,16 +229,48 @@ describe('D192 · where a binding lives', () => {
   });
 
   it('the owner lookup: by identity first, else this computer’s binding; a removed profile’s goes to its successor, none: Everyone', () => {
+    const A = 'claude:a@example.test';
     const profiles: BindingProfile[] = [
       { id: 'default', accounts: null },
-      { id: 'ann', accounts: ['claude:a@example.test'] },
+      { id: 'ann', accounts: [{ identity: A, at: '2', bound: true }] },
     ];
-    expect(accountOwner({ accountId: 'x', identity: 'claude:a@example.test', profiles, local: { x: 'default' } })).toBe('ann');
+    expect(accountOwner({ accountId: 'x', identity: A, profiles, local: { x: 'default' } })).toBe('ann');
     expect(accountOwner({ accountId: 'x', identity: null, profiles, local: { x: 'default' } })).toBe('default');
     expect(accountOwner({ accountId: 'x', identity: null, profiles, local: { x: 'gone' }, liveOf: (id) => (id === 'gone' ? 'ann' : id) })).toBe('ann');
     expect(accountOwner({ accountId: 'x', identity: null, profiles, local: { x: 'gone' }, liveOf: () => null })).toBeNull();
-    expect(readBoundIdentities(['claude:a@example.test', 'claude:a@example.test', 'nope', 7])).toEqual(['claude:a@example.test']);
+    // The newest entry wins wherever it sits; a newer tombstone = Everyone; the newest on a removed profile = Everyone.
+    expect(identityOwnerOf([...profiles, { id: 'bo', accounts: [{ identity: A, at: '3', bound: true }] }], A)).toBe('bo');
+    expect(identityOwnerOf([...profiles, { id: 'bo', accounts: [{ identity: A, at: '1', bound: true }] }], A)).toBe('ann');
+    expect(identityOwnerOf([...profiles, { id: 'bo', accounts: [{ identity: A, at: '3', bound: false }] }], A)).toBeNull();
+    expect(identityOwnerOf([...profiles, { id: 'bo', live: false, accounts: [{ identity: A, at: '3', bound: true }] }], A)).toBeNull();
+    // Two claims of the same clock: the same owner on every computer (the smaller id), whatever the order.
+    const twins: BindingProfile[] = [{ id: 'zed', accounts: [{ identity: A, at: '5', bound: true }] }, { id: 'amy', accounts: [{ identity: A, at: '5', bound: true }] }];
+    expect(identityOwnerOf(twins, A)).toBe('amy');
+    expect(identityOwnerOf([...twins].reverse(), A)).toBe('amy');
+    expect(identityOwnerOf(profiles, 'claude:none@example.test')).toBeUndefined();
+    expect(readBoundIdentities([A, A, 'nope', 7])).toEqual([{ identity: A, at: '', bound: true }]);
+    expect(readBoundIdentities([{ identity: A, at: '1', bound: true }, { identity: A, at: '2', bound: false }])).toEqual([{ identity: A, at: '2', bound: false }]);
     expect(readBoundIdentities([])).toBeNull();
+  });
+
+  it('a signed-out account keeps its owner on this computer (hidden, refused); signed in again its binding follows the identity', async () => {
+    const w = (world = await makeSupervisorWorld());
+    const fake = fakeBindings(w.accounts);
+    const work = await w.accounts.create({ cli: 'claude', name: 'Work' });
+    const auth = path.join(work.dir as string, '.fake-auth.json');
+    await writeFile(auth, JSON.stringify({ loggedIn: true, email: 'work@example.test' }));
+    await w.accounts.check(work.id, { refresh: true });
+    await w.accounts.bind(work.id, 'claudiu');
+    await writeFile(auth, JSON.stringify({ loggedIn: false }));
+    await w.accounts.check(work.id, { refresh: true });
+    expect(await w.accounts.identityOf(work.id)).toBeNull();
+    expect(await w.accounts.ownerOf(work.id)).toBe('claudiu');
+    expect(await w.accounts.usableBy(work.id, 'claude', 'default')).toBe(false);
+    // Signed in to the same login again: still Claudiu's, by identity (no new bind).
+    await writeFile(auth, JSON.stringify({ loggedIn: true, email: 'work@example.test' }));
+    await w.accounts.check(work.id, { refresh: true });
+    expect(await w.accounts.ownerOf(work.id)).toBe('claudiu');
+    expect(fake.calls).toEqual([{ identity: 'claude:work@example.test', to: 'claudiu' }]);
   });
 });
 
@@ -198,6 +308,19 @@ describe('D192 · routes: Settings › Accounts and Settings › Profiles', () =
 
   const ids = (overview: AccountsOverview): string[] => overview.profiles.map((p) => p.id);
 
+  it('the footer’s system info answers inside a profile with no account it may use (every one bound to another)', async () => {
+    const w = (world = await makeSupervisorWorld());
+    fakeBindings(w.accounts);
+    const work = await w.accounts.create({ cli: 'claude', name: 'Work' });
+    await w.accounts.bind('default-claude', 'claudiu');
+    await w.accounts.bind(work.id, 'claudiu');
+    const providers = withAccountUsage({ system: { system: async () => ({}) as SystemInfo } } as unknown as Providers, w.accounts);
+    const info = await runInProfileScope('default', () => (providers.system as SystemProvider).system());
+    // The rows carry their owner; the hub and /api/system leave them out for the other profiles.
+    expect(info.accountUsage?.every((row) => row.boundTo === 'claudiu')).toBe(true);
+    expect(filterBoundAccounts(info, (owner) => owner === 'default').accountUsage ?? []).toEqual([]);
+  });
+
   it('binding needs the other profile’s password; another profile’s account is hidden and refused (403); its own sees it; an admin sees all', async () => {
     await setup();
     const ann = (await call('POST', '/api/user-profiles', { name: 'Ann', color: 'green', password: 'ann-secret' })).json() as UserProfile;
@@ -226,6 +349,23 @@ describe('D192 · routes: Settings › Accounts and Settings › Profiles', () =
     // Bo reorders the accounts it sees: Work keeps its place.
     const order = await call('PUT', '/api/accounts/order', { cli: 'claude', order: ['default-claude'] }, asBo);
     expect(order.statusCode, order.body).toBe(200);
+    // D192 review · Insights: Bo's rows leave Work out (accounts and their names); Ann's have it.
+    const rowsOf = async (url: string, cookie: string): Promise<{ accounts: Array<{ id: string }>; accountNames?: Record<string, string> }> => {
+      const answer = await call('GET', url, undefined, cookie);
+      expect(answer.statusCode, answer.body).toBe(200);
+      return answer.json() as { accounts: Array<{ id: string }>; accountNames?: Record<string, string> };
+    };
+    const insightsUrl = '/api/insights/rows?from=2026-01-01&to=2026-12-31';
+    const usageUrl = `/api/insights/usage/rows?from=${encodeURIComponent(new Date(Date.now() - 86_400_000).toISOString())}&to=${encodeURIComponent(new Date().toISOString())}`;
+    expect((await rowsOf(insightsUrl, asBo)).accounts.map((a) => a.id)).not.toContain(work.id);
+    expect(Object.keys((await rowsOf(insightsUrl, asBo)).accountNames ?? {})).not.toContain(work.id);
+    expect((await rowsOf(insightsUrl, asAnn)).accounts.map((a) => a.id)).toContain(work.id);
+    expect((await rowsOf(usageUrl, asBo)).accounts.map((a) => a.id)).not.toContain(work.id);
+    expect((await rowsOf(usageUrl, asAnn)).accounts.map((a) => a.id)).toContain(work.id);
+    // D192 review · the accounts exchange is the paired computers' only (it lists every account).
+    expect((await call('POST', '/api/accounts/shared', {}, asBo)).statusCode).toBe(403);
+    // D192 review · a choice preview of another profile's account is refused like the choice.
+    expect((await call('POST', '/api/accounts/choice/preview', { cli: 'claude', profileId: work.id }, asBo)).statusCode).toBe(403);
     // Settings › Profiles' Add account: Bo adds one for itself (no password needed from inside).
     const own = await call('POST', '/api/accounts/profiles', { cli: 'codex', name: 'Bo codex', userProfileId: bo.id }, asBo);
     expect(own.statusCode, own.body).toBe(201);
