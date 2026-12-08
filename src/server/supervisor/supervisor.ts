@@ -848,6 +848,33 @@ export class SessionSupervisor {
    * A switch or restart that fails runs `undo` and throws.
    */
   async moveToProfile(sessionId: string, to: string, options: Pick<AccountSwitchOptions, 'handoverDir'>, move: () => void | Promise<void>, undo: () => void | Promise<void>): Promise<void> {
+    await this.moveAllToProfile([sessionId], to, options, move, undo);
+  }
+
+  /**
+   * D193 review 2 · {@link moveToProfile} for several agents at once (a crew's members shared with
+   * Everyone, an agent adopted into an Everyone crew): every agent is checked before `move` runs (one
+   * refusal: nothing moved), then each switches or restarts; one that fails runs `undo` (all of them
+   * go back: the accounts switched to are unbound, so their old profile may use them too) and throws.
+   */
+  async moveAllToProfile(sessionIds: readonly string[], to: string, options: Pick<AccountSwitchOptions, 'handoverDir'>, move: () => void | Promise<void>, undo: () => void | Promise<void>): Promise<void> {
+    const plans: { sessionId: string; target: string | null; closed: boolean; restart: boolean }[] = [];
+    for (const sessionId of sessionIds) plans.push({ sessionId, ...(await this.#planProfileMove(sessionId, to)) });
+    await move();
+    try {
+      for (const plan of plans) {
+        // A closed agent keeps its account until it is reopened (the resume backstop switches it then).
+        if (plan.target !== null && !plan.closed) await this.switchAccount(plan.sessionId, plan.target, { reason: 'its account belongs to another profile', handoverDir: options.handoverDir });
+        else if (plan.restart) await this.restartWithoutGitHub(plan.sessionId);
+      }
+    } catch (error) {
+      await undo();
+      throw error;
+    }
+  }
+
+  /** {@link moveAllToProfile}'s check of one agent: the account it switches to (`null`: none), and whether it restarts. */
+  async #planProfileMove(sessionId: string, to: string): Promise<{ target: string | null; closed: boolean; restart: boolean }> {
     const accounts = this.#accounts;
     const session = await this.#get(sessionId);
     const current = session.profileId ?? defaultProfileId(session.provider);
@@ -872,15 +899,7 @@ export class SessionSupervisor {
       }
     }
     const restart = target === null && this.#githubSpawned.has(sessionId) && this.#live.has(sessionId) && session.closedAt === null;
-    await move();
-    try {
-      // A closed agent keeps its account until it is reopened (the resume backstop switches it then).
-      if (target !== null && session.closedAt === null) await this.switchAccount(sessionId, target, { reason: 'its account belongs to another profile', handoverDir: options.handoverDir });
-      else if (restart) await this.restartWithoutGitHub(sessionId);
-    } catch (error) {
-      await undo();
-      throw error;
-    }
+    return { target, closed: session.closedAt !== null, restart };
   }
 
   /** D80: takes a checkpoint of the session's working trees before each user message goes to its process (`null` = none). */

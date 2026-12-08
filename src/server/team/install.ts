@@ -5,7 +5,8 @@ import { toSession } from '../sessions/wire.ts';
 import { currentProfileScope } from '../user-profiles/context.ts';
 import { registerAccessRoutes } from './access/routes.ts';
 import { registerTeamRoutes } from './routes.ts';
-import { TeamService } from './service.ts';
+import { UserProfileError } from '../user-profiles/service.ts';
+import { TeamError, TeamService } from './service.ts';
 
 /** What {@link installTeam} needs from the app (the route context it already built). */
 export type TeamAppContext = Pick<ApiContext, 'config' | 'store' | 'bus' | 'supervisor' | 'loops' | 'todos' | 'peers' | 'takeoverRunner' | 'moves' | 'hooks' | 'providers' | 'worktrees' | 'folders' | 'attachments' | 'clis' | 'userProfiles'>;
@@ -42,7 +43,13 @@ export async function installTeam(app: FastifyInstance, context: TeamAppContext)
     // D193: a crew shared with Everyone (or moved out of it): its members' agents here follow, and the lists hear it.
     isAdmin: async () => (context.userProfiles ? context.userProfiles.isAdmin(currentProfileScope()) : true),
     moveSessions: async (sessionIds, to) => {
-      context.userProfiles?.moveSessionsTo(sessionIds, to);
+      try {
+        await context.userProfiles?.moveSessionsTo(sessionIds, to);
+      } catch (error) {
+        // D193 review 2: a refused share (no account its members may use, a detached member) answers as a crew error.
+        if (error instanceof UserProfileError) throw new TeamError(error.status, error.code, error.message);
+        throw error;
+      }
       for (const id of sessionIds) {
         const record = await context.store.sessions.get(id);
         if (record) context.bus.publish('sessionUpdated', await toSession(context.store, record, context.supervisor.activity(record.id)));

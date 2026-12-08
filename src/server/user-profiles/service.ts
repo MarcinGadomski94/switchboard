@@ -982,14 +982,14 @@ export class UserProfileService {
 
   #sessionsMoved: ((sessionIds: readonly string[], to: string) => void) | null = null;
 
-  #everyoneMove: ((sessionId: string, move: () => void, undo: () => void) => Promise<void>) | null = null;
+  #everyoneMove: ((sessionIds: readonly string[], move: () => void, undo: () => void) => Promise<void>) | null = null;
 
   /**
    * D193 review: the awaited part of sharing an agent with Everyone (buildApp: the supervisor's
    * `moveToProfile`): it runs `move`, settles the account and the process, and runs `undo` and throws
    * (a {@link UserProfileError}) when it cannot.
    */
-  onEveryoneMove(guard: ((sessionId: string, move: () => void, undo: () => void) => Promise<void>) | null): void {
+  onEveryoneMove(guard: ((sessionIds: readonly string[], move: () => void, undo: () => void) => Promise<void>) | null): void {
     this.#everyoneMove = guard;
   }
 
@@ -1019,9 +1019,33 @@ export class UserProfileService {
     return to;
   }
 
-  /** D193: moves this computer's sessions to profile `to` after the caller checked the move (a crew's members). */
-  moveSessionsTo(sessionIds: readonly string[], to: string): void {
-    this.#moveSessions(sessionIds, to);
+  /**
+   * D193: moves this computer's sessions to profile `to` after the caller checked the move (a crew's
+   * members). Into Everyone (review 2): as {@link moveSession}, every agent's account is checked first
+   * (409 `no-account` / `detached` / `switching`: nothing moved), then the switches and restarts are
+   * awaited (one that fails moves them all back and throws).
+   */
+  async moveSessionsTo(sessionIds: readonly string[], to: string): Promise<void> {
+    if (sessionIds.length === 0) return;
+    if (to !== EVERYONE_USER_PROFILE_ID || !this.#everyoneMove) {
+      this.#moveSessions(sessionIds, to);
+      return;
+    }
+    const from = new Map<string, string>();
+    for (const id of sessionIds) from.set(id, (await this.#o.store.sessions.get(id))?.userProfileId ?? DEFAULT_USER_PROFILE_ID);
+    const place = () => {
+      this.#o.store.userProfiles.setSessionProfile(sessionIds, to);
+      for (const id of sessionIds) this.noteSession(id, to);
+    };
+    const undo = () => {
+      for (const [id, owner] of from) {
+        this.#o.store.userProfiles.setSessionProfile([id], owner);
+        this.noteSession(id, owner);
+      }
+    };
+    await this.#everyoneMove(sessionIds, place, undo);
+    const unplace = this.#o.store.db.prepare('DELETE FROM sidebar_places WHERE session_id = ?');
+    for (const id of sessionIds) unplace.run(id);
   }
 
   async moveSession(sessionId: string, body: unknown, actor?: ProfileScope): Promise<string> {
@@ -1040,7 +1064,7 @@ export class UserProfileService {
         this.#o.store.userProfiles.setSessionProfile([sessionId], from);
         this.noteSession(sessionId, from);
       };
-      await this.#everyoneMove(sessionId, place, undo);
+      await this.#everyoneMove([sessionId], place, undo);
       this.#o.store.db.prepare('DELETE FROM sidebar_places WHERE session_id = ?').run(sessionId);
       return to;
     }

@@ -291,6 +291,8 @@ export async function refuseOlderTaker(context: Pick<ApiContext, 'store' | 'user
   if (aware) return;
   const record = await context.store.sessions.get(sessionId);
   if (record?.userProfileId !== EVERYONE_USER_PROFILE_ID) return;
-  if (!context.userProfiles || (await context.userProfiles.isAdmin(request.userProfileScope))) return;
+  // Review 2: a request that names no profile (`*`: internal, or a peer that sends none) is no admin here.
+  const scope = request.userProfileScope;
+  if (!context.userProfiles || (typeof scope === 'string' && scope !== '*' && (await context.userProfiles.isAdmin(scope)))) return;
   throw new TakeoverError(403, 'admin-only', OLDER_TARGET_MESSAGE);
 }

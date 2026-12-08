@@ -493,9 +493,9 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     }
   });
   // D193 review: sharing an agent with Everyone settles its account and process before answering.
-  userProfiles.onEveryoneMove(async (sessionId, move, undo) => {
+  userProfiles.onEveryoneMove(async (sessionIds, move, undo) => {
     try {
-      await supervisor.moveToProfile(sessionId, EVERYONE_USER_PROFILE_ID, { handoverDir: path.join(config.dataDir, 'handovers') }, move, undo);
+      await supervisor.moveAllToProfile(sessionIds, EVERYONE_USER_PROFILE_ID, { handoverDir: path.join(config.dataDir, 'handovers') }, move, undo);
     } catch (error) {
       if (error instanceof SupervisorError) throw new UserProfileError(409, error.code, error.code === 'no-account' ? 'No account bound to no profile can run it: an agent every profile shares runs only on those. Unbind an account (Settings › Accounts) first.' : error.message);
       throw error;

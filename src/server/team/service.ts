@@ -848,37 +848,39 @@ export class TeamService {
    * D193 · `PUT /api/team/teams/{id}/user-profile` (the caller checked the move: any profile shares
    * its own crew with Everyone, only an admin moves an Everyone crew to a profile): the crew now
    * belongs to `to`, synced with the paired computers like any crew change, and its members' agents
-   * here follow ({@link #alignMembers}; a paired computer aligns its own when the record arrives).
-   * Answers this computer's moved agents.
+   * here that belonged to its previous owner follow ({@link #alignMembers}; a paired computer aligns
+   * its own when the record arrives). The same owner: nothing changes. Into Everyone (review 2) the
+   * members move first, checked as one agent's share (409 `no-account` / `detached`: nothing moved,
+   * the crew keeps its owner). Answers this computer's moved agents.
    */
   async setTeamProfile(teamId: string, to: string): Promise<string[]> {
-    const id = await this.#serial(async () => {
-      const team = this.#team(teamId);
-      if ((team.userProfileId ?? DEFAULT_USER_PROFILE_ID) !== to) this.#need().putTeam({ ...team, userProfileId: to, clock: this.#stamp(), updatedAt: this.#iso() });
-      return team.id;
+    const team = this.#team(teamId);
+    const from = team.userProfileId ?? DEFAULT_USER_PROFILE_ID;
+    if (from === to) return [];
+    const moved = await this.#alignMembers([{ teamId: team.id, from, to }]);
+    await this.#serial(async () => {
+      const now = this.#team(teamId);
+      this.#need().putTeam({ ...now, userProfileId: to, clock: this.#stamp(), updatedAt: this.#iso() });
     });
-    this.#changed(['teams', 'members'], id);
-    return this.#alignMembers([id]);
+    this.#changed(['teams', 'members'], team.id);
+    return moved;
   }
 
   /**
-   * D193: an Everyone crew's members are Everyone agents: this computer's members of crews `teamIds`
-   * that are not move to Everyone; a crew that is no longer Everyone's takes its Everyone members to
-   * its profile (other members keep theirs, as before D193).
+   * D193: a crew that changed owner (`from` → `to`): this computer's members whose agent belonged to
+   * `from` move to `to` (review 2: members of other profiles keep theirs; out of Everyone only its
+   * Everyone members move). Throws when the move into Everyone is refused (nothing moved).
    */
-  async #alignMembers(teamIds: readonly string[]): Promise<string[]> {
-    if (!this.#o.moveSessions || teamIds.length === 0) return [];
+  async #alignMembers(changes: readonly { teamId: string; from: string; to: string }[]): Promise<string[]> {
+    if (!this.#o.moveSessions || changes.length === 0) return [];
     const byProfile = new Map<string, string[]>();
-    for (const teamId of teamIds) {
-      const profile = this.teamProfile(teamId);
-      if (profile === null) continue;
+    for (const { teamId, from, to } of changes) {
+      if (from === to) continue;
       for (const member of this.#teamMembers(teamId)) {
         if (member.machineId !== this.#selfId()) continue;
         const session = await this.#o.store.sessions.get(member.sessionId);
-        if (!session) continue;
-        const everyone = session.userProfileId === EVERYONE_USER_PROFILE_ID;
-        if (profile === EVERYONE_USER_PROFILE_ID ? everyone : !everyone) continue;
-        byProfile.set(profile, [...(byProfile.get(profile) ?? []), session.id]);
+        if (!session || (session.userProfileId ?? DEFAULT_USER_PROFILE_ID) !== from) continue;
+        byProfile.set(to, [...(byProfile.get(to) ?? []), session.id]);
       }
     }
     const moved: string[] = [];
@@ -1168,6 +1170,19 @@ export class TeamService {
       throw new TeamError(409, 'hooked', 'This is a hooked terminal session: Switchboard does not run its CLI, so it cannot get a charter. Continue it in Switchboard first (its ⋯ menu → Continue in Switchboard), then adopt it.');
     }
     if (!session.attached) throw new TeamError(409, 'detached', 'the session continues in a terminal: attach it here first');
+    const everyoneTeam = team.userProfileId === EVERYONE_USER_PROFILE_ID;
+    const everyoneAgent = session.userProfileId === EVERYONE_USER_PROFILE_ID;
+    // D193 review 2: an Everyone agent in a profile's crew would leave Everyone with the crew (moved out by an admin only): only an admin adopts it there.
+    if (everyoneAgent && !everyoneTeam && this.#o.isAdmin && !(await this.#o.isAdmin())) {
+      throw new TeamError(403, 'admin-only', 'Every profile shares this agent: only an admin can adopt it into a crew of one profile.');
+    }
+    // D193: an agent adopted into an Everyone crew becomes an Everyone agent (sharing it, like Move to
+    // profile › Everyone): checked and moved before it joins (409 `no-account` / `detached`: not adopted).
+    if (everyoneTeam && !everyoneAgent) {
+      const already = this.#liveMembers().find((member) => member.machineId === this.#selfId() && member.sessionId === sessionId);
+      if (already) throw new TeamError(409, 'already-member', `this session is already a member of team ${this.#teamName(already.teamId)} (a session can be in one team only)`);
+      await this.#o.moveSessions?.([sessionId], EVERYONE_USER_PROFILE_ID);
+    }
     // D100 follow-up 2026-10-14: a model / effort chosen in the Adopt form becomes the session's (as the header's picker).
     await this.#applyModel(sessionId, modelInput(fields));
     const fresh = (await this.#o.store.sessions.get(sessionId)) ?? session;
@@ -1213,8 +1228,6 @@ export class TeamService {
       return member;
     });
     this.#changed(['members', 'activity']);
-    // D193: an agent adopted into an Everyone crew becomes an Everyone agent (sharing it, like Move to profile › Everyone).
-    if (team.userProfileId === EVERYONE_USER_PROFILE_ID && session.userProfileId !== EVERYONE_USER_PROFILE_ID) await this.#o.moveSessions?.([sessionId], EVERYONE_USER_PROFILE_ID);
     await this.#applyCharter(sessionId);
     // D105: the Adopt form asks the new member's agent for a specific charter (the developer still approves it).
     if (body['askCharter'] === true) await this.askCharter(record.id).catch((error: unknown) => this.#error(error));
@@ -2189,7 +2202,12 @@ export class TeamService {
       const teams = keepOrder(db.teams(), newerRecords(db.teams(), theirs));
       // D193: the crews whose owner changed (shared with Everyone, or moved out of it on another computer): their members here follow.
       const ownerBefore = new Map(db.teams().map((team) => [team.id, team.userProfileId ?? DEFAULT_USER_PROFILE_ID]));
-      const reowned = teams.filter((team) => ownerBefore.has(team.id) ? ownerBefore.get(team.id) !== (team.userProfileId ?? DEFAULT_USER_PROFILE_ID) : team.userProfileId === EVERYONE_USER_PROFILE_ID).map((team) => team.id);
+      // Review 2: only the members that belonged to the crew's previous owner here follow; a crew new here has none.
+      const reowned = teams.flatMap((team) => {
+        const from = ownerBefore.get(team.id);
+        const to = team.userProfileId ?? DEFAULT_USER_PROFILE_ID;
+        return from !== undefined && from !== to ? [{ teamId: team.id, from, to }] : [];
+      });
       // An older peer's records carry no order: the local one is kept (D100 follow-up 2026-10-14).
       const members = keepOrder(db.members(), newerRecords(db.members(), s.members));
       // The model / effort chosen on the other machine for a member that runs here (applied below).
@@ -2226,9 +2244,10 @@ export class TeamService {
       }
       // D100-T2: a revoked access's values leave this machine's keychain too; a member that runs here picks its access up.
       for (const sessionId of await this.access.received(changed.access)) await this.#applyCharter(sessionId);
-      // D193: a member that runs here of a crew shared with Everyone (or moved out of it) elsewhere, or newly in an Everyone crew.
-      const everyoneTeams = changed.members.filter((member) => member.machineId === this.#selfId() && this.teamProfile(member.teamId) === EVERYONE_USER_PROFILE_ID).map((member) => member.teamId);
-      await this.#alignMembers([...new Set([...changed.reowned, ...everyoneTeams])]).catch((error: unknown) => this.#error(error));
+      // D193: the members that run here of a crew shared with Everyone (or moved out of it) elsewhere.
+      // Review 2: only on the crew's owner change, never on a member's update (an admin who moved one
+      // member out of an Everyone crew is not undone). A refused share here is logged: those members keep their owner.
+      await this.#alignMembers(changed.reowned).catch((error: unknown) => this.#error(error));
       await this.#republishMembers();
       await this.#deliverHandoffs();
     }
