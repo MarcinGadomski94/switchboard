@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.5.19 (2026-12-08)
+
+### Profiles
+- **AI accounts bound to a profile:** an admin can bind a Claude Code, Codex or OpenCode account to a profile (Settings › Accounts › Profile, or Settings › Profiles › Accounts…). Only that profile's agents use it: new agents, automatic switching, Switch account, projects, schedules and crews; other profiles don't see it. Unbound accounts ("Everyone") stay shared. A Claude Code binding follows its sign-in to your paired computers; Codex and OpenCode are bound per computer. Database migration. See `docs/accounts.md` (D192).
+- **Everyone: agents, conversations and crews every profile shares:** share your own agent, conversation or crew with Everyone (⋯ › Move to profile › Everyone, or "For: Everyone" when you create an agent or conversation). Every profile on your paired computers sees it in its own sidebar group and can read, message, answer, stop and archive it; its Needs-you items go to every profile. Everyone agents run only on unbound accounts and never with a profile's GitHub sign-in. Only an admin moves an Everyone item back to a profile or deletes it for good. See `docs/profiles.md` (D193).
+
+### Security
+- **Moving an agent or conversation to another computer** checks that the asking profile owns it (it went by the id alone).
 ## 2.5.18 (2026-12-01)
 
 ### Profiles
