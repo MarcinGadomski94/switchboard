@@ -19,11 +19,11 @@ export function boundAccountsText(accounts: readonly AccountProfile[]): string |
 }
 
 /**
- * Whether binding an account to `target` asks for its password: it has one, it is not this
- * browser's profile, and this browser's profile is not an admin. Unbinding (Everyone) never asks.
+ * Whether this browser's profile `actor` may bind and unbind accounts: the developer's ruling
+ * (2026-12-08) is admins only (the server answers 403 `admin-only` to any other profile).
  */
-export function bindNeedsPassword(target: Pick<UserProfile, 'id' | 'hasPassword'> | null, activeId: string | null, actorAdmin: boolean): boolean {
-  return target !== null && target.hasPassword && target.id !== activeId && !actorAdmin;
+export function canBindAccounts(actor: Pick<UserProfile, 'admin'> | null): boolean {
+  return actor?.admin === true;
 }
 
 /** The account's "Bound to …" note: the profile, and "on this computer only" for a binding that does not sync. */

@@ -29,7 +29,7 @@ function record(value: unknown): Record<string, unknown> {
  * - `POST /api/accounts/profiles { cli, name, shareSettings? }` → 201 profile; `PUT|DELETE /api/accounts/profiles/{id}`; `PUT /api/accounts/order { cli, order }`;
  * - `POST /api/accounts/profiles/{id}/check | sync-settings | signin | signout`; `GET|DELETE /api/accounts/signin/{id}`, `POST …/paste`;
  * - `POST /api/sessions/{id}/account { profileId }` (the Switch account action) and `PUT /api/sessions/{id}/profile-pin { pinned }`.
- * - D192: `PUT /api/accounts/profiles/{id}/profile { userProfileId | null, password? }` binds an account to a profile;
+ * - D192: `PUT /api/accounts/profiles/{id}/profile { userProfileId | null }` binds an account to a profile (admins only, 403 `admin-only` otherwise);
  *   another profile's accounts are left out of the lists and refused (403 `bound-elsewhere`) unless the request's profile is an admin.
  */
 export async function registerAccountRoutes(app: FastifyInstance, context: ApiContext): Promise<void> {
@@ -143,10 +143,10 @@ export async function registerAccountRoutes(app: FastifyInstance, context: ApiCo
   app.post('/api/accounts/profiles', async (request, reply) => {
     const body = record(request.body);
     if (!isCliProviderId(body['cli'])) return reply.code(422).send({ error: 'invalid', errors: [{ field: 'cli', message: 'cli must be claude, codex or opencode' }] });
-    // D192: Settings › Profiles' Add account binds the new account to that profile (its password when it is another one's).
+    // D192: Settings › Profiles' Add account binds the new account to that profile: an admin's action only (the ruling).
     const bindTo = typeof body['userProfileId'] === 'string' && body['userProfileId'] !== '' ? body['userProfileId'] : null;
     try {
-      if (bindTo !== null && userProfiles) await userProfiles.authorizeAccounts(bindTo, request.userProfileScope, body['password']);
+      if (bindTo !== null && userProfiles) await userProfiles.authorizeAccountBinding(request.userProfileScope, bindTo);
     } catch (error) {
       const e = error as { status?: number; code?: string; message?: string };
       return reply.code(e.status ?? 500).send({ error: e.code ?? 'error', message: e.message ?? String(error) });
@@ -275,8 +275,8 @@ export async function registerAccountRoutes(app: FastifyInstance, context: ApiCo
     }
   });
 
-  // D192: binds an account to a profile (`userProfileId`: a profile id, or null for Everyone). The account's own
-  // profile (or an admin) may change it; binding it to another profile needs that profile's password when it has one.
+  // D192: binds an account to a profile (`userProfileId`: a profile id, or null for Everyone). The developer's ruling
+  // (2026-12-08): only an admin binds or unbinds (403 `admin-only` for any other profile; phones never reach it).
   app.put<{ Params: { id: string } }>('/api/accounts/profiles/:id/profile', async (request, reply) => {
     if (await guard(request, reply, request.params.id)) return reply;
     const body = record(request.body);
@@ -284,7 +284,8 @@ export async function registerAccountRoutes(app: FastifyInstance, context: ApiCo
     if (raw !== null && (typeof raw !== 'string' || raw === '')) return reply.code(422).send({ error: 'invalid', errors: [{ field: 'userProfileId', message: 'userProfileId is a profile id, or null for Everyone' }] });
     const to = raw as string | null;
     try {
-      if (to !== null && userProfiles) await userProfiles.authorizeAccounts(to, request.userProfileScope, body['password']);
+      // D192 (the developer's ruling): only an admin binds or unbinds, whichever way.
+      if (userProfiles) await userProfiles.authorizeAccountBinding(request.userProfileScope, to);
     } catch (error) {
       const e = error as { status?: number; code?: string; message?: string };
       return reply.code(e.status ?? 500).send({ error: e.code ?? 'error', message: e.message ?? String(error) });

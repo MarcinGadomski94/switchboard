@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { AccountProfile } from '../../src/core/accounts.ts';
 import type { UserProfile } from '../../src/core/user-profiles.ts';
-import { bindNeedsPassword, boundAccountsOf, boundAccountsText, boundToText } from '../../src/web/v2/settings/account-binding-model.ts';
+import { boundAccountsOf, canBindAccounts, boundAccountsText, boundToText } from '../../src/web/v2/settings/account-binding-model.ts';
 
 /** D192 · the two Settings places that bind AI accounts to Switchboard profiles. */
 
@@ -48,12 +48,10 @@ describe('the binding model', () => {
     expect(boundAccountsText(boundAccountsOf(all, 'bo'))).toBeNull();
   });
 
-  it('asks for the password of another profile that has one, unless the browser is an admin', () => {
-    expect(bindNeedsPassword(ANN, 'bo', false)).toBe(true);
-    expect(bindNeedsPassword(ANN, 'ann', false)).toBe(false);
-    expect(bindNeedsPassword(ANN, 'root', true)).toBe(false);
-    expect(bindNeedsPassword(BO, 'ann', false)).toBe(false);
-    expect(bindNeedsPassword(null, 'bo', false)).toBe(false);
+  it('only an admin may bind and unbind (the ruling)', () => {
+    expect(canBindAccounts(ADMIN)).toBe(true);
+    expect(canBindAccounts(ANN)).toBe(false);
+    expect(canBindAccounts(null)).toBe(false);
   });
 
   it('says where a binding lives', () => {
@@ -83,11 +81,18 @@ describe('Settings › Accounts: the Profile choice', () => {
     expect(html).toContain('Bound to Ann · on this computer only');
   });
 
-  it('an account bound to no one shows Everyone and no label', async () => {
+  it('an admin sees Everyone picked for an account bound to no one', async () => {
     const { BindRow } = (await import(/* @vite-ignore */ ACCOUNTS)) as { BindRow: (props: Record<string, unknown>) => ReturnType<typeof createElement> };
-    const html = renderToStaticMarkup(createElement(BindRow, { profile: account({}), people: { profiles: [ANN, BO], activeId: 'bo' }, client: {} as never, onChanged: () => undefined }));
+    const html = renderToStaticMarkup(createElement(BindRow, { profile: account({}), people: { profiles: [ANN, BO, ADMIN], activeId: 'root' }, client: {} as never, onChanged: () => undefined }));
     expect(html).toMatch(/<option value="" selected="">Everyone<\/option>/);
-    expect(html).not.toContain('account-bound-to');
+  });
+
+  it('another profile reads the binding only: no choice, a note that an admin changes it', async () => {
+    const { BindRow } = (await import(/* @vite-ignore */ ACCOUNTS)) as { BindRow: (props: Record<string, unknown>) => ReturnType<typeof createElement> };
+    const html = renderToStaticMarkup(createElement(BindRow, { profile: account({ boundTo: { id: 'bo', name: 'Bo', synced: true } }), people: { profiles: [ANN, BO, ADMIN], activeId: 'bo' }, client: {} as never, onChanged: () => undefined }));
+    expect(html).not.toContain('account-bind-select');
+    expect(html).toContain('data-admin="false"');
+    expect(html).toContain('Bound to Bo · only an admin changes it');
   });
 });
 

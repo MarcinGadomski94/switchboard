@@ -837,7 +837,7 @@ export const PROFILE_WORDS = {
   accountsNone: 'no accounts of its own',
   accountsSummary: (names: string): string => `accounts: ${names}`,
   accountsTitle: (name: string): string => `${name}’s AI accounts`,
-  accountsIntro: 'Accounts bound to this profile are used only by its agents and are hidden from the other profiles (admins see them). Accounts bound to no one are shared by everyone.',
+  accountsIntro: 'Accounts bound to this profile are used only by its agents and are hidden from the other profiles (admins see them). Accounts bound to no one are shared by everyone. Only an admin binds and unbinds accounts.',
   accountsEmpty: 'No account is bound to this profile yet.',
   accountsLocal: 'on this computer only',
   accountsUnbind: 'Unbind',

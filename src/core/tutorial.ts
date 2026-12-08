@@ -2383,7 +2383,7 @@ export const WHATS_NEW: readonly WhatsNewFeature[] = [
         id: 'bind',
         title: 'Bind an account to a profile',
         what: 'Each Claude Code, Codex or OpenCode account can belong to one profile: only that profile’s agents use it (new agents, automatic switching, Switch account, schedules), and the other profiles don’t see it. Everyone keeps it shared. A Claude Code account follows its login to the paired computers; a Codex or OpenCode one is bound on this computer only.',
-        todo: ['Open Settings › Advanced › Accounts and pick a Profile on an account.'],
+        todo: ['As an admin, open Settings › Advanced › Accounts and pick a Profile on an account.'],
         anchors: ['accounts-profile'],
         v2Route: '/settings/advanced/accounts',
         missing: 'Open Settings › Advanced › Accounts: every account has a Profile choice. ',
@@ -2391,7 +2391,7 @@ export const WHATS_NEW: readonly WhatsNewFeature[] = [
       {
         id: 'profiles',
         title: 'A profile’s own accounts',
-        what: 'Settings › Profiles lists each profile’s accounts. Accounts… unbinds one, or adds a new account already bound to that profile; sign it in under Accounts. Another profile’s password is asked when it has one.',
+        what: 'Settings › Profiles lists each profile’s accounts. Accounts… unbinds one, or adds a new account already bound to that profile; sign it in under Accounts. Only an admin binds and unbinds accounts; the other profiles see theirs.',
         todo: ['Open Settings › Profiles and press Accounts… on a profile.'],
         anchors: ['v2-profile-accounts'],
         v2Route: '/settings/profiles',

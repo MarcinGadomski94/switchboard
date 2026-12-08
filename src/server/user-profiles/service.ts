@@ -654,16 +654,13 @@ export class UserProfileService {
   }
 
   /**
-   * D192: may the request's profile `actor` change profile `id`'s account bindings? From inside the
-   * profile or as an admin, yes; otherwise with the profile's password (one without a password: yes),
-   * like D190's GitHub account. Throws the profile's own errors (404, 401, 429).
+   * D192 (the developer's ruling, 2026-12-08): only an admin binds or unbinds accounts (any account:
+   * Everyone → a profile, back, or to another profile). Throws 403 `admin-only` for any other profile,
+   * and 404 when binding to a profile `to` that does not exist (`null`: Everyone).
    */
-  async authorizeAccounts(id: string, actor: ProfileScope, password: unknown): Promise<UserProfileRecord> {
-    const record = await this.get(id);
-    if (!record) throw new UserProfileError(404, 'not-found', `no profile ${id}`);
-    if (actor === id || (await this.isAdmin(actor))) return record;
-    await this.#check(record, password);
-    return record;
+  async authorizeAccountBinding(actor: ProfileScope | undefined, to: string | null): Promise<void> {
+    if (!(await this.isAdmin(actor))) throw new UserProfileError(403, 'admin-only', 'Only an admin profile can bind accounts to profiles.');
+    if (to !== null && !(await this.get(to))) throw new UserProfileError(404, 'not-found', `no profile ${to}`);
   }
 
   /**

@@ -2979,10 +2979,8 @@ export interface NewProfileInput {
   readonly name: string;
   /** Use the Default's settings / instructions / MCP config (default `true`). */
   readonly shareSettings?: boolean;
-  /** D192 (`docs/accounts.md` → *Accounts bound to a profile*): bind the new account to this Switchboard profile (absent/`null` = Everyone). */
+  /** D192 (`docs/accounts.md` → *Accounts bound to a profile*): bind the new account to this Switchboard profile (absent/`null` = Everyone); admins only (403 `admin-only`). */
   readonly userProfileId?: string | null;
-  /** D192: that profile's password, when it has one and is not the one in use (an admin needs none). */
-  readonly password?: string;
 }
 
 /** Additive (D63): body of `POST /api/sessions/{id}/account`: switch the session to another profile of its CLI. */

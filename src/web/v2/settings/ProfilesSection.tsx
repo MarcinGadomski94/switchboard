@@ -8,7 +8,7 @@ import { useApi } from '../../api/useApi.ts';
 import { Button, Card, Dialog, Field, Select, useToast } from '../components/index.ts';
 import { PROFILE_WORDS as W } from '../glossary.ts';
 import { ProfileDot, useSwitchProfile, useUserProfiles } from '../profiles/Profiles.tsx';
-import { bindNeedsPassword, boundAccountsOf, boundAccountsText } from './account-binding-model.ts';
+import { boundAccountsOf, boundAccountsText, canBindAccounts } from './account-binding-model.ts';
 import { type KnownComputer, accessChanged, accessRows, accessSummary, knownComputers } from './access-model.ts';
 
 /**
@@ -200,9 +200,11 @@ function ProfileRow({ profile, all, active, actor, anyAdmin, known, accounts, on
         ) : null}
         <ProfileAccountsLine accounts={accounts} />
       </span>
-      <Button size="sm" onClick={() => setBinding(true)} data-testid="v2-profile-accounts-open">
-        {W.accounts}
-      </Button>
+      {canBindAccounts(actor) ? (
+        <Button size="sm" onClick={() => setBinding(true)} data-testid="v2-profile-accounts-open">
+          {W.accounts}
+        </Button>
+      ) : null}
       {manages ? (
         <Button size="sm" onClick={() => setAccess(true)} data-testid="v2-profile-access">
           {W.access}
@@ -231,7 +233,7 @@ function ProfileRow({ profile, all, active, actor, anyAdmin, known, accounts, on
       ) : null}
       {merging ? <MergeProfileDialog profile={profile} others={others} onClose={() => setMerging(false)} onChanged={onChanged} /> : null}
       {editing ? <EditProfileDialog profile={profile} active={active} onClose={() => setEditing(false)} onChanged={onChanged} /> : null}
-      {binding ? <ProfileAccountsDialog profile={profile} needPassword={bindNeedsPassword(profile, actor?.id ?? null, actor?.admin === true)} accounts={accounts} onClose={() => setBinding(false)} onChanged={onAccountsChanged} /> : null}
+      {binding ? <ProfileAccountsDialog profile={profile} accounts={accounts} onClose={() => setBinding(false)} onChanged={onAccountsChanged} /> : null}
       {github ? <GitHubDialog profile={profile} active={active} onClose={() => setGitHub(false)} onChanged={onChanged} /> : null}
       {deleting ? <DeleteProfileDialog profile={profile} onClose={() => setDeleting(false)} onChanged={onChanged} /> : null}
       {access && actor ? <AccessDialog profile={profile} actor={actor} bootstrap={bootstrap && actor.admin !== true} known={known} onClose={() => setAccess(false)} onChanged={onChanged} /> : null}
@@ -578,16 +580,14 @@ export function ProfileAccountsLine({ accounts }: { readonly accounts: readonly 
  * D192 · *Accounts…* (`docs/accounts.md` → *Accounts bound to a profile*): the AI accounts bound to
  * this profile on this computer (Claude Code's follow the login to every paired computer; Codex and
  * OpenCode's stay on this one), Unbind, and Add account preset to bind the new one to this profile.
- * Another profile with a password needs that password (an admin needs none).
+ * The developer's ruling (2026-12-08): only an admin binds or unbinds, so only an admin opens it.
  */
-function ProfileAccountsDialog({ profile, needPassword, accounts, onClose, onChanged }: { readonly profile: UserProfile; readonly needPassword: boolean; readonly accounts: readonly AccountProfile[]; readonly onClose: () => void; readonly onChanged: () => void }) {
+function ProfileAccountsDialog({ profile, accounts, onClose, onChanged }: { readonly profile: UserProfile; readonly accounts: readonly AccountProfile[]; readonly onClose: () => void; readonly onChanged: () => void }) {
   const toast = useToast();
-  const [password, setPassword] = useState('');
   const [cli, setCli] = useState<CliProviderId>('claude');
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const pw = needPassword && password ? password : undefined;
   const act = async (run: () => Promise<unknown>, done: string): Promise<void> => {
     setBusy(true);
     setError(null);
@@ -612,7 +612,7 @@ function ProfileAccountsDialog({ profile, needPassword, accounts, onClose, onCha
             <b>{account.name}</b> <span className="v2-muted">· {CLI_LABELS[account.cli]}</span>
             {account.boundTo && !account.boundTo.synced ? <span className="v2-muted"> · {W.accountsLocal}</span> : null}
           </span>
-          <Button size="sm" disabled={busy || (needPassword && !password)} onClick={() => void act(() => client.bindToProfile(account.id, null, pw), W.accountsUnbound(account.name))} data-testid="v2-profile-account-unbind">
+          <Button size="sm" disabled={busy} onClick={() => void act(() => client.bindToProfile(account.id, null), W.accountsUnbound(account.name))} data-testid="v2-profile-account-unbind">
             {W.accountsUnbind}
           </Button>
         </div>
@@ -620,13 +620,12 @@ function ProfileAccountsDialog({ profile, needPassword, accounts, onClose, onCha
       <h4>{W.accountsAddTitle}</h4>
       <Select label={W.accountsAddCli} value={cli} options={CLI_PROVIDERS.map((id) => ({ value: id, label: CLI_LABELS[id] }))} onChange={(event) => setCli(event.currentTarget.value as CliProviderId)} data-testid="v2-profile-account-cli" />
       <Field label={W.accountsAddName} value={name} maxLength={60} onChange={(event) => setName(event.currentTarget.value)} data-testid="v2-profile-account-name" />
-      {needPassword ? <Field label={W.passwordOf(profile.name)} type="password" value={password} onChange={(event) => setPassword(event.currentTarget.value)} data-testid="v2-profile-accounts-password" /> : null}
       <Button
         variant="primary"
-        disabled={busy || name.trim() === '' || (needPassword && !password)}
+        disabled={busy || name.trim() === ''}
         onClick={() =>
           void act(async () => {
-            await client.createProfile({ cli, name: name.trim(), userProfileId: profile.id, ...(pw ? { password: pw } : {}) });
+            await client.createProfile({ cli, name: name.trim(), userProfileId: profile.id });
             setName('');
           }, W.accountsAdded(name.trim()))
         }

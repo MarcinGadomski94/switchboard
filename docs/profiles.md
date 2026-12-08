@@ -132,7 +132,7 @@ Each profile can be bound to its own GitHub account: Settings › Profiles › *
 
 ## A profile's AI accounts (D192)
 
-Each profile row in Settings › Profiles lists the CLI accounts bound to it ("accounts: Work (Claude Code)", or "no accounts of its own"). **Accounts…** shows them (Codex / OpenCode ones marked "on this computer only"), unbinds one (back to Everyone) and adds a new account already bound to the profile. Another profile with a password needs that password; an admin needs none. Only the profile's agents use its accounts, and other non-admin profiles don't see them; details in `docs/accounts.md` → *Accounts bound to a profile (D192)*. The Claude Code bindings are part of the profile's record (`accounts`: the logins), so they sync, merge (a union on the survivor) and go with a deleted profile like the rest of it.
+Each profile row in Settings › Profiles lists the CLI accounts bound to it ("accounts: Work (Claude Code)", or "no accounts of its own"). **Accounts…** (admins only, ruling 2026-12-08) shows them (Codex / OpenCode ones marked "on this computer only"), unbinds one (back to Everyone) and adds a new account already bound to the profile. Only an admin binds or unbinds; the others see the list read only (403 `admin-only` on the routes). Only the profile's agents use its accounts, and other non-admin profiles don't see them; details in `docs/accounts.md` → *Accounts bound to a profile (D192)*. The Claude Code bindings are part of the profile's record (`accounts`: the logins), so they sync, merge (a union on the survivor) and go with a deleted profile like the rest of it.
 
 ## The machine's, by design
 

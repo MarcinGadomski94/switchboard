@@ -84,14 +84,18 @@ describe('D192 · account bindings on the profiles', () => {
     expect(await ownerOfA()).toBe(carol.id);
   });
 
-  it('merging two profiles keeps both one’s accounts on the survivor; an admin may change any profile’s, others need its password', async () => {
+  it('merging two profiles keeps both one’s accounts on the survivor; only an admin may bind (the ruling)', async () => {
     const ann = await service.create({ name: 'Ann', password: 'ann-secret' });
     const bo = await service.create({ name: 'Bo' });
     await service.bindAccountIdentity(A, ann.id);
     await service.bindAccountIdentity('claude:b@example.test', bo.id);
-    await expect(service.authorizeAccounts(ann.id, bo.id, undefined)).rejects.toMatchObject({ status: 401 });
-    await expect(service.authorizeAccounts(ann.id, bo.id, 'ann-secret')).resolves.toMatchObject({ id: ann.id });
-    await expect(service.authorizeAccounts(bo.id, ann.id, undefined)).resolves.toMatchObject({ id: bo.id });
+    // Not an admin: refused, even for its own profile and with a password.
+    await expect(service.authorizeAccountBinding(ann.id, ann.id)).rejects.toMatchObject({ status: 403, code: 'admin-only' });
+    await expect(service.authorizeAccountBinding(bo.id, null)).rejects.toMatchObject({ status: 403 });
+    await expect(service.authorizeAccountBinding(null, ann.id)).rejects.toMatchObject({ status: 403 });
+    // Switchboard's own work, an admin: yes; a profile that does not exist: 404.
+    await expect(service.authorizeAccountBinding('*', bo.id)).resolves.toBeUndefined();
+    await expect(service.authorizeAccountBinding('*', 'nobody')).rejects.toMatchObject({ status: 404 });
     const { survivor } = await service.mergeProfiles({ a: ann.id, b: bo.id, passwordA: 'ann-secret' });
     expect(await boundOn(survivor.id)).toEqual(expect.arrayContaining([A, 'claude:b@example.test']));
     expect(await ownerOfA()).toBe(survivor.id);

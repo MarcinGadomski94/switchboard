@@ -321,18 +321,24 @@ describe('D192 · routes: Settings › Accounts and Settings › Profiles', () =
     expect(filterBoundAccounts(info, (owner) => owner === 'default').accountUsage ?? []).toEqual([]);
   });
 
-  it('binding needs the other profile’s password; another profile’s account is hidden and refused (403); its own sees it; an admin sees all', async () => {
+  it('only an admin binds (403 admin-only otherwise); another profile’s account is hidden and refused (403); its own sees it; an admin sees all', async () => {
     await setup();
     const ann = (await call('POST', '/api/user-profiles', { name: 'Ann', color: 'green', password: 'ann-secret' })).json() as UserProfile;
     const bo = (await call('POST', '/api/user-profiles', { name: 'Bo', color: 'amber' })).json() as UserProfile;
     const asAnn = await cookieOf(ann.id, 'ann-secret');
     const asBo = await cookieOf(bo.id);
+    // Ann makes herself the first admin (D173's bootstrap).
+    expect((await call('PUT', `/api/user-profiles/${ann.id}/admin`, { admin: true, adminPassword: 'ann-secret' }, asAnn)).statusCode).toBe(200);
     const work = (await call('POST', '/api/accounts/profiles', { cli: 'claude', name: 'Work' }, asBo)).json() as AccountProfile;
     // Its own account (the fake's status reads this file; the Default's is another one).
     await writeFile(path.join(work.dir as string, '.fake-auth.json'), JSON.stringify({ loggedIn: true, email: 'work@example.test' }));
-    // Bo binds Work to Ann: Ann's password first.
-    expect((await call('PUT', `/api/accounts/profiles/${work.id}/profile`, { userProfileId: ann.id }, asBo)).statusCode).toBe(401);
-    const bound = await call('PUT', `/api/accounts/profiles/${work.id}/profile`, { userProfileId: ann.id, password: 'ann-secret' }, asBo);
+    // The ruling: a non-admin never binds, not even to itself, not even with a password; nor adds an account bound to a profile.
+    expect((await call('PUT', `/api/accounts/profiles/${work.id}/profile`, { userProfileId: bo.id }, asBo)).json()).toMatchObject({ error: 'admin-only' });
+    expect((await call('PUT', `/api/accounts/profiles/${work.id}/profile`, { userProfileId: ann.id, password: 'ann-secret' }, asBo)).statusCode).toBe(403);
+    expect((await call('POST', '/api/accounts/profiles', { cli: 'codex', name: 'Bo codex', userProfileId: bo.id }, asBo)).statusCode).toBe(403);
+    expect(await world?.accounts.ownerOf(work.id)).toBeNull();
+    // The admin binds Work to herself.
+    const bound = await call('PUT', `/api/accounts/profiles/${work.id}/profile`, { userProfileId: ann.id }, asAnn);
     expect(bound.statusCode, bound.body).toBe(200);
     expect((bound.json() as AccountProfile).boundTo).toMatchObject({ id: ann.id, name: 'Ann' });
     // Bo no longer sees it, and can't change, sign out, choose or unbind it.
@@ -366,14 +372,19 @@ describe('D192 · routes: Settings › Accounts and Settings › Profiles', () =
     expect((await call('POST', '/api/accounts/shared', {}, asBo)).statusCode).toBe(403);
     // D192 review · a choice preview of another profile's account is refused like the choice.
     expect((await call('POST', '/api/accounts/choice/preview', { cli: 'claude', profileId: work.id }, asBo)).statusCode).toBe(403);
-    // Settings › Profiles' Add account: Bo adds one for itself (no password needed from inside).
-    const own = await call('POST', '/api/accounts/profiles', { cli: 'codex', name: 'Bo codex', userProfileId: bo.id }, asBo);
+    // Settings › Profiles' Add account (the admin): a new account bound to Bo at once.
+    const own = await call('POST', '/api/accounts/profiles', { cli: 'codex', name: 'Bo codex', userProfileId: bo.id }, asAnn);
     expect(own.statusCode, own.body).toBe(201);
     expect((own.json() as AccountProfile).boundTo).toEqual({ id: bo.id, name: 'Bo', synced: false });
-    // Ann becomes an admin: she sees Bo's account too (and may change it).
-    expect((await call('PUT', `/api/user-profiles/${ann.id}/admin`, { admin: true, adminPassword: 'ann-secret' }, asAnn)).statusCode).toBe(200);
+    // Bo sees its own account (read only), the admin sees it labelled and may change it.
+    expect(((await call('GET', '/api/accounts', undefined, asBo)).json() as AccountsOverview).profiles.find((p) => p.name === 'Bo codex')?.boundTo?.name).toBe('Bo');
+    expect((await call('PUT', `/api/accounts/profiles/${(own.json() as AccountProfile).id}/profile`, { userProfileId: null }, asBo)).statusCode).toBe(403);
     const adminView = (await call('GET', '/api/accounts', undefined, asAnn)).json() as AccountsOverview;
     expect(adminView.profiles.find((p) => p.cli === 'codex' && p.name === 'Bo codex')?.boundTo?.name).toBe('Bo');
     expect((await call('PUT', `/api/accounts/profiles/${(own.json() as AccountProfile).id}`, { name: 'Renamed' }, asAnn)).statusCode).toBe(200);
+    // The admin moves it back to Everyone.
+    const unbound = await call('PUT', `/api/accounts/profiles/${(own.json() as AccountProfile).id}/profile`, { userProfileId: null }, asAnn);
+    expect(unbound.statusCode, unbound.body).toBe(200);
+    expect((unbound.json() as AccountProfile).boundTo).toBeUndefined();
   });
 });
