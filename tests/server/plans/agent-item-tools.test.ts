@@ -408,3 +408,13 @@ describe('D129 · scope', () => {
     expect(tool.isError ?? false).toBe(false);
   });
 });
+
+describe('2026-12-09 · a plan\'s notes', () => {
+  it('hold long agent rules (up to 1,000,000 characters, was 4,000); longer is refused', async () => {
+    const r = await setup();
+    const rules = 'Rule: keep the Acme style.\n'.repeat(4_000).trimEnd();
+    const plan = await r.plans.create({ sourceSessionId: r.sourceId, title: 'Acme rules', targetBranch: 'feature/PROJ-300-acme', answers: { notes: rules } });
+    expect(plan.answers?.notes).toBe(rules);
+    await expect(r.plans.create({ sourceSessionId: r.sourceId, title: 'Acme too long', targetBranch: 'feature/PROJ-301-acme', answers: { notes: 'x'.repeat(1_000_001) } })).rejects.toThrow(/at most 1000000/);
+  });
+});
