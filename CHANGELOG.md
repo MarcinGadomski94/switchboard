@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.5.20 (2026-12-09)
+
+### Projects
+- **Longer plan notes:** a plan's notes (the rules every step's agent gets) hold up to 1,000,000 characters (was 4,000), like a step's brief, so agents no longer move their rules to a shared file.
+- **No black flicker in big project graphs:** hovering steps in a plan with many items no longer flashes black squares (the graph is drawn on the GPU only while it moves, and the critical path's glow is cheaper to draw).
 ## 2.5.19 (2026-12-08)
 
 ### Profiles
