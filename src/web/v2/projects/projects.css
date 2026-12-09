@@ -1114,6 +1114,12 @@
   left: 0;
   top: 0;
   transform-origin: 0 0;
+}
+
+/* 2026-12-09: one GPU layer only while it moves. A big plan's stage kept as a layer all the time
+   showed black tiles when a hover dimmed every card and edge at once (Chrome could not raster it in time). */
+.sb2 .v2-p-gframe[data-panning] .v2-p-gstage,
+.sb2 .v2-p-gstage[data-anim] {
   will-change: transform;
 }
 
@@ -1206,7 +1212,20 @@
 .sb2 .v2-p-gedge {
   stroke: var(--g-edge);
   stroke-width: 2;
-  transition: opacity var(--v2-med), stroke-width var(--v2-med), d 0.55s cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* No stroke-width transition: every frame of it repainted the whole edges layer. */
+  transition: opacity var(--v2-med), d 0.55s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* The critical path's glow: a soft wide stroke under the edge (was a drop-shadow filter, costly to repaint). */
+.sb2 .v2-p-gedge-glow {
+  stroke: color-mix(in srgb, var(--g-working) 30%, transparent);
+  stroke-width: 9;
+  stroke-linecap: round;
+  transition: opacity var(--v2-med), d 0.55s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.sb2 .v2-p-gedge-glow[data-hot='false'] {
+  opacity: 0.12;
 }
 
 .sb2 .v2-p-gedge[data-kind='live'] {
@@ -1219,7 +1238,6 @@
 
 .sb2 .v2-p-gedge[data-crit] {
   stroke-width: 3.2;
-  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--g-working) 70%, transparent));
 }
 
 .sb2 .v2-p-gedge[data-kind='wait'][data-crit] {

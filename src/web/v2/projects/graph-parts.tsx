@@ -310,6 +310,11 @@ export const GraphEdges = memo(function GraphEdges({ layout, edges, hot, enter, 
         )}
       </defs>
       <g fill="none">
+        {edges.map((model) =>
+          model.critical ? (
+            <path key={`${model.edge.key}-glow`} className="v2-p-gedge-glow" data-hot={hot === null ? undefined : String(hot.has(model.edge.key))} d={model.edge.path} />
+          ) : null,
+        )}
         {edges.map((model, index) => (
           <path
             key={model.edge.key}
