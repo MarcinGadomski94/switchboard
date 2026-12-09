@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.5.21 (2026-12-09)
+
+### Projects
+- **Agents pause and resume a project:** new agent tools `plan_pause` and `plan_resume` do what the project page's Pause and Resume do (pause: no new step starts, running ones go on; resume: ready steps start again). The project's activity says which agent did it. See `docs/plans.md`.
 ## 2.5.20 (2026-12-09)
 
 ### Projects
