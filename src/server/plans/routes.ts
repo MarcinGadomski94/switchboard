@@ -322,6 +322,20 @@ export async function registerPlanRoutes(app: FastifyInstance, plans: PlanServic
     }
   });
 
+  // 2026-12-09 (plan_pause / plan_resume): the page's Pause and Resume, by any agent (D159); the activity names the agent.
+  for (const action of ['pause', 'resume'] as const) {
+    app.post<{ Params: { planId: string } }>(`/agent/v1/plans/:planId/${action}`, async (request, reply) => {
+      try {
+        const session = agentSession(request);
+        await plans.agentPlan(session, request.params.planId);
+        const who = (await plans.agentName(session)) ?? 'an agent';
+        return await (action === 'pause' ? plans.pause(request.params.planId, who) : plans.resume(request.params.planId, who));
+      } catch (error) {
+        return sendPlanError(reply, error);
+      }
+    });
+  }
+
   // 2026-11-23 (plan_set_parallel): how many items run at once, on an existing plan; only that field, by any agent (D159).
   app.put<{ Params: { planId: string } }>('/agent/v1/plans/:planId/parallel', async (request, reply) => {
     try {

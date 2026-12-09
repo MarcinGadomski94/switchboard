@@ -195,6 +195,11 @@ export interface PlanSidebarFolderRef {
  */
 export type PlanActivityKind = 'runs-folder' | 'agent-edit' | 'settings';
 
+/** 2026-12-09: the activity line of an agent's pause or resume ("Paused by <agent>"). */
+export function pausedByText(action: 'pause' | 'resume', by: string): string {
+  return `${action === 'pause' ? 'Paused' : 'Resumed'} by ${by}`;
+}
+
 /** 2026-11-23: the activity line of a changed limit of agents at once ("Max agents at once: 3 → 16 (by you)"). */
 export function maxAgentsChangedText(from: number, to: number, by: string): string {
   return `Max agents at once: ${from} → ${to} (by ${by})`;
@@ -1448,6 +1453,18 @@ export const PLAN_TOOLS: readonly TodoToolDefinition[] = [
       additionalProperties: false,
     },
     annotations: { title: 'Change how many plan items run at once', readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: 'plan_pause',
+    description: 'Pause a running plan of this computer, as the Pause button on its page does: no new item starts; the items running now go on until they finish. Any agent may pause any plan (not only its own). The plan\'s activity records who paused it. Resume it with plan_resume.',
+    inputSchema: { type: 'object', properties: { plan_id: PLAN_ID }, required: ['plan_id'], additionalProperties: false },
+    annotations: { title: 'Pause a plan', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  {
+    name: 'plan_resume',
+    description: 'Resume a paused plan of this computer, as the Resume button on its page does: the items that are ready start again (up to its limit of items at once), and items whose run stopped on a failure start again too. Any agent may resume any plan. The plan\'s activity records who resumed it.',
+    inputSchema: { type: 'object', properties: { plan_id: PLAN_ID }, required: ['plan_id'], additionalProperties: false },
+    annotations: { title: 'Resume a plan', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
 ];
 

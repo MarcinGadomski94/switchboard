@@ -217,6 +217,8 @@ const V2_5_14 = '2.5.14';
 const V2_5_15 = '2.5.15';
 /** The version D192 (AI accounts bound to a profile) ships in (the next release after 2.5.18; adjust if it ships later). */
 const V2_5_19 = '2.5.19';
+/** The version agents' plan_pause / plan_resume ship in (the next release after 2.5.20). */
+const V2_5_21 = '2.5.21';
 
 /** Team (D100): the steps on the Team page say this when it is not on screen (D132: Team is always on, so they point to its sidebar icon). */
 const TEAM_OPEN = 'Open Team in the sidebar (the ⚑ icon) to see this. ';
@@ -2432,6 +2434,25 @@ export const WHATS_NEW: readonly WhatsNewFeature[] = [
         anchors: ['v2-crew-menu'],
         v2Route: '/crews',
         missing: 'Open Crews: each crew’s ⋯ menu has Move crew to profile once Crews is on.',
+      },
+    ],
+  },
+  // 2026-12-09: agents pause and resume a project (docs/plans.md → Pause and resume by an agent).
+  {
+    id: 'plan-pause-tool',
+    decision: 'D99',
+    version: V2_5_21,
+    title: 'Agents can pause a project',
+    ui: 'v2',
+    steps: [
+      {
+        id: 'pause',
+        title: 'Pause and resume from a chat',
+        what: 'Ask any agent to pause or resume a project: it does what the Pause and Resume buttons do (no new step starts; the running ones go on). The project’s activity says which agent did it.',
+        todo: ['Open a project and look at its activity after an agent paused it.'],
+        anchors: ['v2-project-parallel'],
+        v2Route: '/projects',
+        missing: 'Open one of your projects: its header has the project’s controls.',
       },
     ],
   },

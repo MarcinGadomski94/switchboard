@@ -12,6 +12,7 @@ import {
   DEFAULT_PLAN_USAGE_THRESHOLD,
   PLAN_CONCURRENCY_MAX,
   maxAgentsChangedText,
+  pausedByText,
   PLAN_ITEMS_MAX,
   PLAN_MERGE_MODES,
   PLAN_NOTES_MAX,
@@ -1985,11 +1986,15 @@ export class PlanService {
     }
   }
 
-  /** `POST /api/plans/{id}/pause`: no new item starts; the running ones go on. */
-  async pause(planId: string): Promise<Plan> {
+  /**
+   * `POST /api/plans/{id}/pause`: no new item starts; the running ones go on. `by` (2026-12-09,
+   * `plan_pause`): the agent that paused it, written to the plan's activity ("Paused by <agent>").
+   */
+  async pause(planId: string, by?: string): Promise<Plan> {
     const plan = await this.#plan(planId);
-    if (plan.state !== 'running') throw new PlanError(409, 'not-running', `the plan is ${plan.state}`);
+    if (plan.state !== 'running') throw new PlanError(409, 'not-running', plan.state === 'paused' ? 'the plan is already paused' : `the plan is ${plan.state}`);
     await this.#repo().update(planId, { state: 'paused', pausedReason: null });
+    if (by !== undefined) await this.#repo().addActivity(planId, { kind: 'settings', text: pausedByText('pause', by) }, PLAN_ACTIVITY_MAX);
     await this.#publish(planId);
     return this.get(planId);
   }
@@ -1999,11 +2004,13 @@ export class PlanService {
    * switched off). D139: and its **stopped** items (a failed run session) start again
    * ({@link restartStopped}); a running plan with stopped items is resumed that way too (not 409).
    */
-  async resume(planId: string): Promise<Plan> {
+  async resume(planId: string, by?: string): Promise<Plan> {
     const plan = await this.#plan(planId);
     const stopped = plan.state === 'running' || plan.state === 'paused' ? await this.#stoppedItems(plan) : [];
-    if (plan.state !== 'paused' && stopped.length === 0) throw new PlanError(409, 'not-paused', `the plan is ${plan.state}`);
+    if (plan.state !== 'paused' && stopped.length === 0) throw new PlanError(409, 'not-paused', plan.state === 'running' ? 'the plan is not paused (it is running)' : `the plan is ${plan.state}`);
     if (plan.state === 'paused') await this.#repo().update(planId, { state: 'running', pausedReason: null });
+    // 2026-12-09 (`plan_resume`): an agent's resume is a line of the plan's activity.
+    if (by !== undefined) await this.#repo().addActivity(planId, { kind: 'settings', text: pausedByText('resume', by) }, PLAN_ACTIVITY_MAX);
     for (const item of stopped) await this.#restart(item);
     await this.#publish(planId);
     this.kick();

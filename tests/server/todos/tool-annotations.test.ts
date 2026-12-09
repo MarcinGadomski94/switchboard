@@ -66,6 +66,9 @@ const EXPECTED: Record<string, readonly [boolean, boolean, boolean, boolean]> = 
   plan_set_mode: [false, false, true, true],
   // 2026-11-23: how many items run at once, on an existing plan.
   plan_set_parallel: [false, false, true, false],
+  // 2026-12-09: the page's Pause and Resume.
+  plan_pause: [false, false, false, false],
+  plan_resume: [false, false, false, false],
   plan_propose_dependencies: [false, false, true, false],
   plan_jira_context: [true, false, true, true],
   memory_propose: [false, false, true, false],

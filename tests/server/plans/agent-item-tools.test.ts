@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { type Plan, type PlanItem } from '../../../src/core/plans.ts';
 import { type AgentApi, createTodoServer } from '../../../src/hook/sb-mcp.ts';
-import { planAddDependency, planAddItem, planList, planRemoveDependency, planRemoveItem, planSetMode, planSetParallel, planUpdateItem, registerPlanToolsIfOn } from '../../../src/hook/sb-plan-tools.ts';
+import { planAddDependency, planAddItem, planList, planRemoveDependency, planRemoveItem, planPauseOrResume, planSetMode, planSetParallel, planUpdateItem, registerPlanToolsIfOn } from '../../../src/hook/sb-plan-tools.ts';
 import { buildApp } from '../../../src/server/app.ts';
 import { loadConfig } from '../../../src/server/config.ts';
 import type { Store } from '../../../src/server/db/store.ts';
@@ -416,5 +416,46 @@ describe('2026-12-09 · a plan\'s notes', () => {
     const plan = await r.plans.create({ sourceSessionId: r.sourceId, title: 'Acme rules', targetBranch: 'feature/PROJ-300-acme', answers: { notes: rules } });
     expect(plan.answers?.notes).toBe(rules);
     await expect(r.plans.create({ sourceSessionId: r.sourceId, title: 'Acme too long', targetBranch: 'feature/PROJ-301-acme', answers: { notes: 'x'.repeat(1_000_001) } })).rejects.toThrow(/at most 1000000/);
+  });
+});
+
+describe('2026-12-09 · plan_pause / plan_resume', () => {
+  it('another agent pauses a running plan (no new item starts, the running one goes on) and resumes it (the waiting items start); wrong states are clear errors; the activity names the agent', async () => {
+    const r = await setup();
+    const plan = await r.plans.create({ sourceSessionId: r.sourceId, title: 'Acme paced', targetBranch: 'feature/PROJ-400-acme', maxConcurrency: 1 });
+    for (const key of ['PROJ-1', 'PROJ-2', 'PROJ-3']) await r.plans.addItem(plan.id, { key, todo: { title: `Item ${key}`, plan: 'Do it.', estimateMinutes: 30 } });
+    await r.store.sessions.update(r.otherId, { title: 'On-call helper' });
+    const api = helperApi(r, r.otherId);
+    // A draft cannot be paused or resumed.
+    const draft = await planPauseOrResume(api, { plan_id: plan.id }, 'pause');
+    expect(draft.isError).toBe(true);
+    expect(text(draft)).toMatch(/^Not paused: the plan is draft/);
+    await r.plans.startPlan(plan.id, { mergeMode: 'developer' });
+    await settle(r);
+    const started = async (): Promise<number> => (await r.plans.get(plan.id)).items.filter((item) => item.runSessionId !== null).length;
+    expect(await started()).toBe(1);
+    const notPaused = await planPauseOrResume(api, { plan_id: plan.id }, 'resume');
+    expect(notPaused.isError).toBe(true);
+    expect(text(notPaused)).toContain('Not resumed: the plan is not paused');
+    const paused = await planPauseOrResume(api, { plan_id: plan.id }, 'pause');
+    expect(paused.isError, text(paused)).toBeFalsy();
+    expect(text(paused)).toContain('Paused: no new step starts;');
+    expect((await r.plans.get(plan.id)).state).toBe('paused');
+    const again = await planPauseOrResume(api, { plan_id: plan.id }, 'pause');
+    expect(again.isError).toBe(true);
+    expect(text(again)).toContain('Not paused: the plan is already paused');
+    // Paused: raising the limit starts nothing new; the running item keeps its run.
+    await r.plans.update(plan.id, { maxConcurrency: 3 });
+    await settle(r);
+    expect(await started()).toBe(1);
+    const resumed = await planPauseOrResume(api, { plan_id: plan.id }, 'resume');
+    expect(resumed.isError, text(resumed)).toBeFalsy();
+    expect(text(resumed)).toContain('Resumed: ready steps start again (up to 3 at once).');
+    await settle(r);
+    expect(await started()).toBe(3);
+    const lines = ((await r.plans.get(plan.id)).activity ?? []).map((line) => line.text);
+    expect(lines).toContain('Paused by On-call helper');
+    expect(lines).toContain('Resumed by On-call helper');
+    expect(await planPauseOrResume(api, {}, 'pause')).toMatchObject({ isError: true });
   });
 });

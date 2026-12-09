@@ -165,8 +165,8 @@ describe('D99 · plan graph rules', () => {
     expect(pickReposMessage({ planId: 'p1', planTitle: 'T', solutions: [], items: [], also: true })).toMatch(/^Also pick the repositories/);
   });
 
-  it('the MCP tools: twelve plan tools (D159 plan_list, 2026-11-23 plan_set_parallel), plan_start requires the merge mode and tells the agent to ask', () => {
-    expect(PLAN_TOOLS.map((tool) => tool.name)).toEqual(['plan_create', 'plan_add_item', 'plan_add_dependency', 'plan_status', 'plan_list', 'plan_start', 'plan_set_solutions', 'plan_update_item', 'plan_remove_item', 'plan_remove_dependency', 'plan_set_mode', 'plan_set_parallel']);
+  it('the MCP tools: fourteen plan tools (D159 plan_list, 2026-11-23 plan_set_parallel, 2026-12-09 plan_pause / plan_resume), plan_start requires the merge mode and tells the agent to ask', () => {
+    expect(PLAN_TOOLS.map((tool) => tool.name)).toEqual(['plan_create', 'plan_add_item', 'plan_add_dependency', 'plan_status', 'plan_list', 'plan_start', 'plan_set_solutions', 'plan_update_item', 'plan_remove_item', 'plan_remove_dependency', 'plan_set_mode', 'plan_set_parallel', 'plan_pause', 'plan_resume']);
     const parallel = PLAN_TOOLS.find((tool) => tool.name === 'plan_set_parallel');
     expect(parallel?.inputSchema['required']).toEqual(['plan_id', 'max_parallel']);
     expect(parallel?.description).toContain('running');

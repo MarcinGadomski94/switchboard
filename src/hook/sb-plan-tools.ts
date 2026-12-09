@@ -264,6 +264,27 @@ export async function planSetParallel(api: AgentApi, input: ToolInput): Promise<
   );
 }
 
+/** "the 2 running go on" / "the running one goes on" / "nothing is running". */
+function runningText(plan: Plan): string {
+  const running = plan.items.filter((item) => item.state === 'running').length;
+  return running === 0 ? 'nothing is running now' : running === 1 ? 'the 1 running goes on' : `the ${running} running go on`;
+}
+
+/** 2026-12-09 · `plan_pause` / `plan_resume`: the page's Pause and Resume (`POST /agent/v1/plans/{id}/pause | resume`). */
+export async function planPauseOrResume(api: AgentApi, input: ToolInput, action: 'pause' | 'resume'): Promise<CallToolResult> {
+  const id = planIdOf(input);
+  if (id === '') return textResult(NEED_PLAN_ID, true);
+  const result = await request(api, 'POST', planRoute(id, `/${action}`), {}, (answer) => {
+    if (!isPlan(answer)) return textResult('Switchboard did not answer with the plan.', true);
+    const said = action === 'pause' ? `Paused: no new step starts; ${runningText(answer)}.` : `Resumed: ready steps start again (up to ${answer.maxConcurrency} at once).`;
+    return textResult(`${said}\n\n${planStatusText(answer)}`);
+  });
+  if (!result.isError) return result;
+  const first = result.content[0];
+  const why = first && first.type === 'text' ? first.text : 'Switchboard refused it.';
+  return textResult(`${action === 'pause' ? 'Not paused' : 'Not resumed'}: ${why}`, true);
+}
+
 /** D115 · `plan_set_solutions`: the agent picks its items' repositories; applied at once. */
 export async function planSetSolutions(api: AgentApi, input: ToolInput): Promise<CallToolResult> {
   const id = planIdOf(input);
@@ -529,6 +550,23 @@ export function registerPlanTools(server: McpServer, api: AgentApi): void {
     },
     (input) => serial(() => planSetParallel(api, input)),
   );
+  // 2026-12-09: the page's Pause and Resume for agents.
+  for (const [name, action] of [
+    ['plan_pause', 'pause'],
+    ['plan_resume', 'resume'],
+  ] as const) {
+    const definition = tool(name);
+    server.registerTool(
+      name,
+      {
+        title: definition.annotations.title,
+        description: definition.description,
+        inputSchema: inputSchema(name, { plan_id: field.text(name, 'plan_id') }),
+        annotations: { title: definition.annotations.title, readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      },
+      (input) => serial(() => planPauseOrResume(api, input, action)),
+    );
+  }
   // D99-Jira-q1: proposals only (src/core/plans-jira.ts).
   const proposeSchema = PLAN_PROPOSE_TOOL.inputSchema;
   const proposeAbout = (key: string): string => String(record(record(proposeSchema['properties'])[key])['description'] ?? '');
