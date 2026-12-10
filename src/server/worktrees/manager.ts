@@ -1690,6 +1690,19 @@ export class WorktreeManager implements DiffProvider {
     return (await realOrNull(path.dirname(out))) ?? path.dirname(out);
   }
 
+  /**
+   * HEAD's commit and the checked-out branch (`null` when detached) in one `rev-parse`
+   * (`--abbrev-ref=loose` names it as `symbolic-ref --short` does; a detached HEAD prints `HEAD`);
+   * `null` when that call fails (no commit yet, an odd name): the caller reads them one by one.
+   */
+  async #headAndBranch(dir: string): Promise<{ readonly head: string; readonly branch: string | null } | null> {
+    const result = await this.#runDiffGit(dir, ['rev-parse', 'HEAD^{commit}', '--abbrev-ref=loose', 'HEAD']);
+    if (!succeeded(result)) return null;
+    const [head = '', branch = ''] = result.stdout.split('\n').map((line) => line.trim());
+    if (head === '' || branch === '') return null;
+    return { head, branch: branch === 'HEAD' ? null : branch };
+  }
+
   /** The checked-out branch, `null` when detached. */
   async #currentBranch(dir: string): Promise<string | null> {
     const symbolic = await this.#runDiffGit(dir, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
@@ -1703,13 +1716,15 @@ export class WorktreeManager implements DiffProvider {
    */
   async #diffTarget(target: DiffTarget, file: string | undefined, wholeBranch: boolean, touched: ReadonlySet<string> | null): Promise<FileDiff[]> {
     if (!(await isDirectory(target.dir))) return [];
-    const head = await this.#runDiffGit(target.dir, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}']);
-    if (!succeeded(head) || head.stdout.trim() === '') return [];
+    // Many agents (`docs/performance.md` → *Many agents at once*): HEAD's commit and the branch in one call when the branch is not known.
+    const both = target.branch === null ? await this.#headAndBranch(target.dir) : null;
+    const head = both === null ? await this.#runDiffGit(target.dir, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}']) : null;
+    const headSha = both?.head ?? (head !== null && succeeded(head) ? head.stdout.trim() : '');
+    if (headSha === '') return [];
     if (touched !== null && touched.size === 0) return [];
-    const headSha = head.stdout.trim();
     let base = headSha;
     if (wholeBranch && target.baseRef !== null) base = (await this.#mergeBase(target.dir, target.baseRef)) ?? headSha;
-    const branch = target.branch ?? (await this.#currentBranch(target.dir));
+    const branch = target.branch ?? (both !== null ? both.branch : await this.#currentBranch(target.dir));
     // D144: in place, git reads only the session's own files (no walk of every untracked folder).
     const pathspec = file === undefined ? ['--', ...touchedPathspec(touched)] : ['--', `:(literal)${file}`];
     const patch = await this.#runDiffGit(target.dir, [

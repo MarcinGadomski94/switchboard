@@ -82,7 +82,7 @@ export interface ProcessSessions {
   hookedRoots?(): Promise<ReadonlyArray<{ readonly sessionId: string; readonly pid: number }>>;
   /** A note on the session's timeline (a lifecycle event). */
   record(sessionId: string, label: string, payload: LifecyclePayload): Promise<void>;
-  /** Subscribes to the sessions' changes (a close); returns the unsubscribe function. */
+  /** Subscribes to the sessions' closes (only a close: each call samples soon); returns the unsubscribe function. */
   onSessionChanged?(listener: (sessionId: string) => void): () => void;
 }
 

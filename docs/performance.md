@@ -253,9 +253,40 @@ Left as is: a key still renders the v2 dock (≈12 components: the dock, its sta
 - `tests/web/typing-lag.test.ts`: `samePlain`, `keepIdentity` (also over `chatRows` with an appended message), `composerMayShrink`, `lineBreaks`, the clock's output against `toLocaleTimeString`.
 - Still green: `typing-long-chat.spec.ts`, `drafts.spec.ts`, `v2-drafts.spec.ts`, `v2-send.spec.ts`, `v2-agent.spec.ts`, `v2-agent-space.spec.ts`, `undo.spec.ts`, `queued-send.spec.ts`, `queued-messages.spec.ts`, `attachments.spec.ts`, `long-session.spec.ts`, `session-chat.spec.ts`.
 
+## Many agents at once (2026-12-10)
+
+Developer report: "when I'm running 10+ agents, I'm running into 100% CPU usage on my MacBook." The agents' own CLIs and their MCP servers are outside Switchboard; this section is about what Switchboard itself does per agent.
+
+### The harness
+`tools/bench/many.ts` starts one test server with `--agents` live fake-claude sessions (each with the real MCP helper) working in one git repo, and measures over `--measure-s`: the CPU seconds of the server and of every process under it, the server's CPU profile, the child processes started per minute by parent and command (`tools/bench/spawn-log.ts`, a `--import` preload; `--stacks` names the callers), events stored and `/hub` bytes. `--load turns` sends each agent a message every second that writes a file and fires 4 short turns of its own (`[fake:fire]`), the heaviest load per agent; `--load steps` is one long turn with a Write every second (`[fake:steps]`). `--browser` then times the v2 page on Home, the Agents list and one chat.
+
+```sh
+SWITCHBOARD_TEST_PORTS=4900-4909 node tools/bench/many.ts --agents 12 --load turns --warmup-s 130 --measure-s 40 --out .bench/many
+```
+
+### What it showed
+On the code before (2.5.21), the server's profile was dominated by starting child processes (`spawn`: ≈26 s of ≈36 s of server CPU in 40 s, 12 agents), ≈12,000 a minute, ≈8 per turn:
+- **The process lister on every session update.** `onSessionChanged` sampled the process table on every `sessionUpdated`, and a working agent publishes one per assistant message (its context meter). Each sample is a `ps` of every process of the user (on Windows a PowerShell CIM query, ≈0.6 s of CPU).
+- **A full diff of every session ever opened, after each of its turns.** The D144 cache computes again, when a turn ends, the views asked before, so the next ask finds them ready; a view once asked stayed warmed for the life of the server (up to 300 sessions), so opening each agent once meant a full diff (patches included) per turn of each, with nobody looking.
+- **Git per turn.** The checkpoint before a turn and D180's snapshot at its end: `rev-parse`, `write-tree` (staged), `add -A`, `write-tree`, each, plus the Diff's `rev-parse` / `symbolic-ref` pairs.
+
+### Fixes
+- The process lister samples at once only when a session **closes** (`src/server/processes/wire.ts`); its periodic sample and the idle auto-stop are unchanged (`docs/processes.md`).
+- A turn's end warms only the views asked in the last 2 minutes (`WARM_ASKED_WITHIN_MS`, `src/server/worktrees/diff-cache.ts`; `docs/worktrees.md` → *Cached counts*). A view not asked since is computed on its next ask, as any stale view.
+- A turn's end snapshot reads only the tree (`CheckpointGit.tree`: one `rev-parse` of the index path, `add -A`, `write-tree`; no staged tree, HEAD or branch), 3 git runs instead of 4.
+- The checkpoint reads both git paths, HEAD's commit and the branch in one `rev-parse` (`--abbrev-ref=loose`), the Diff HEAD and the branch in one; before the first commit both fall back to the separate calls.
+
+### Numbers (Windows, 12 agents, `--load turns`, 40 s)
+| | Server CPU | Turns ended | Server CPU per turn | Child processes / min | Per turn | Process lister / min |
+|---|---|---|---|---|---|---|
+| Before (2.5.21) | 36.0 s | 1,003 | 36 ms | 12,000 | 8.1 | 61 |
+| After | 32.1 s | 1,391 | 23 ms | 8,640 | 4.2 | 2 |
+
+The server runs as many agents as fast as they go (the fake CLIs answer at once), so the total CPU stays near a core and the turns per second go up; the cost of one turn is what fell (≈−36 % of the server's CPU, half the child processes, each a git or PowerShell process whose own CPU is on top). Left per turn: the checkpoint before it (≈6 git runs when its tree changed) and the end tree (3).
+
 ## Remaining hotspots
 - ~~**`sessionUpdated` size.**~~ Done in the follow-ups (*Agent deltas*, *Heavy fields only when they change*): 27.1 → 0.81 MB per 100 turns on the page's stream.
 - ~~**The Timeline tab**~~ Done in the follow-up (*Windowed Timeline*).
 - ~~**Session-list reloads on `sessionUpdated`**~~ and ~~**the session list's agents**~~: done in follow-up 2 (*Session list in memory*).
-- **Git per turn.** The checkpoint snapshot and the touched-files snapshot spawn git (D102: the review card's fingerprint is gone) several times per turn (the largest remaining share of the server's streaming CPU, ≈0.4 s per 100 turns here); not conversation-size dependent.
+- **Git per turn.** The checkpoint snapshot and the touched-files snapshot spawn git (D102: the review card's fingerprint is gone) several times per turn (the largest remaining share of the server's streaming CPU, ≈0.4 s per 100 turns here); not conversation-size dependent. Fewer since *Many agents at once* (≈4 child processes per turn, was ≈8).
 - **The whole-list stream** (older tabs, older peers) still carries every agent on each update (25.2 MB per 100 turns here); it goes once every client and machine runs this version.

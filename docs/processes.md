@@ -87,7 +87,7 @@ A process also gets a short name: `MSBuild node`, `VBCSCompiler`, `testhost`, `n
 
 A session's leftover processes, all but those marked **Keep**, are stopped:
 
-- **when the session is closed:** at once (`sessionUpdated` triggers a sample);
+- **when the session is closed:** at once (its `sessionUpdated` with `closedAt` triggers a sample; other updates do not, since 2026-12-10: a working agent publishes one per message, `docs/performance.md` → *Many agents at once*);
 - **when it has been idle for the delay:** Settings → Processes, `processes.idleStopMinutes`, default **10**.
 
 The rules:

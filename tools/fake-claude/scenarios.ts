@@ -297,6 +297,21 @@ export function toolResultText(name: string): string {
   return `fake-claude: ${name} done`;
 }
 
+/** The most tool calls one `[fake:steps]` turn makes. */
+export const STEPS_MAX = 500;
+
+/**
+ * `[fake:steps <n> <ms>]` in a stdin user message with `[fake:write]` or `[fake:tool]`: the
+ * `tx-main` tool turn makes its call `n` times (≤ {@link STEPS_MAX}), one every `ms` (≥ 10), in
+ * one long turn, like an agent working through many tool calls (the many-agents bench,
+ * `docs/performance.md` → *Many agents at once*).
+ */
+export function stepsToken(text: string): { count: number; everyMs: number } | null {
+  const match = /\[fake:steps\s+(\d+)\s+(\d+)\]/.exec(text);
+  if (!match) return null;
+  return { count: Math.max(1, Math.min(Number(match[1]), STEPS_MAX)), everyMs: Math.max(Number(match[2]), 10) };
+}
+
 /**
  * `[fake:fire <n> <ms>]` in a stdin user message: after that message's turn, the
  * fake runs `n` turns of its own (no stdin message behind them), one every `ms`

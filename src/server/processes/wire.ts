@@ -17,7 +17,10 @@ export function processSessions(supervisor: SessionSupervisor, hooks: () => Hook
     record: async (sessionId, label, payload) => {
       await supervisor.recordServiceEvent(sessionId, 'text', label, payload);
     },
-    onSessionChanged: (listener) => supervisor.on('sessionUpdated', (session) => listener(session.id)),
+    // A close is the only change that samples at once (`docs/processes.md`). Not every update: a working
+    // agent's context meter publishes one per assistant message, and each listing costs a `ps -E` of every
+    // process of the user (PowerShell's CIM query on Windows: ≈0.6 s of CPU). `docs/performance.md` → *Many agents at once*.
+    onSessionChanged: (listener) => supervisor.on('sessionUpdated', (session) => (session.closedAt ? listener(session.id) : undefined)),
   };
 }
 

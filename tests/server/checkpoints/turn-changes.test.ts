@@ -323,9 +323,9 @@ describe('what each turn changed (the save points before each turn)', () => {
       store,
       now: () => clock,
       git: {
-        snapshot: async () => {
+        tree: async () => {
           await held;
-          return atEnd;
+          return atEnd.tree;
         },
         diff: (top, from, to) => real.diff(top, from, to),
       },
@@ -394,6 +394,14 @@ describe('what each turn changed (the save points before each turn)', () => {
       expect((await changes.diff(sessionId, 1, 1)).map((file) => `${file.solution} · ${file.path}`)).toEqual(['repo · notes/a.txt']);
       expect((await changes.diff(sessionId, 1, null)).map((file) => file.path)).toEqual(['notes/a.txt']);
     });
+  });
+
+  it("many agents (2026-12-10): a turn end's tree-only snapshot is the full snapshot's tree, staged and untracked files included", async () => {
+    const checkpoints = new CheckpointGit({ env });
+    await write('notes/untracked.txt', 'new\n');
+    await write('notes/staged.txt', 'staged\n');
+    await git(repo, 'add', 'notes/staged.txt');
+    expect(await checkpoints.tree(repo)).toBe((await checkpoints.snapshot(repo)).tree);
   });
 
   it('says so when the only working tree cannot be read, instead of answering "nothing changed"', async () => {

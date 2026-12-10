@@ -137,6 +137,30 @@ describe('DiffCache (D144)', () => {
     stop();
   });
 
+  it("many agents (2026-12-10): a turn's end does not count a view not asked for a while", async () => {
+    const fake = slowInner();
+    const fp = { value: 'r1' };
+    let clock = 1_000_000;
+    const c = new DiffCache({ inner: fake.inner, fingerprint: async () => fp.value, waits: { refresh: 20, first: 40, detail: 10, warmAsked: 60_000 }, onError: (error) => { throw error; }, now: () => clock });
+    const bus = new HubBus();
+    const stop = c.listen(bus);
+    await c.count('s1', 'head');
+    expect(fake.calls.count).toBe(1);
+    const session = (status: Session['status']) => ({ id: 's1', status }) as Session;
+    clock += 61_000;
+    bus.publish('sessionUpdated', session('run'));
+    fp.value = 'r2';
+    bus.publish('sessionUpdated', session('idle'));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await c.idle();
+    expect(fake.calls.count).toBe(1);
+    // The next ask counts it.
+    fake.setFiles(5);
+    expect((await c.count('s1', 'head')).files).toBe(5);
+    expect(fake.calls.count).toBe(2);
+    stop();
+  });
+
   it('invalidate() makes the next ask count again', async () => {
     const fake = slowInner();
     const c = cache(fake.inner, { value: 'r1' });

@@ -54,7 +54,8 @@ interface EditedEntry {
 
 /** The git the touched files need (the D80 helper; tests may pass their own). */
 export interface TouchedGit {
-  snapshot(top: string): Promise<{ readonly tree: string }>;
+  /** The working tree's tree now (`CheckpointGit.tree`). */
+  tree(top: string): Promise<string>;
   diff(top: string, from: string, to: string): Promise<ReadonlyArray<{ readonly path: string }>>;
 }
 
@@ -303,7 +304,7 @@ export class SessionTouchedFiles {
 
   async #snapshot(top: string): Promise<string | null> {
     try {
-      return (await this.#git.snapshot(top)).tree;
+      return await this.#git.tree(top);
     } catch (error) {
       this.#onError(error);
       return null;

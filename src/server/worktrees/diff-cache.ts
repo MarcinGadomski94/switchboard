@@ -23,7 +23,10 @@ import type { DiffProvider } from '../providers.ts';
  * - A slow computation is not started again right after it ended: while its answer is
  *   younger than twice its duration, a changed fingerprint only marks it `stale`.
  * - When a turn ends (`sessionUpdated` from `run` to `idle` / `done`), the views asked
- *   before are computed again in the background, so the next ask finds them ready.
+ *   in the last {@link WARM_ASKED_WITHIN_MS} are computed again in the background, so the
+ *   next ask finds them ready. A view not asked since (a session opened once, an hour
+ *   ago) is computed on its next ask instead: with many agents, warming every session
+ *   ever opened ran a full diff per turn for each (`docs/performance.md` → *Many agents at once*).
  * - **The full diff and the targets** are not kept (the Diff tab reads them on its
  *   triggers and must show the files as they are): concurrent identical asks share one
  *   computation.
@@ -35,6 +38,8 @@ export const IDLE_FRESH_MS = 30_000;
 export const REFRESH_WAIT_MS = 150;
 /** How long the first ask of a view (no answer yet) waits before `{ files: 0, stale: true }`. */
 export const FIRST_WAIT_MS = 1_500;
+/** A turn's end computes a view again only when it was asked this recently (the session is on screen). */
+export const WARM_ASKED_WITHIN_MS = 120_000;
 /** How long `SessionDetail.files` waits: the detail never waits for git beyond this. */
 export const DETAIL_WAIT_MS = 50;
 /** Sessions whose answers are kept (oldest dropped first). */
@@ -56,7 +61,7 @@ export interface DiffCacheOptions {
   readonly fingerprint: (sessionId: string) => Promise<string>;
   readonly now?: () => number;
   /** Budgets (tests). */
-  readonly waits?: { readonly refresh?: number; readonly first?: number; readonly detail?: number; readonly idleFresh?: number };
+  readonly waits?: { readonly refresh?: number; readonly first?: number; readonly detail?: number; readonly idleFresh?: number; readonly warmAsked?: number };
   readonly onError?: (error: unknown) => void;
 }
 
@@ -73,6 +78,8 @@ interface Slot<T> {
   running: Promise<Answer<T> | null> | null;
   /** How the view is computed (the last ask's; a turn's end computes it again). */
   compute: (() => Promise<T>) | null;
+  /** Epoch ms of the last ask (a turn's end warms only views asked recently). */
+  askedAt: number;
 }
 
 /** Which cached view: a count of a scope, or the detail's whole-branch files. */
@@ -88,6 +95,7 @@ export class DiffCache implements DiffProvider {
   readonly #firstWait: number;
   readonly #detailWait: number;
   readonly #idleFresh: number;
+  readonly #warmAsked: number;
   /** session id → view → slot (most recently used session last). */
   readonly #sessions = new Map<string, Map<ViewKey, Slot<unknown>>>();
   /** Coalesced uncached reads (full diff, targets) by their arguments. */
@@ -104,6 +112,7 @@ export class DiffCache implements DiffProvider {
     this.#firstWait = options.waits?.first ?? FIRST_WAIT_MS;
     this.#detailWait = options.waits?.detail ?? DETAIL_WAIT_MS;
     this.#idleFresh = options.waits?.idleFresh ?? IDLE_FRESH_MS;
+    this.#warmAsked = options.waits?.warmAsked ?? WARM_ASKED_WITHIN_MS;
   }
 
   /** The provider behind the cache. */
@@ -220,7 +229,7 @@ export class DiffCache implements DiffProvider {
     }
     let slot = views.get(view);
     if (!slot) {
-      slot = { answer: null, running: null, compute: null };
+      slot = { answer: null, running: null, compute: null, askedAt: 0 };
       views.set(view, slot);
     }
     return slot as Slot<T>;
@@ -250,6 +259,7 @@ export class DiffCache implements DiffProvider {
   async #read<T>(sessionId: string, view: ViewKey, compute: () => Promise<T>, firstWait: number, refreshWait: number = this.#refreshWait): Promise<{ readonly answer: Answer<T> | null; readonly stale: boolean }> {
     const slot = this.#slot<T>(sessionId, view);
     slot.compute = compute;
+    slot.askedAt = this.#now();
     const fingerprint = await this.#fingerprint(sessionId);
     const known = slot.answer;
     const now = this.#now();
@@ -262,13 +272,16 @@ export class DiffCache implements DiffProvider {
     return { answer: slot.answer, stale: true };
   }
 
-  /** A turn ended: the views asked before are computed again now (in the background). */
+  /** A turn ended: the views asked recently are computed again now (in the background). */
   #warm(sessionId: string): void {
     const views = this.#sessions.get(sessionId);
     if (!views) return;
     void (async () => {
+      const now = this.#now();
+      const recent = [...views.values()].filter((slot) => now - slot.askedAt <= this.#warmAsked);
+      if (recent.length === 0) return;
       const fingerprint = await this.#fingerprint(sessionId);
-      for (const slot of views.values()) {
+      for (const slot of recent) {
         if (slot.answer === null || slot.running || slot.compute === null) continue;
         if (slot.answer.fingerprint === fingerprint) continue;
         void this.#refresh(slot, fingerprint, slot.compute);

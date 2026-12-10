@@ -7,7 +7,7 @@ import { CLI_VERSION, type RunArgs } from './args.ts';
 import { type Fixture, type FixtureStore, type Step, isTaskNotificationResult, requestOf } from './fixtures.ts';
 import { type Json, type JsonObject, asArray, asObject, asString, clone, isObject } from './json.ts';
 import type { Logger } from './log.ts';
-import { IdMap, type RewriteContext, rewriteLine, sortReplacements } from './rewrite.ts';
+import { IdMap, type RewriteContext, isRewritableId, rewriteLine, sortReplacements } from './rewrite.ts';
 import {
   BUILT_IN_SCENARIOS,
   DEFAULT_FIXTURE,
@@ -30,6 +30,7 @@ import {
   limitSteps,
   backgroundToken,
   fireToken,
+  stepsToken,
   formatAnswers,
   messageText,
   reportedPermissionMode,
@@ -242,6 +243,42 @@ function withHold(steps: readonly Step[], ms: number): readonly PlayStep[] {
   const firstAssistant = steps.findIndex((step) => step.t === 'line' && step.line['type'] === 'assistant');
   const at = firstAssistant < 0 ? steps.length : firstAssistant;
   return [...steps.slice(0, at), { t: 'hold', ms }, ...steps.slice(at)];
+}
+
+/** `value` with each id under `uuid` / `id` / `tool_use_id` made distinct for copy `k` (fresh ids per copy once rewritten). */
+function idsForCopy(value: Json, k: number): Json {
+  if (Array.isArray(value)) return value.map((item) => idsForCopy(item, k));
+  if (!isObject(value)) return value;
+  const out: JsonObject = {};
+  for (const [key, item] of Object.entries(value)) {
+    if ((key === 'uuid' || key === 'id' || key === 'tool_use_id') && typeof item === 'string' && isRewritableId(item)) {
+      out[key] = item.includes('-') ? `${item.slice(0, -4)}${k.toString(16).padStart(4, '0')}` : `${item}k${k}`;
+    } else if (key === 'cache_read_input_tokens' && typeof item === 'number') {
+      // The context grows with each call, as a real conversation's does (the context meter changes).
+      out[key] = item + k * 400;
+    } else out[key] = idsForCopy(item, k);
+  }
+  return out;
+}
+
+/**
+ * `[fake:steps <n> <ms>]`: the turn's tool call (its thinking, the call and its result) made `count`
+ * times, a hold of `everyMs` before each, each copy with ids of its own. Steps without a tool call are unchanged.
+ */
+function withSteps(steps: readonly Step[], count: number, everyMs: number): readonly PlayStep[] {
+  const has = (step: Step | undefined, type: string, block: string): boolean =>
+    step?.t === 'line' && step.line['type'] === type && asArray(asObject(step.line['message'])?.['content']).some((part) => asObject(part)?.['type'] === block);
+  const call = steps.findIndex((step) => has(step, 'assistant', 'tool_use'));
+  const result = steps.findIndex((step, i) => i > call && has(step, 'user', 'tool_result'));
+  if (call < 0 || result < 0) return steps;
+  const start = has(steps[call - 1], 'assistant', 'thinking') ? call - 1 : call;
+  const block = steps.slice(start, result + 1);
+  const copies: PlayStep[] = [];
+  for (let k = 0; k < count; k++) {
+    copies.push({ t: 'hold', ms: everyMs });
+    for (const step of block) copies.push(k === 0 || step.t !== 'line' ? step : { t: 'line', line: idsForCopy(step.line, k) as JsonObject });
+  }
+  return [...steps.slice(0, start), ...copies, ...steps.slice(result + 1)];
 }
 
 /** D43: a recorded line with a tool call or a tool result (`[fake:bg-task]` leaves the `bg-bash` call out). */
@@ -1096,7 +1133,9 @@ export class Runner {
     const turn: TurnState = { msg, scenario, turnIndex, ids: new IdMap(), extra, write, tool, say, remoteAnswerMs, launch, usage, compact, note: note?.text ?? null, questions: asked?.questions ?? null, open: null };
     this.transcript?.beginTurn(msg.content, msg.uuid, this.permissionMode);
     this.live?.setStatus('busy');
-    const outcome = await this.play(typeof hold === 'number' ? withHold(steps, hold) : steps, turn);
+    /** `[fake:steps <n> <ms>]`: a write or tool turn makes its call `n` times. */
+    const many = msg.fired || (write === null && tool === null) ? null : stepsToken(msg.text);
+    const outcome = await this.play(typeof hold === 'number' ? withHold(steps, hold) : many !== null ? withSteps(steps, many.count, many.everyMs) : steps, turn);
     this.live?.setStatus('idle');
     if (fire && outcome === 'done') this.scheduleFires(fire.count, fire.everyMs);
     // D51 `[fake:workflow <s> <P>x<A>]`: its agents run while the turn's task waits for its end.

@@ -96,6 +96,33 @@ export class CheckpointGit {
   }
 
   /**
+   * The tree of the working tree `top` as it is now (tracked + untracked files,
+   * `.gitignore` respected), as {@link snapshot}'s `tree`, without its HEAD, branch or
+   * staged tree: one `rev-parse` fewer and no second `write-tree` (D180's turn ends,
+   * taken for every working tree after each turn: `docs/performance.md` → *Many agents at once*).
+   * Writes nothing of the developer's.
+   */
+  async tree(top: string): Promise<string> {
+    const realIndex = (await this.run(top, ['rev-parse', '--path-format=absolute', '--git-path', 'index'])).trim();
+    if (realIndex === '') throw new CheckpointGitError(`git rev-parse gave no index path in ${top}`);
+    const temp = path.join(os.tmpdir(), `switchboard-checkpoint-${randomUUID()}.index`);
+    const env = { GIT_INDEX_FILE: temp };
+    try {
+      try {
+        await copyFile(realIndex, temp);
+      } catch {
+        // No index file (a clone with --no-checkout, …): start from HEAD, else from nothing.
+        if ((await this.head(top)) !== null) await this.run(top, ['read-tree', 'HEAD'], env);
+      }
+      await this.run(top, ['add', '-A'], env);
+      return await this.run(top, ['write-tree'], env);
+    } finally {
+      await rm(temp, { force: true }).catch(() => undefined);
+      await rm(`${temp}.lock`, { force: true }).catch(() => undefined);
+    }
+  }
+
+  /**
    * Snapshots the working tree `top` **without writing anything of the
    * developer's**: copies the index to a temp file, writes its tree (the staged
    * state), then `git add -A` into the copy and writes that tree (tracked +
@@ -103,10 +130,24 @@ export class CheckpointGit {
    */
   async snapshot(top: string): Promise<TreeSnapshot> {
     // D144: both paths in one call (a capture before each turn runs this for every working tree of the session).
-    const [commonDir = '', realIndex = ''] = (await this.run(top, ['rev-parse', '--path-format=absolute', '--git-common-dir', '--git-path', 'index'])).split('\n').map((line) => line.trim());
+    // Many agents (`docs/performance.md` → *Many agents at once*): HEAD's commit and branch in the same call
+    // (`--abbrev-ref=loose` names the branch as `symbolic-ref --short` does; a detached HEAD prints `HEAD`).
+    // Before the first commit that call fails: the paths, HEAD and branch are then read one by one, as before.
+    const joined = await this.try(top, ['rev-parse', '--path-format=absolute', '--git-common-dir', '--git-path', 'index', 'HEAD^{commit}', '--abbrev-ref=loose', 'HEAD']);
+    const lines = joined.ok ? joined.out.split('\n').map((line) => line.trim()) : [];
+    let commonDir: string;
+    let realIndex: string;
+    let head: string | null;
+    let branch: string | null;
+    if (lines.length === 4 && lines.every((line) => line !== '')) {
+      [commonDir = '', realIndex = '', head = null, branch = null] = lines;
+      if (branch === 'HEAD') branch = null;
+    } else {
+      [commonDir = '', realIndex = ''] = (await this.run(top, ['rev-parse', '--path-format=absolute', '--git-common-dir', '--git-path', 'index'])).split('\n').map((line) => line.trim());
+      head = await this.head(top);
+      branch = await this.branch(top);
+    }
     if (commonDir === '' || realIndex === '') throw new CheckpointGitError(`git rev-parse gave no git dir in ${top}`);
-    const head = await this.head(top);
-    const branch = await this.branch(top);
     const temp = path.join(os.tmpdir(), `switchboard-checkpoint-${randomUUID()}.index`);
     const env = { GIT_INDEX_FILE: temp };
     try {
