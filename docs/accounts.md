@@ -51,7 +51,7 @@ Stored in the `accounts.settings` setting (`src/core/accounts.ts` → `AccountSe
 | D103: When every account is out of allowance: *Use credits* or *Pause new turns until an account resets* (*Credits (D103)*) | use credits |
 
 **The decision** is the pure `decideAccountSwitch` (`src/core/accounts.ts`, tested exhaustively in `tests/core/accounts.test.ts`):
-- **limit error** (always acts, cooldown or not): the profile is marked **spent until its reset** and the session goes to the first *other* profile with allowance (enabled, not signed out, not spent, under the thresholds; failing that just under 100 %); none left → the "every account is out of usage" rule;
+- **limit error** (always acts, cooldown or not): the profile is marked **spent until its reset** and the session goes to the first *other* profile with allowance (enabled, not signed out, not spent, under the thresholds; failing that just under 100 %); none left → the "every account is out of usage" rule. The profile marked is the one the failing CLI process **was started with** (the supervisor's `event` names it): a late error of the account a session already left (it was switched while its old process still reported) marks that account and moves nothing (2026-12-11: before, it marked the account the session had moved to, spent until the first one's reset);
 - **threshold**: the profile is past a threshold → a profile under the thresholds, never a stop; nothing happens when there is none (the real limit error is the next trigger);
 - **reset**: only for "switch back", only for an idle session;
 - a **pinned** session never switches (a limit error still marks its profile and raises an Inbox item saying the session is pinned); toggles off → nothing;

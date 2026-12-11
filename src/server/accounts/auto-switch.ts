@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { type AccountPreference, type LimitStrictness, type SwitchDecision, type SwitchTrigger, clock, decideAccountSwitch, firstProfileWithAllowance, hasAllowance, parseLimitError, sessionProfileId } from '../../core/accounts.ts';
+import { type AccountPreference, type LimitHit, type LimitStrictness, type SwitchDecision, type SwitchTrigger, clock, decideAccountSwitch, exhaustedUntil, firstProfileWithAllowance, hasAllowance, parseLimitError, sessionProfileId } from '../../core/accounts.ts';
 import { type SingleAccountHint, hintCue } from '../../core/account-hint.ts';
 import { CLI_LABELS, type CliProviderId } from '../../core/cli-providers.ts';
 import { LOW_CREDITS_PCT, creditsInUse, creditsLeftPct, creditsMoneyText, creditsResetDay } from '../../core/credits.ts';
@@ -79,10 +79,10 @@ export class AutoSwitcher {
   /** Starts listening to the supervisor's events and the periodic checks. */
   start(): void {
     if (this.#off) return;
-    this.#off = this.#o.supervisor.on('event', ({ sessionId, event }) => {
+    this.#off = this.#o.supervisor.on('event', ({ sessionId, event, profileId }) => {
       const text = resultText(event);
       if (text === null) return;
-      const run = this.onFailedTurn(sessionId, text).catch((error: unknown) => this.#error(error));
+      const run = this.onFailedTurn(sessionId, text, profileId).catch((error: unknown) => this.#error(error));
       this.#pending.add(run);
       void run.finally(() => this.#pending.delete(run));
     });
@@ -100,13 +100,33 @@ export class AutoSwitcher {
     await Promise.allSettled([...this.#pending]);
   }
 
-  /** A turn of the session failed with `text`: a usage limit of its account switches it. */
-  async onFailedTurn(sessionId: string, text: string): Promise<void> {
+  /**
+   * A turn of the session failed with `text`: a usage limit of its account switches it. `ranOn` = the
+   * account the failing CLI process was started with (the supervisor's event says it). When the session
+   * is on another account by now (it was switched while the old process still reported), only that
+   * account is marked spent and the session stays where it is: before (2026-12-11), the late error of the
+   * account it left marked the account it moved to spent, until the first one's reset.
+   */
+  async onFailedTurn(sessionId: string, text: string, ranOn?: string): Promise<void> {
     const session = await this.#o.store.sessions.get(sessionId);
     if (!session || session.hooked || session.closedAt !== null) return;
     const hit = parseLimitError(text, session.provider as LimitStrictness, new Date(this.#now()));
     if (!hit) return;
+    if (ranOn !== undefined && ranOn !== sessionProfileId(session)) {
+      await this.#markLeft(session.provider, ranOn, hit);
+      return;
+    }
     await this.#decide(sessionId, { kind: 'limit', hit });
+  }
+
+  /** The account a session already left hit its limit (a late error of its old process): mark it, move nothing. */
+  async #markLeft(cli: CliProviderId, profileId: string, hit: LimitHit): Promise<void> {
+    const accounts = this.#o.accounts;
+    // As `#decide`: a single login is never marked (accounts are dormant until a CLI has a second one).
+    const enabled = (await this.#o.store.profiles.list(cli)).filter((p) => p.enabled);
+    if (enabled.length < 2 || !enabled.some((p) => p.id === profileId)) return;
+    const usage = (await accounts.snapshots(cli, { keep: profileId })).find((p) => p.id === profileId)?.usage ?? null;
+    await accounts.markExhausted({ profileId, until: exhaustedUntil(hit, usage, this.#now()), window: hit.window, text: hit.text });
   }
 
   /** One periodic check of every live session: thresholds, then resets. Overlapping calls share the run. */

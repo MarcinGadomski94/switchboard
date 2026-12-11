@@ -300,7 +300,12 @@ export const DEFAULT_TELEPORT_INIT_TIMEOUT_MS = 120_000;
 /** Notifications for the `/hub` (M2.3), same names and payloads as the contract. */
 export interface SupervisorEvents {
   readonly sessionUpdated: Session;
-  readonly event: { readonly sessionId: string; readonly event: SessionEvent };
+  /**
+   * `profileId`: the account the CLI process that produced the event was started with (absent for events
+   * that come from no live process). A late event of a process the session already left (an account
+   * switch) still names the account it ran on (2026-12-11: a limit error marked the new account spent).
+   */
+  readonly event: { readonly sessionId: string; readonly event: SessionEvent; readonly profileId?: string };
   /** D19: a session's live activity changed (at most one per `activityIntervalMs` per session; `null` = no turn runs). */
   readonly activity: { readonly sessionId: string; readonly activity: SessionActivity | null };
 }
@@ -3551,7 +3556,7 @@ export class SessionSupervisor {
       store: this.#store,
       session: prepared,
       mainAgentId,
-      onEvent: (event) => this.#emitEvent(event),
+      onEvent: (event) => this.#emitEvent(event, sessionProfileId(prepared)),
       onActivity: (value) => activity.push(value),
       // D6: `auto` is not available for this model; its control_response needs no waiter.
       // D106: for a chat the same line sets plan mode back when the CLI reports another one.
@@ -4016,10 +4021,10 @@ export class SessionSupervisor {
     }
   }
 
-  #emitEvent(record: EventRecord): void {
+  #emitEvent(record: EventRecord, profileId?: string): void {
     const listeners = this.#listeners.event;
     if (listeners.size === 0 || this.#starting.has(record.sessionId)) return;
-    const payload = { sessionId: record.sessionId, event: toEvent(record) };
+    const payload = { sessionId: record.sessionId, event: toEvent(record), ...(profileId !== undefined ? { profileId } : {}) };
     for (const listener of listeners) {
       try {
         listener(payload);

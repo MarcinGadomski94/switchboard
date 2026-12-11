@@ -69,6 +69,31 @@ describe('D63 · automatic switching on a usage limit', () => {
     expect(await w.accounts.pick('claude')).toBeNull();
   });
 
+  it("2026-12-11: a late limit error of the account a session already left marks that account, never the one it moved to", async () => {
+    const { w } = await make();
+    const b = await w.accounts.create({ cli: 'claude', name: 'Marcin' });
+    const session = await w.supervisor.start(newSession({ task: 'first task' }), w.place);
+    await waitForStatus(w.store, session.id, ['done']);
+    // The session is on B now (it was switched); the old process on the Default still reports its weekly limit.
+    await w.store.sessions.update(session.id, { profileId: b.id });
+    await switcher?.onFailedTurn(session.id, "You've hit your weekly limit · resets 11:59pm", 'default-claude');
+    expect((await w.store.profiles.get('default-claude'))?.exhaustedUntil).not.toBeNull();
+    expect((await w.store.profiles.get(b.id))?.exhaustedUntil).toBeNull();
+    expect((await w.store.sessions.get(session.id))?.profileId).toBe(b.id);
+  });
+
+  it("2026-12-11: the supervisor names the account each event's process was started with", async () => {
+    const { w } = await make();
+    const seen: Array<string | undefined> = [];
+    const off = w.supervisor.on('event', ({ profileId }) => void seen.push(profileId));
+    const session = await w.supervisor.start(newSession({ task: 'first task' }), w.place);
+    await waitForStatus(w.store, session.id, ['done']);
+    off();
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.filter((id) => id !== undefined).every((id) => id === 'default-claude')).toBe(true);
+    expect(seen).toContain('default-claude');
+  });
+
   it('the limit error of the Default switches the session to the next profile, which carries on; the Default is marked spent until its reset', async () => {
     const { w, logs } = await make();
     const b = await w.accounts.create({ cli: 'claude', name: 'Private' });
