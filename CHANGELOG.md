@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.5.26 (2026-12-11)
+
+### MCP
+- **Reconnect no longer leaves the agent stuck:** when an agent's CLI does not take a Reconnect from its sign-in notice (an error, or it hangs), Switchboard restarts the agent itself, as you did with Pause and Start: a running turn continues, an idle agent comes back idle, and the server is connected afresh. See `docs/mcp.md`.
 ## 2.5.25 (2026-12-11)
 
 ### Accounts
