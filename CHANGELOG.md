@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.5.24 (2026-12-11)
+
+### Accounts
+- **"Out of usage" lands on the right account:** when an agent was switched off an account that hit its limit, a late error from the old account could mark the account it moved to as out of usage, until the first account's reset (one account showed "out" while it still had usage left). A limit error now marks the account the agent's CLI was actually started with. A wrong mark set before this update still lasts until its time.
 ## 2.5.23 (2026-12-11)
 
 ### Profiles
