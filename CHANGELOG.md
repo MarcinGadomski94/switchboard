@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.5.25 (2026-12-11)
+
+### Accounts
+- **Wrong "out of usage" marks clear at once:** a 5-hour or weekly "out" mark that the account's own usage contradicts (that window under 100 % and resetting at another time) no longer keeps the account out. This clears the marks another account's limit left before 2.5.24, also ones that came from a paired computer. A model's own limit (Opus, …) is never second-guessed.
+- **Live updates keep their usual shape:** 2.5.24 added an internal field to every live event; it stays on the server again.
 ## 2.5.24 (2026-12-11)
 
 ### Accounts
