@@ -58,6 +58,11 @@ export interface McpSignInServiceOptions {
   readonly mcp: Pick<McpService, 'startAuth' | 'onSignedIn'>;
   /** Tells a session's running CLI to reconnect a server (`SessionSupervisor.mcpReconnect`). */
   readonly reconnect: (sessionId: string, name: string) => Promise<boolean>;
+  /**
+   * 2026-12-11: restarts a session's CLI (`SessionSupervisor.restartForMcp`) when it did not take the
+   * reconnect (it hung or did not answer), as the developer did by hand with Pause and Start.
+   */
+  readonly restart?: (sessionId: string) => Promise<boolean>;
   /** Publishes the session's `sessionUpdated` (its `mcpSignIn` changed). */
   readonly announce: (sessionId: string) => Promise<void>;
   readonly items: McpSignInItems | null;
@@ -266,6 +271,14 @@ export class McpSignInService {
         ok = await this.#o.reconnect(sessionId, name);
       } catch (error) {
         this.#onError(error);
+      }
+      // 2026-12-11: the CLI did not take it (hung, no answer in time): restart it, which connects its servers afresh.
+      if (!ok && this.#o.restart) {
+        try {
+          ok = await this.#o.restart(sessionId);
+        } catch (error) {
+          this.#onError(error);
+        }
       }
       if (!ok) {
         failed.push(sessionId);

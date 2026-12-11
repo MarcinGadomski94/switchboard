@@ -3144,6 +3144,32 @@ export class SessionSupervisor {
     return response !== null && response.subtype === 'success';
   }
 
+  /**
+   * 2026-12-11 (`docs/mcp.md` → *Sign-in where it happens*): what the developer did by hand when an
+   * agent's CLI did not take a Reconnect (it hung, or did not answer in time): its process stops and
+   * starts again with `--resume`, so the CLI connects its MCP servers afresh. A turn that was running is
+   * picked up with "Continue." (as Pause + Resume); an idle agent comes back idle (no message). `false`
+   * with no live process, another CLI, or a session that cannot restart now (detached, switching, closed).
+   */
+  async restartForMcp(sessionId: string): Promise<boolean> {
+    await this.#gate;
+    if (this.#closing) return false;
+    const live = this.#live.get(sessionId);
+    if (!live || live.provider !== 'claude' || live.stopping) return false;
+    const session = await this.#get(sessionId);
+    if (session.closedAt !== null || !session.attached || session.hooked) return false;
+    try {
+      this.#assertNotSwitching(session);
+    } catch {
+      return false;
+    }
+    const busy = live.recorder.turnBusy();
+    await this.#stop(live, 'pause');
+    if (busy) await this.resume(sessionId);
+    else await this.respawn(sessionId);
+    return true;
+  }
+
   /** {@link controlRequest} on one live process; the line is written synchronously (D24: `initialize` before any user message). */
   #controlOn(live: Live, line: ControlRequestLine, timeoutMs: number): Promise<ControlResponseMessage | null> {
     if (live.stopping || !live.proc.write(line)) return Promise.resolve(null);

@@ -113,6 +113,26 @@ describe('D163 · MCP sign-in where it happens', () => {
     expect((await session(started.id)).mcpSignIn).toEqual([{ name: 'claude.ai Google Drive', claudeAi: true }]);
   }, 60_000);
 
+  it("2026-12-11: a CLI that does not take the Reconnect is restarted (as Pause + Start by hand): an idle agent comes back idle, the server off its list", async () => {
+    const w = await setup();
+    w.env['FAKE_CLAUDE_MCP_RECONNECT'] = 'fail';
+    const started = await w.supervisor.start(newSession({ task: 'Say hi.' }), w.place);
+    await waitForStatus(w.store, started.id, ['done', 'idle']);
+    const pidBefore = (await w.store.sessions.get(started.id))?.pid;
+    const turnsBefore = (await w.store.events.list(started.id)).filter((e) => (e.payload as { type?: string } | null)?.type === 'user').length;
+
+    const reconnect = await call('POST', `/api/sessions/${started.id}/mcp-sign-in/docs/reconnect`);
+    expect(reconnect.json()).toEqual({ server: 'docs', reconnected: [started.id], failed: [] });
+    // A new process (resumed, no message): the agent stays idle.
+    const after = await w.store.sessions.get(started.id);
+    expect(after?.pid).not.toBe(pidBefore);
+    expect(after?.closedAt).toBeNull();
+    await waitForStatus(w.store, started.id, ['done', 'idle']);
+    expect((await w.store.events.list(started.id)).filter((e) => (e.payload as { type?: string } | null)?.type === 'user').length).toBe(turnsBefore);
+    // docs is off its list (the new process's next turn reports again what it still needs).
+    expect((await session(started.id)).mcpSignIn?.some((need) => need.name === 'docs') ?? false).toBe(false);
+  }, 60_000);
+
   it('D183: Don’t ask again mutes a server (no item, no notice data), lists the claude.ai connector in Settings, and asking again brings it back', async () => {
     const w = await setup();
     const started = await w.supervisor.start(newSession({ task: 'Say hi.' }), w.place);

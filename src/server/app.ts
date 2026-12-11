@@ -624,6 +624,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     needs: supervisor.mcpSignIn,
     mcp,
     reconnect: (sessionId, name) => supervisor.mcpReconnect(sessionId, name),
+    restart: (sessionId) => supervisor.restartForMcp(sessionId),
     announce: (sessionId) => supervisor.announce(sessionId),
     items: systemItems,
   });
