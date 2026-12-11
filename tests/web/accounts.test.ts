@@ -83,6 +83,27 @@ describe('D63 · the footer line and the chat divider (web)', () => {
     expect(usageGridLines(null, NOW).map((l) => l.key)).toEqual(['cli:claude']);
   });
 
+  it("2026-12-11: the active account's line shows its own bars, never the meter's of another account next to its own \"out\"", () => {
+    const windows = (pct: number) => [
+      { key: 'session' as const, label: 'Session', pct, resetsAt: soon(3_600_000) },
+      { key: 'week' as const, label: 'Week', pct: 5, resetsAt: soon(86_400_000) },
+    ];
+    const system = {
+      usageWindows: windows(46),
+      accountUsage: [
+        { profileId: 'a', cli: 'claude', name: 'Spent', active: true, pct: 100, exhaustedUntil: soon(3_600_000), windows: windows(100) },
+        { profileId: 'b', cli: 'claude', name: 'Spare', active: false, pct: 46, exhaustedUntil: null, windows: windows(46) },
+      ],
+    } as unknown as SystemInfo;
+    expect(usageGridLines(system, NOW).map((l) => [l.label, l.spent, l.session.text])).toEqual([
+      ['Spent', true, '100%'],
+      ['Spare', false, '46%'],
+    ]);
+    // An older server's rows without windows: the meter's bars for the active one, as before.
+    const older = { usageWindows: windows(46), accountUsage: [{ profileId: 'a', cli: 'claude', name: 'Work', active: true, pct: 46, exhaustedUntil: null }] } as unknown as SystemInfo;
+    expect(usageGridLines(older, NOW)[0]?.session.text).toBe('46%');
+  });
+
   it('a switch of account is a divider with both account names; a failed one is not', () => {
     const event = (id: number, kind: SessionEvent['kind'], label: string, payload: unknown): SessionEvent => ({ id, sessionId: 's', agentId: null, ts: `2026-10-01T00:00:0${id}.000Z`, endTs: null, kind, label, payload });
     const items = chatItems(

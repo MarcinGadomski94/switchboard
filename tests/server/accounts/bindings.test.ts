@@ -58,6 +58,20 @@ function fakeBindings(accounts: AccountService, ids: readonly string[] = ['defau
   return { profiles, calls };
 }
 
+describe("2026-12-11 · the computer's pick (the footer's active account, the usage meter)", () => {
+  it("takes no profile's default account, also inside that profile's request, so the page and the hub agree", async () => {
+    const w = (world = await makeSupervisorWorld());
+    const work = await w.accounts.create({ cli: 'claude', name: 'Work' });
+    await w.store.settings.set('userProfiles.defaultAccounts', { claudiu: { claude: work.id } });
+    // The profile's own pick prefers its default account …
+    expect(await runInProfileScope('claudiu', () => w.accounts.pick('claude', { check: false }))).toBe(work.id);
+    // … the computer's pick does not, in a request or outside one (the hub's `system`).
+    const outside = await w.accounts.pick('claude', { check: false, userProfile: null });
+    expect(outside).not.toBe(work.id);
+    expect(await runInProfileScope('claudiu', () => w.accounts.pick('claude', { check: false, userProfile: null }))).toBe(outside);
+  });
+});
+
 describe('D192 · who uses a bound account', () => {
   it('the pick never lands on another profile’s account; with none left it says so', async () => {
     const w = (world = await makeSupervisorWorld());

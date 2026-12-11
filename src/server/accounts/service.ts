@@ -802,7 +802,10 @@ export class AccountService {
     const userProfile = (options.userProfile !== undefined ? options.userProfile : currentProfileForCreate()) ?? undefined;
     const records = await this.#store.profiles.list(cli);
     // D165: without a chosen account, the default account of the profile the request works in (when it set one for this CLI).
-    const preferred = options.preferred === undefined ? await this.#profileDefault(cli, userProfile) : options.preferred;
+    // `userProfile: null` (the computer's pick: the footer's active account, the usage meter) takes no profile's default
+    // either, also inside a request: else the page's /api/system and the hub's `system` (no request) disagreed on the
+    // active account, and its row showed one account's "out" with another's bars (2026-12-11).
+    const preferred = options.preferred !== undefined ? options.preferred : options.userProfile === null ? undefined : await this.#profileDefault(cli, userProfile);
     const scoped = userProfile === undefined ? {} : { userProfile };
     // One account (the Default only): nothing to choose between, and no status command to run.
     const snapshots = await this.snapshots(cli, records.filter((r) => r.enabled).length < 2 || options.check === false ? scoped : { ...scoped, check: true });

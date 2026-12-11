@@ -237,7 +237,7 @@ function gridLine(
 /**
  * D66 (`docs/accounts.md` → *Usage per account*): the footer's usage grid, one
  * line per account. Claude Code: each enabled account while it has more than one
- * (`accountUsage`; the active one's windows are the meter's `usageWindows`), else
+ * (`accountUsage`; each line its own windows, the active one's too since 2026-12-11), else
  * one line from `usageWindows` named after its account (`activeAccounts`;
  * "Claude" while unknown); always listed (`—` while unknown or before
  * `/api/system` answers). Codex / OpenCode: each enabled account of a CLI with
@@ -260,7 +260,9 @@ export function usageGridLines(system: SystemInfo | null, now: number = Date.now
   }
   for (const row of claude) {
     // D98: a paired machine's newer reading of the active account is shown as it is (not this machine's meter).
-    const windows = row.active && !row.windowsFrom ? (system?.usageWindows ?? row.windows ?? []) : (row.windows ?? []);
+    // 2026-12-11: the row's own windows (read like the meter's, from that account's readings), so a line never shows
+    // another account's bars next to its own "out"; the meter's only for an older server that sends none.
+    const windows = row.windows ?? (row.active && !row.windowsFrom ? (system?.usageWindows ?? []) : []);
     lines.push(gridLine({ key: row.profileId, cli: row.cli, label: row.name, active: row.active, exhaustedUntil: row.exhaustedUntil, machines: row.machines, windowsFrom: row.windowsFrom, credits: row.credits }, windows, now));
   }
   for (const cli of ['codex', 'opencode'] as const) {

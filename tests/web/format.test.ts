@@ -106,8 +106,9 @@ describe('sidebar formatting (src/web/shell/format.ts)', () => {
     };
     const lines = usageGridLines(system, NOW);
     expect(lines.map((l) => [l.key, l.label, l.active, l.session.text, l.week.text])).toEqual([
-      // The active account's bars are the meter's usageWindows (62 / 18), not its row's windows.
-      ['default-claude', 'Work', true, '62%', '18%'],
+      // 2026-12-11: the active account's bars are its row's own windows (the server reads them like the meter), never
+      // the meter's (62 / 18), which may be another account's when the page and the hub picked differently.
+      ['default-claude', 'Work', true, '1%', '—'],
       ['p2', 'Private', false, '10%', '40%'],
       ['cli:codex', 'Codex', false, '35%', '12%'],
     ]);
