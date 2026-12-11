@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.5.27 (2026-12-11)
+
+### Projects
+- **Answer once, then let the project run:** after every Jira epic import the plan's agent interviews you before the plan starts: it reads the tickets, the Jira context and the code, then asks every question the agents would otherwise need you for (requirements, decisions, edge cases, test data and environments, access, what "done" means), records the answers where the agents read them, and tells you when the plan is ready. You only test the result at the end. See `docs/plans.md`.
+- **New agent tool `plan_set_notes`:** an agent replaces or adds to a plan's notes (the rules every step's agent gets in its brief); the activity names the agent.
 ## 2.5.26 (2026-12-11)
 
 ### MCP
