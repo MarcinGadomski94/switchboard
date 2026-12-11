@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.5.22 (2026-12-11)
+
+### Performance
+- **Less CPU with many agents at once:** with 10+ agents working, Switchboard itself does about a third less work per agent turn. It no longer lists your processes on every agent message (only when a session closes, besides the usual check every 30 s), refreshes the changed-files list after a turn only for agents you looked at in the last 2 minutes (others update when you open them), and runs about half as many `git` commands per turn. See `docs/performance.md` → *Many agents at once*.
 ## 2.5.21 (2026-12-09)
 
 ### Projects
