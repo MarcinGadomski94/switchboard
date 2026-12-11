@@ -26,7 +26,8 @@ export function forwardServiceEvents(bus: HubBus, sources: HubSources): () => vo
   const { supervisor, worktrees } = sources;
   if (supervisor) {
     offs.push(supervisor.on('sessionUpdated', (session) => bus.publish('sessionUpdated', session)));
-    offs.push(supervisor.on('event', (event) => bus.publish('event', event)));
+    // The hub's `event` is the REST shape: the supervisor's `profileId` (the process's account, for the switcher) stays server-side.
+    offs.push(supervisor.on('event', ({ sessionId, event }) => bus.publish('event', { sessionId, event })));
     // D19: the live activity, at most one per second per session (the supervisor throttles).
     offs.push(supervisor.on('activity', (activity) => bus.publish('activity', activity)));
   }
