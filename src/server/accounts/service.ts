@@ -752,16 +752,18 @@ export class AccountService {
       const checked = this.#checks.get(record.id);
       // D98: the same account on a paired machine: its newest reading and a spent mark found there count here too.
       const { copies } = await this.#copies(record.id);
-      const own = record.exhaustedUntil !== null ? { until: record.exhaustedUntil, window: 'unknown' as const, text: null } : null;
-      const spent = spentAcross(own, copies, now);
+      const own = record.exhaustedUntil !== null ? { until: record.exhaustedUntil, window: (record.exhaustedWindow as LimitWindow | null) ?? 'unknown', text: record.exhaustedText } : null;
+      const usage = newestUsage(await this.usageOf(record), copies).usage;
+      // 2026-12-11: a mark the account's own reading contradicts (another account's limit) does not count (`markContradicted`).
+      const spent = spentAcross(own, copies, now, usage);
       out.push({
         id: record.id,
         name: record.name,
         enabled: record.enabled,
         position: record.position,
         signedIn: checked ? (checked.signIn === 'signed-in' ? true : checked.signIn === 'signed-out' ? false : null) : null,
-        exhaustedUntil: spent.from !== null && spent.exhausted ? spent.exhausted.until : record.exhaustedUntil,
-        usage: newestUsage(await this.usageOf(record), copies).usage,
+        exhaustedUntil: spent.exhausted?.until ?? null,
+        usage,
         ...(blocks[record.id] ? { blocked: true } : {}),
       });
     }
@@ -847,7 +849,7 @@ export class AccountService {
       const ownSpent = spent ? { until: record.exhaustedUntil as string, window: (record.exhaustedWindow as LimitWindow | null) ?? 'unknown', text: record.exhaustedText } : null;
       const { identity, copies } = options.local === true ? { identity: await this.identityOf(record.id), copies: [] } : await this.#copies(record.id);
       const newest = newestUsage(ownUsage, copies);
-      const across = spentAcross(ownSpent, copies, now);
+      const across = spentAcross(ownSpent, copies, now, newest.usage);
       const elsewhere = copies.filter((c) => c.online).map((c) => ({ machineId: c.machineId, machineName: c.machineName, profileId: c.account.profileId, name: c.account.name }));
       out.push({
         id: record.id,

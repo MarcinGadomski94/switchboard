@@ -82,6 +82,18 @@ describe('D63 · automatic switching on a usage limit', () => {
     expect((await w.store.sessions.get(session.id))?.profileId).toBe(b.id);
   });
 
+  it("2026-12-11: a stored mark from another account's limit (its own week at 48 %, another reset) no longer keeps the account out", async () => {
+    const { w } = await make();
+    const b = await w.accounts.create({ cli: 'claude', name: 'Marcin' });
+    const soon = (ms: number): string => new Date(Date.now() + ms).toISOString();
+    await w.store.usage.add({ source: 'get_usage', sessionId: null, profileId: b.id, fiveHourPct: null, fiveHourResetsAt: null, sevenDayPct: 48, sevenDayResetsAt: soon(4 * 86_400_000), raw: {} });
+    await w.store.profiles.update(b.id, { exhaustedUntil: soon(20 * 3_600_000), exhaustedWindow: 'weekly', exhaustedText: "You've hit your weekly limit · resets Dec 12, 11am" });
+    await w.store.profiles.update('default-claude', { exhaustedUntil: soon(20 * 3_600_000), exhaustedWindow: 'weekly', exhaustedText: null });
+    expect((await w.accounts.list({ check: false })).find((p) => p.id === b.id)?.exhausted).toBeNull();
+    expect((await w.accounts.snapshots('claude')).find((p) => p.id === b.id)?.exhaustedUntil).toBeNull();
+    expect(await w.accounts.pick('claude', { check: false })).toBe(b.id);
+  });
+
   it("2026-12-11: the supervisor names the account each event's process was started with", async () => {
     const { w } = await make();
     const seen: Array<string | undefined> = [];

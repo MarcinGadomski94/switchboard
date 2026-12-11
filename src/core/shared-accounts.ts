@@ -263,9 +263,29 @@ export function newestUsage(local: ProfileUsage | null, copies: readonly RemoteC
   return best;
 }
 
+/** How far apart a mark's end and the account's own reset may be and still be that reset (clocks, rounding). */
+const MARK_RESET_SLACK_MS = 60 * 60_000;
+
+/**
+ * 2026-12-11: `true` when a spent mark cannot be this account's: it is for its 5-hour or weekly window
+ * (not a model's limit), and the account's own reading of that window is under 100 % with a reset more
+ * than an hour away from the mark's end. Such a mark came from another account's limit error (a late
+ * error of the account a session had just left, fixed in 2.5.24) and is ignored instead of keeping a
+ * working account "out" until the other one's reset; the stored mark simply runs out.
+ */
+export function markContradicted(mark: Pick<ProfileExhausted, 'until' | 'window' | 'text'>, usage: ProfileUsage | null, now: number): boolean {
+  if (!usage || (mark.window !== 'session' && mark.window !== 'weekly')) return false;
+  if (mark.text && /\b(opus|sonnet|fable|haiku)\b/i.test(mark.text)) return false;
+  const pct = mark.window === 'session' ? usage.fiveHourPct : usage.sevenDayPct;
+  const reset = mark.window === 'session' ? usage.fiveHourResetsAt : usage.sevenDayResetsAt;
+  const resetMs = reset ? Date.parse(reset) : Number.NaN;
+  if (pct === null || pct >= 100 || !Number.isFinite(resetMs) || resetMs <= now) return false;
+  return Math.abs(resetMs - Date.parse(mark.until)) > MARK_RESET_SLACK_MS;
+}
+
 /** The latest "spent until" in force: this machine's mark or a paired machine's (with its name). */
-export function spentAcross(local: ProfileExhausted | null, copies: readonly RemoteCopy[], now: number): { readonly exhausted: ProfileExhausted | null; readonly from: string | null } {
-  const live = (e: ProfileExhausted | null): number => (e && Date.parse(e.until) > now ? Date.parse(e.until) : Number.NEGATIVE_INFINITY);
+export function spentAcross(local: ProfileExhausted | null, copies: readonly RemoteCopy[], now: number, usage: ProfileUsage | null = null): { readonly exhausted: ProfileExhausted | null; readonly from: string | null } {
+  const live = (e: ProfileExhausted | null): number => (e && Date.parse(e.until) > now && !markContradicted(e, usage, now) ? Date.parse(e.until) : Number.NEGATIVE_INFINITY);
   let best: { exhausted: ProfileExhausted | null; from: string | null } = { exhausted: live(local) > now ? local : null, from: null };
   for (const copy of copies) {
     if (live(copy.account.exhausted) > live(best.exhausted)) best = { exhausted: copy.account.exhausted, from: copy.machineName };

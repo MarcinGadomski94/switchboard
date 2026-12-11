@@ -13,6 +13,7 @@ import {
   peerOnlyAccounts,
   readSharedAccount,
   readSharedAccountsMessage,
+  markContradicted,
   spentAcross,
 } from '../../src/core/shared-accounts.ts';
 
@@ -108,6 +109,24 @@ describe('D98 · newest reading and spent marks', () => {
     expect(newestUsage(local, [copy('Studio', { usage: usage(90, iso(NOW - 600_000)) })])).toMatchObject({ from: null, usage: { fiveHourPct: 20 } });
     expect(newestUsage(null, [copy('Studio', { usage: usage(5, null) })]).from).toBeNull();
     expect(newestUsage(null, [copy('Studio', { usage: usage(5, iso(NOW)) })]).from).toBe('Studio');
+  });
+
+  it("2026-12-11: a weekly or 5-hour mark the account's own reading contradicts (under 100 %, its reset far from the mark's end) does not count", () => {
+    // usage(): 5 h 40 % resetting in 1 h, week 10 % resetting in 24 h.
+    const own = usage(40, iso(NOW - 60_000));
+    const otherWeekly = { until: iso(NOW + 30 * 3_600_000), window: 'weekly' as const, text: "You've hit your weekly limit" };
+    expect(markContradicted(otherWeekly, own, NOW)).toBe(true);
+    expect(spentAcross(otherWeekly, [copy('Studio', { exhausted: otherWeekly })], NOW, own).exhausted).toBeNull();
+    // Its own reset (within the hour): it holds, even with an older reading under 100 %.
+    expect(markContradicted({ ...otherWeekly, until: iso(NOW + 86_400_000 + 600_000) }, own, NOW)).toBe(false);
+    // A reading at 100 %, a model's limit, an unknown window or no reading: the mark holds.
+    expect(markContradicted(otherWeekly, { ...own, sevenDayPct: 100 }, NOW)).toBe(false);
+    expect(markContradicted({ ...otherWeekly, text: "You've hit your Opus limit" }, own, NOW)).toBe(false);
+    expect(markContradicted({ ...otherWeekly, window: 'unknown' }, own, NOW)).toBe(false);
+    expect(markContradicted(otherWeekly, null, NOW)).toBe(false);
+    expect(spentAcross(otherWeekly, [], NOW).exhausted).toEqual(otherWeekly);
+    // The 5-hour window the same way.
+    expect(markContradicted({ until: iso(NOW + 4 * 3_600_000), window: 'session', text: null }, own, NOW)).toBe(true);
   });
 
   it('a spent mark of a paired machine counts until its reset; the latest one wins; an expired one is ignored', () => {
