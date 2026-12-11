@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.5.23 (2026-12-11)
+
+### Profiles
+- **Bind an existing AI account to a profile:** an admin picks any account of this computer in Settings › Profiles › Accounts… (Bind an existing account), or sets each account's Profile (Everyone or a profile) on its card in Settings › Usage & accounts. Other profiles see the binding read-only. Before, the new settings could only unbind or add a new account. See `docs/accounts.md`.
+
+### Usage
+- **No more "out" next to another account's usage:** the usage dropdown's active account showed its own "out of usage" next to another account's bars, because the page and the live updates picked the active account differently (the page took the viewing profile's default account). Every account's line now shows its own numbers, and the active account is the computer's pick everywhere.
 ## 2.5.22 (2026-12-11)
 
 ### Performance
