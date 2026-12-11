@@ -219,6 +219,8 @@ const V2_5_15 = '2.5.15';
 const V2_5_19 = '2.5.19';
 /** The version agents' plan_pause / plan_resume ship in (the next release after 2.5.20). */
 const V2_5_21 = '2.5.21';
+/** The version binding an existing AI account to a profile in v2 (D192 follow-up, 2026-12-11) ships in (the next release after 2.5.22; adjust if it ships later). */
+const V2_5_23 = '2.5.23';
 
 /** Team (D100): the steps on the Team page say this when it is not on screen (D132: Team is always on, so they point to its sidebar icon). */
 const TEAM_OPEN = 'Open Team in the sidebar (the ⚑ icon) to see this. ';
@@ -2453,6 +2455,34 @@ export const WHATS_NEW: readonly WhatsNewFeature[] = [
         anchors: ['v2-project-parallel'],
         v2Route: '/projects',
         missing: 'Open one of your projects: its header has the project’s controls.',
+      },
+    ],
+  },
+  // 2026-12-11 · D192 follow-up: bind an existing AI account to a profile in v2 (docs/accounts.md → Accounts bound to a profile).
+  {
+    id: 'bind-existing-account',
+    decision: 'D192',
+    version: V2_5_23,
+    title: 'Bind an account you already have',
+    ui: 'v2',
+    steps: [
+      {
+        id: 'card',
+        title: 'Each account’s Profile',
+        what: 'Every account card in Settings › Usage & accounts now has a Profile choice: Everyone (shared) or one Switchboard profile, whose agents alone then use it. Only an admin changes it; the other profiles see who it belongs to.',
+        todo: ['As an admin, open Settings › Usage & accounts and pick a Profile on an account card.'],
+        anchors: ['v2-account-bind'],
+        v2Route: '/settings/usage',
+        missing: 'Open Settings › Usage & accounts: every account card has its Profile once you work in a profile.',
+      },
+      {
+        id: 'profile',
+        title: 'Bind from the profile',
+        what: 'A profile’s Accounts… can bind an account you already have, not only add a new one: pick it under Bind an existing account and press Bind. An account bound to another profile moves to this one.',
+        todo: ['Open Settings › Profiles, press Accounts… on a profile and pick an account to bind.'],
+        anchors: ['v2-profile-accounts'],
+        v2Route: '/settings/profiles',
+        missing: 'Open Settings › Profiles: an admin has Accounts… on every profile.',
       },
     ],
   },

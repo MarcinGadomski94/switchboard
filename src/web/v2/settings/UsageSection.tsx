@@ -9,7 +9,8 @@ import { useSessionListOf } from '../../api/session-list.ts';
 import { droppedOrder, movedOrder } from '../../views/settings/accounts.ts';
 import { warnAtOptions } from '../../views/settings/model.ts';
 import { SignInPanel } from '../../views/settings/AccountsSection.tsx';
-import { Button, Card, Dialog, EmptyState, Icon, IconButton, Segmented, Skeleton, StatusBadge, Switch, useToast } from '../components/index.ts';
+import type { UserProfile } from '../../../core/user-profiles.ts';
+import { Button, Card, Dialog, EmptyState, Icon, IconButton, Segmented, Select, Skeleton, StatusBadge, Switch, useToast } from '../components/index.ts';
 import { ACCOUNT_CHOICE_WORDS, SETTINGS_WORDS as W } from '../glossary.ts';
 import { accountChoiceRows } from '../../api/account-choice.ts';
 import { AccountChoiceRows, useChooseAccount } from '../shared/AccountChoice.tsx';
@@ -17,6 +18,8 @@ import { V2Link } from '../nav.tsx';
 import { agentName } from '../shared/agent-line.ts';
 import { saveWarnAt, useWarnAt } from '../shared/warn-at.ts';
 import { ClassicFrame } from './ClassicFrame.tsx';
+import { useUserProfiles } from '../profiles/Profiles.tsx';
+import { canBindAccounts, profileBindOptions, readOnlyBindText } from './account-binding-model.ts';
 import { accountCard, inUseIds, switchAtChoices, switchAtOf, switchAtPatch } from './settings-model.ts';
 
 function errorText(caught: unknown): string {
@@ -100,6 +103,18 @@ export function UsageSection() {
   // D138: the overall choice changed (here, in the pill, on another tab).
   useHubEvent('accountChoiceChanged', () => load(false));
   const chooser = useChooseAccount(() => load(false));
+  // D192: the Switchboard profiles and this browser's one (an admin picks each account's Profile).
+  const people = useUserProfiles().view;
+  const admin = canBindAccounts(people?.profiles.find((p) => p.id === people.activeId) ?? null);
+  const bind = async (profile: AccountProfile, to: string | null): Promise<void> => {
+    try {
+      await client.bindToProfile(profile.id, to);
+      toast({ text: W.accountBound(accountCard(profile, false).title, to === null ? null : (people?.profiles.find((p) => p.id === to)?.name ?? to)) });
+      load(false);
+    } catch (caught) {
+      toast({ text: errorText(caught), tone: 'error' });
+    }
+  };
   const now = Date.now();
   const saveRules = (patch: Record<string, unknown>): void => {
     setError(null);
@@ -188,6 +203,7 @@ export function UsageSection() {
                 </span>
               </div>
             ) : null}
+            {people ? <AccountProfileBind account={profile} profiles={people.profiles} admin={admin} onBind={(to) => bind(profile, to)} /> : null}
           </Card>
         );
       })}
@@ -272,6 +288,43 @@ export function UsageSection() {
           </ClassicFrame>
         ) : null}
       </Dialog>
+    </div>
+  );
+}
+
+/**
+ * D192 (`docs/accounts.md` → *Accounts bound to a profile*) · an account card's **Profile**: for an
+ * admin a Select (Everyone, each Switchboard profile, and the bound one if the list lacks it) that
+ * binds the account; for every other profile the binding, read-only (the developer's ruling: only an
+ * admin binds or unbinds).
+ */
+export function AccountProfileBind({ account, profiles, admin, onBind }: { readonly account: AccountProfile; readonly profiles: readonly UserProfile[]; readonly admin: boolean; readonly onBind: (to: string | null) => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const current = account.boundTo?.id ?? '';
+  return (
+    <div className="v2-account-bind" data-testid="v2-account-bind" data-bound-to={current || undefined} data-admin={admin ? 'true' : 'false'} data-tour="v2-account-bind">
+      {admin ? (
+        <Select
+          label={W.accountProfile}
+          aria-label={`${accountCard(account, false).title} profile`}
+          disabled={busy}
+          value={current}
+          options={profileBindOptions(profiles, account)}
+          onChange={(event) => {
+            const value = event.currentTarget.value;
+            setBusy(true);
+            void onBind(value === '' ? null : value).finally(() => setBusy(false));
+          }}
+          data-testid="v2-account-bind-select"
+        />
+      ) : null}
+      {admin ? (
+        account.boundTo && !account.boundTo.synced ? <span className="v2-muted v2-set-small">{W.accountBoundHere}</span> : null
+      ) : (
+        <span className="v2-muted v2-set-small" data-testid="v2-account-bound-to">
+          {readOnlyBindText(account)}
+        </span>
+      )}
     </div>
   );
 }

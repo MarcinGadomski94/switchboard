@@ -8,7 +8,7 @@ import { useApi } from '../../api/useApi.ts';
 import { Button, Card, Dialog, Field, Select, useToast } from '../components/index.ts';
 import { PROFILE_WORDS as W } from '../glossary.ts';
 import { ProfileDot, useSwitchProfile, useUserProfiles } from '../profiles/Profiles.tsx';
-import { boundAccountsOf, boundAccountsText, canBindAccounts } from './account-binding-model.ts';
+import { bindChoiceLabel, bindableAccountsFor, boundAccountsOf, boundAccountsText, canBindAccounts } from './account-binding-model.ts';
 import { type KnownComputer, accessChanged, accessRows, accessSummary, knownComputers } from './access-model.ts';
 
 /**
@@ -38,7 +38,7 @@ export function ProfilesSection() {
       <Card>
         <ul className="v2-profile-list" data-testid="v2-profile-list">
           {(view?.profiles ?? []).map((profile) => (
-            <ProfileRow key={profile.id} profile={profile} all={view?.profiles ?? []} active={profile.id === view?.activeId} actor={actor} anyAdmin={anyAdmin} known={known} accounts={boundAccountsOf(boundAccounts, profile.id)} onSwitch={() => ask(profile)} onChanged={reload} onAccountsChanged={accounts.reload} />
+            <ProfileRow key={profile.id} profile={profile} all={view?.profiles ?? []} active={profile.id === view?.activeId} actor={actor} anyAdmin={anyAdmin} known={known} accounts={boundAccountsOf(boundAccounts, profile.id)} allAccounts={boundAccounts} onSwitch={() => ask(profile)} onChanged={reload} onAccountsChanged={accounts.reload} />
           ))}
         </ul>
       </Card>
@@ -158,12 +158,14 @@ interface RowProps {
   readonly known: readonly KnownComputer[];
   /** D192: this computer's AI accounts bound to this profile. */
   readonly accounts: readonly AccountProfile[];
+  /** D192: every AI account on this computer (an admin's view), for *Bind an existing account*. */
+  readonly allAccounts: readonly AccountProfile[];
   readonly onSwitch: () => void;
   readonly onChanged: () => void;
   readonly onAccountsChanged: () => void;
 }
 
-function ProfileRow({ profile, all, active, actor, anyAdmin, known, accounts, onSwitch, onChanged, onAccountsChanged }: RowProps) {
+function ProfileRow({ profile, all, active, actor, anyAdmin, known, accounts, allAccounts, onSwitch, onChanged, onAccountsChanged }: RowProps) {
   const [editing, setEditing] = useState(false);
   const [binding, setBinding] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -233,7 +235,7 @@ function ProfileRow({ profile, all, active, actor, anyAdmin, known, accounts, on
       ) : null}
       {merging ? <MergeProfileDialog profile={profile} others={others} onClose={() => setMerging(false)} onChanged={onChanged} /> : null}
       {editing ? <EditProfileDialog profile={profile} active={active} onClose={() => setEditing(false)} onChanged={onChanged} /> : null}
-      {binding ? <ProfileAccountsDialog profile={profile} accounts={accounts} onClose={() => setBinding(false)} onChanged={onAccountsChanged} /> : null}
+      {binding ? <ProfileAccountsDialog profile={profile} accounts={accounts} allAccounts={allAccounts} onClose={() => setBinding(false)} onChanged={onAccountsChanged} /> : null}
       {github ? <GitHubDialog profile={profile} active={active} onClose={() => setGitHub(false)} onChanged={onChanged} /> : null}
       {deleting ? <DeleteProfileDialog profile={profile} onClose={() => setDeleting(false)} onChanged={onChanged} /> : null}
       {access && actor ? <AccessDialog profile={profile} actor={actor} bootstrap={bootstrap && actor.admin !== true} known={known} onClose={() => setAccess(false)} onChanged={onChanged} /> : null}
@@ -579,11 +581,16 @@ export function ProfileAccountsLine({ accounts }: { readonly accounts: readonly 
 /**
  * D192 · *Accounts…* (`docs/accounts.md` → *Accounts bound to a profile*): the AI accounts bound to
  * this profile on this computer (Claude Code's follow the login to every paired computer; Codex and
- * OpenCode's stay on this one), Unbind, and Add account preset to bind the new one to this profile.
- * The developer's ruling (2026-12-08): only an admin binds or unbinds, so only an admin opens it.
+ * OpenCode's stay on this one), Unbind, Bind an existing account (2026-12-11: any of this computer's
+ * accounts not bound to it yet; one bound to another profile moves), and Add account preset to bind
+ * the new one to this profile. The developer's ruling (2026-12-08): only an admin binds or unbinds,
+ * so only an admin opens it.
  */
-function ProfileAccountsDialog({ profile, accounts, onClose, onChanged }: { readonly profile: UserProfile; readonly accounts: readonly AccountProfile[]; readonly onClose: () => void; readonly onChanged: () => void }) {
+function ProfileAccountsDialog({ profile, accounts, allAccounts, onClose, onChanged }: { readonly profile: UserProfile; readonly accounts: readonly AccountProfile[]; readonly allAccounts: readonly AccountProfile[]; readonly onClose: () => void; readonly onChanged: () => void }) {
   const toast = useToast();
+  const bindable = bindableAccountsFor(allAccounts, profile.id);
+  const [picked, setPicked] = useState('');
+  const chosen = bindable.find((account) => account.id === picked) ?? bindable[0] ?? null;
   const [cli, setCli] = useState<CliProviderId>('claude');
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -617,6 +624,35 @@ function ProfileAccountsDialog({ profile, accounts, onClose, onChanged }: { read
           </Button>
         </div>
       ))}
+      <h4>{W.accountsBindTitle}</h4>
+      {chosen === null ? (
+        <p className="v2-muted" data-testid="v2-profile-account-bind-none">
+          {W.accountsBindNone}
+        </p>
+      ) : (
+        <div className="v2-set-row v2-profile-account-bind" data-tour="v2-profile-account-bind">
+          <Select
+            label={W.accountsBindLabel}
+            value={chosen.id}
+            options={bindable.map((account) => ({ value: account.id, label: bindChoiceLabel(account) }))}
+            onChange={(event) => setPicked(event.currentTarget.value)}
+            data-testid="v2-profile-account-bind"
+          />
+          <Button
+            disabled={busy}
+            onClick={() =>
+              void act(async () => {
+                await client.bindToProfile(chosen.id, profile.id);
+                setPicked('');
+              }, W.accountsBound(chosen.name, profile.name))
+            }
+            data-testid="v2-profile-account-bind-go"
+          >
+            {W.accountsBindGo}
+          </Button>
+        </div>
+      )}
+      {chosen?.boundTo ? <p className="v2-muted v2-profile-note">{W.accountsBindHint}</p> : null}
       <h4>{W.accountsAddTitle}</h4>
       <Select label={W.accountsAddCli} value={cli} options={CLI_PROVIDERS.map((id) => ({ value: id, label: CLI_LABELS[id] }))} onChange={(event) => setCli(event.currentTarget.value as CliProviderId)} data-testid="v2-profile-account-cli" />
       <Field label={W.accountsAddName} value={name} maxLength={60} onChange={(event) => setName(event.currentTarget.value)} data-testid="v2-profile-account-name" />

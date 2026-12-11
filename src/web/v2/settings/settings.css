@@ -779,6 +779,31 @@
 .sb2 .v2-profile-note {
   font-size: 12.5px;
 }
+/* 2026-12-11 · D192: a profile's Accounts… › Bind an existing account: the account Select grows, Bind sits on its baseline. */
+.sb2 .v2-profile-account-bind {
+  align-items: flex-end;
+  border-top: 0;
+  padding-top: 4px;
+}
+
+.sb2 .v2-profile-account-bind > .v2-field-wrap {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+/* D192: a v2 Settings › Accounts card's Profile choice (admins) or note (everyone else). */
+.sb2 .v2-account-bind {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+
+.sb2 .v2-account-bind > .v2-field-wrap {
+  flex: 0 1 260px;
+  min-width: 0;
+}
 /* D168 · Settings → Backup: three cards (Back up now, Automatic backups, Restore) and the last restore's report. */
 .sb2 [data-testid='v2-settings-backup-section'] .v2-card {
   display: flex;
