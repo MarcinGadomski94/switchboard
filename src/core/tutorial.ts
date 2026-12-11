@@ -221,6 +221,8 @@ const V2_5_19 = '2.5.19';
 const V2_5_21 = '2.5.21';
 /** The version binding an existing AI account to a profile in v2 (D192 follow-up, 2026-12-11) ships in (the next release after 2.5.22; adjust if it ships later). */
 const V2_5_23 = '2.5.23';
+/** The version the interview after a Jira import and agents' plan_set_notes (2026-12-11) ship in (the next release after 2.5.26). */
+const V2_5_27 = '2.5.27';
 
 /** Team (D100): the steps on the Team page say this when it is not on screen (D132: Team is always on, so they point to its sidebar icon). */
 const TEAM_OPEN = 'Open Team in the sidebar (the ⚑ icon) to see this. ';
@@ -2483,6 +2485,24 @@ export const WHATS_NEW: readonly WhatsNewFeature[] = [
         anchors: ['v2-profile-accounts'],
         v2Route: '/settings/profiles',
         missing: 'Open Settings › Profiles: an admin has Accounts… on every profile.',
+      },
+    ],
+  },
+  // 2026-12-11: after a Jira import the project's agent interviews you so the plan runs without you (docs/plans.md → Jira import and status sync).
+  {
+    id: 'jira-interview',
+    decision: 'D99',
+    version: V2_5_27,
+    title: 'Answer once, then let the project run',
+    ui: 'v2',
+    steps: [
+      {
+        id: 'interview',
+        title: 'The agent asks first',
+        what: 'After you import a project from a Jira epic, its agent now asks you every question the steps’ agents would otherwise need: requirements, decisions, edge cases, test accounts and access, what done means. It records your answers in the project’s notes and the steps’ tasks, so once you start the project it runs to the end without you and you only test the result.',
+        todo: ['Open + New › Project › Import from Jira, then answer the agent’s questions in its chat before you start the project.'],
+        anchors: ['v2-new-jira'],
+        missing: 'Open + New and pick Project: Import from Jira is there.',
       },
     ],
   },

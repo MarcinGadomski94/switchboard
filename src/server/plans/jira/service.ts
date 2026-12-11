@@ -20,6 +20,7 @@ import {
   type PlanJiraState,
   proposalText,
   proposeOrderMessage,
+  autonomyInterviewMessage,
   buildJiraPreview,
   checkTransitionName,
   findTransition,
@@ -179,6 +180,8 @@ export interface JiraImportResult {
   readonly askedForOrder: boolean;
   /** D115: the plan's agent was asked to pick its items' repositories (a workspace import without repos). */
   readonly askedForRepos: boolean;
+  /** 2026-12-11: the plan's agent was asked to interview the developer (every import; false when the message could not be sent). */
+  readonly askedToInterview: boolean;
 }
 
 
@@ -681,28 +684,27 @@ export class PlanJiraService {
     await (await this.#jdb()).addActivity(created.plan.id, { itemId: null, key: epicKey, kind: 'import', text: `Imported ${notes.join(' · ')}` });
     // D99-Jira-q1 (b): items without links → the source session's agent is asked to propose the missing order.
     // D115: a workspace plan without repos → the same message (or its own) asks it to pick each item's repositories.
+    // 2026-12-11: every import also asks it to interview the developer so the plan runs without them (in the same message).
     const order = preview.unlinked.length > 0;
     const repos = itemsWithoutRepos(created.plan).length > 0;
-    let asked = false;
-    if (order || repos) {
-      asked = await this.#ask(created.plan, { order, repos })
-        .then(() => true)
-        .catch(async (error: unknown) => {
-          const what = order && repos ? 'propose the missing order and pick the repositories' : order ? 'propose the missing order' : 'pick the repositories';
-          const message = error instanceof Error ? error.message : 'failed';
-          await (await this.#jdb()).addActivity(created.plan.id, { itemId: null, key: epicKey, kind: 'error', text: `Could not ask the session to ${what}: ${message}${repos ? ' (use Ask again on the plan)' : ''}` });
-          // D115 follow-ups: the Inbox says so too (with Ask again).
-          if (repos) await this.#options.plans.reposAskFailed(created.plan.id, message, 'import');
-          return false;
-        });
-      if (asked && repos) {
-        await (await this.#jdb()).addActivity(created.plan.id, { itemId: null, key: epicKey, kind: 'ask-repos', text: `Asked the plan's agent to pick the repositories of ${itemsWithoutRepos(created.plan).length} item(s)` });
-        // D115 follow-ups: the "not picked in time" check is kept in plans.db (it survives a restart).
-        await this.#options.plans.reposAsked(created.plan.id, 'import');
-      }
+    const asked = await this.#ask(created.plan, { order, repos, interview: true })
+      .then(() => true)
+      .catch(async (error: unknown) => {
+        const asks = [order ? 'propose the missing order' : null, repos ? 'pick the repositories' : null, 'interview you about the plan'].filter((part): part is string => part !== null);
+        const what = asks.length === 3 ? `${asks[0]}, ${asks[1]} and ${asks[2]}` : asks.join(' and ');
+        const message = error instanceof Error ? error.message : 'failed';
+        await (await this.#jdb()).addActivity(created.plan.id, { itemId: null, key: epicKey, kind: 'error', text: `Could not ask the session to ${what}: ${message}${repos ? ' (use Ask again on the plan)' : ''}` });
+        // D115 follow-ups: the Inbox says so too (with Ask again).
+        if (repos) await this.#options.plans.reposAskFailed(created.plan.id, message, 'import');
+        return false;
+      });
+    if (asked && repos) {
+      await (await this.#jdb()).addActivity(created.plan.id, { itemId: null, key: epicKey, kind: 'ask-repos', text: `Asked the plan's agent to pick the repositories of ${itemsWithoutRepos(created.plan).length} item(s)` });
+      // D115 follow-ups: the "not picked in time" check is kept in plans.db (it survives a restart).
+      await this.#options.plans.reposAsked(created.plan.id, 'import');
     }
     this.#options.bus.publish('planChanged', { planId: created.plan.id, state: created.plan.state });
-    return { plan: created.plan, jira: await this.#state(created.plan), preview, askedForOrder: asked && order, askedForRepos: asked && repos };
+    return { plan: created.plan, jira: await this.#state(created.plan), preview, askedForOrder: asked && order, askedForRepos: asked && repos, askedToInterview: asked };
   }
 
   // ── a plan's Jira state and settings ────────────────────────────────────
@@ -1080,8 +1082,10 @@ export class PlanJiraService {
    * Sends the plan's source session the ask: the missing order ({@link proposeOrderMessage}) and/or
    * (D115) the items' repositories (the core's {@link PlanService.reposAskText}), in one message.
    * The import then tells the core it was sent (its "not picked in time" check) or failed.
+   * 2026-12-11: `interview` (the import's, never Propose order's) adds {@link autonomyInterviewMessage}
+   * after those asks (alone when there are none), before the epic's context.
    */
-  async #ask(plan: Plan, what: { readonly order: boolean; readonly repos: boolean } = { order: true, repos: false }): Promise<void> {
+  async #ask(plan: Plan, what: { readonly order: boolean; readonly repos: boolean; readonly interview?: boolean } = { order: true, repos: false }): Promise<void> {
     if (!this.#options.send) throw new PlanJiraError(409, 'no-messages', 'this Switchboard cannot send the session a message');
     const parts: string[] = [];
     if (what.order) {
@@ -1100,6 +1104,7 @@ export class PlanJiraService {
       const ask = await this.#options.plans.reposAskText(plan.id, what.order);
       if (ask) parts.push(ask.text);
     }
+    if (what.interview === true) parts.push(autonomyInterviewMessage({ planId: plan.id, planTitle: plan.title, also: parts.length > 0 }));
     // D118: the ask ends with the full epic, read from Jira now.
     const epic = await this.askContext(plan.id).catch(() => null);
     if (epic) parts.push(epic);

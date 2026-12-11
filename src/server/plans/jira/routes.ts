@@ -63,7 +63,8 @@ function agentSession(request: FastifyRequest): string {
  *   maxConcurrency?, sync?, transitions?, doneOnMerge? }` → 201 `{ plan, jira, preview }` (a draft plan).
  * - D112: `POST /api/plans/jira/preview` `{ epic }` (no session: an import from a folder) and
  *   `POST /api/plans/jira/import` (the import's body plus `folder`, `provider?`, `model?`,
- *   `effort?`, `profileId?`, `repos?`) → 201 `{ plan, jira, preview, askedForOrder, askedForRepos, session }`:
+ *   `effort?`, `profileId?`, `repos?`) → 201 `{ plan, jira, preview, askedForOrder, askedForRepos, askedToInterview, session }`
+ *   (2026-12-11 `askedToInterview`: every import asks the plan's agent to interview the developer):
  *   a new session "Plan · <plan title>" (the epic summary when the plan
  *   title is empty) in that folder owns the plan. D115: a workspace's `repos` are optional;
  *   without them the plan's agent is asked to pick each item's repositories (`askedForRepos`). On a paired machine both go

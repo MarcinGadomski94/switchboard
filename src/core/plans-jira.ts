@@ -760,6 +760,25 @@ export function proposeOrderMessage(input: { readonly planId: string; readonly p
   ].join('\n\n');
 }
 
+/**
+ * 2026-12-11 (`docs/plans.md` → *Jira import and status sync*): the interview ask sent to the
+ * plan's source session after EVERY Jira import (with the order / repositories asks in the same
+ * message when there are any, before the epic's context; alone otherwise). The developer's goal:
+ * once the plan starts, its items' agents deliver the whole plan without needing the developer,
+ * who only tests the result. So the plan's agent asks every question that needs now, and records
+ * the answers where the running agents read them (`plan_set_notes`, the items' todos). Not sent by
+ * the developer's Propose order. `also`: other asks come before it in the same message.
+ */
+export function autonomyInterviewMessage(input: { readonly planId: string; readonly planTitle: string; readonly also?: boolean }): string {
+  return [
+    `${input.also === true ? 'Then, before' : 'Before'} the plan "${input.planTitle}" [${input.planId}] starts, interview the developer. The developer's goal: once this plan starts, the agents running its items must deliver the WHOLE plan on their own, without needing the developer at any point; the developer will only test the result after the plan is delivered.`,
+    'So ask the developer, here in this chat and now, every question needed for that, for example:\n- unclear requirements or acceptance criteria;\n- product and design decisions;\n- edge cases and error handling;\n- data, environments, test accounts;\n- credentials or access the agents will need;\n- how to test each item and what "done" means;\n- anything in the tickets that is ambiguous or contradicts another ticket or the code;\n- anything else that would otherwise stop an agent half-way.',
+    `First read the items (todo_get), the Jira context (plan_jira_context with plan_id ${input.planId}) and the code, so your questions are specific and you do not ask what they already answer. Group the questions by topic and ask them in batches (AskUserQuestion where it fits, at most 4 questions per card), and ask follow-ups until nothing is open.`,
+    `Record every answer where the running agents will read it: rules and decisions for every item with plan_set_notes (plan_id ${input.planId}, append: true, so earlier notes stay); answers about one item in that item's todo handover (todo_update on its plan field, keeping what is already there). Then tell the developer the plan is ready to start, with a short summary of what was decided and anything still open.`,
+    'Do not start the plan or any work yourself.',
+  ].join('\n\n');
+}
+
 /** D99-Jira-q1: the plan tool that proposes dependencies (registered with the other plan tools, only while Plans is on). */
 export const PLAN_PROPOSE_TOOL: TodoToolDefinition = {
   name: 'plan_propose_dependencies',

@@ -350,6 +350,18 @@ export async function registerPlanRoutes(app: FastifyInstance, plans: PlanServic
     }
   });
 
+  // 2026-12-11 (plan_set_notes): the plan's notes (every item's brief), replaced or appended, by any agent (D159); the activity names the agent.
+  app.put<{ Params: { planId: string } }>('/agent/v1/plans/:planId/notes', async (request, reply) => {
+    try {
+      const session = agentSession(request);
+      await plans.agentPlan(session, request.params.planId);
+      const who = (await plans.agentName(session)) ?? 'an agent';
+      return await plans.setNotes(request.params.planId, request.body, who);
+    } catch (error) {
+      return sendPlanError(reply, error);
+    }
+  });
+
   app.put<{ Params: { planId: string } }>('/agent/v1/plans/:planId/mode', async (request, reply) => {
     try {
       await plans.agentPlan(agentSession(request), request.params.planId);

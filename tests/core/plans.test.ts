@@ -4,6 +4,7 @@ import {
   PLAN_STOPPED_GRACE_MS,
   PLAN_STOPPED_NO_MESSAGE,
   PLAN_TOOLS,
+  notesChangedText,
   type PlanItemFacts,
   pickReposMessage,
   checksFromRollup,
@@ -165,8 +166,13 @@ describe('D99 · plan graph rules', () => {
     expect(pickReposMessage({ planId: 'p1', planTitle: 'T', solutions: [], items: [], also: true })).toMatch(/^Also pick the repositories/);
   });
 
-  it('the MCP tools: fourteen plan tools (D159 plan_list, 2026-11-23 plan_set_parallel, 2026-12-09 plan_pause / plan_resume), plan_start requires the merge mode and tells the agent to ask', () => {
-    expect(PLAN_TOOLS.map((tool) => tool.name)).toEqual(['plan_create', 'plan_add_item', 'plan_add_dependency', 'plan_status', 'plan_list', 'plan_start', 'plan_set_solutions', 'plan_update_item', 'plan_remove_item', 'plan_remove_dependency', 'plan_set_mode', 'plan_set_parallel', 'plan_pause', 'plan_resume']);
+  it('the MCP tools: fifteen plan tools (D159 plan_list, 2026-11-23 plan_set_parallel, 2026-12-09 plan_pause / plan_resume, 2026-12-11 plan_set_notes), plan_start requires the merge mode and tells the agent to ask', () => {
+    expect(PLAN_TOOLS.map((tool) => tool.name)).toEqual(['plan_create', 'plan_add_item', 'plan_add_dependency', 'plan_status', 'plan_list', 'plan_start', 'plan_set_solutions', 'plan_update_item', 'plan_remove_item', 'plan_remove_dependency', 'plan_set_mode', 'plan_set_parallel', 'plan_pause', 'plan_resume', 'plan_set_notes']);
+    const notes = PLAN_TOOLS.find((tool) => tool.name === 'plan_set_notes');
+    expect(notes?.inputSchema['required']).toEqual(['plan_id', 'notes']);
+    expect(notes?.description).toContain('items already running keep the brief they started with');
+    expect(notesChangedText(true, 1234, 'Helper')).toBe('Notes added to by Helper (now 1,234 characters)');
+    expect(notesChangedText(false, 0, 'Helper')).toBe('Notes replaced by Helper (now none)');
     const parallel = PLAN_TOOLS.find((tool) => tool.name === 'plan_set_parallel');
     expect(parallel?.inputSchema['required']).toEqual(['plan_id', 'max_parallel']);
     expect(parallel?.description).toContain('running');

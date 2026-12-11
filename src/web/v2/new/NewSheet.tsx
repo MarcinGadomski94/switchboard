@@ -609,7 +609,7 @@ export function NewSheetBody({ request, onClose, onDialog }: { readonly request:
             <Field label={W.projectName} value={project.title} data-autofocus="" data-testid="v2-new-project-title" onChange={(event) => patch('project', { title: event.currentTarget.value })} error={fieldError(projectProblems(project).title)} />
             <Select label={W.projectOwner} hint={agents.length === 0 ? W.noAgents : W.projectOwnerNote} value={project.owner} onChange={(event) => patch('project', { owner: event.currentTarget.value })} options={agentOptions(agents)} error={fieldError(projectProblems(project).owner)} />
             <div className="v2-row v2-new-jira">
-              <Button icon="jira" onClick={() => setJiraOpen(true)} data-testid="v2-new-jira">
+              <Button icon="jira" onClick={() => setJiraOpen(true)} data-testid="v2-new-jira" data-tour="v2-new-jira">
                 {W.importJira}
               </Button>
               <span className="v2-muted">{W.orWriteSteps}</span>

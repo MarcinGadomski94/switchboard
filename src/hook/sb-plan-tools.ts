@@ -15,7 +15,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import { type AgentPlanSummary, PLAN_CONCURRENCY_MAX, PLAN_ITEMS_MAX, PLAN_MERGE_MODES, PLAN_TOOLS, type Plan, planListText, planStatusText } from '../core/plans.ts';
+import { type AgentPlanSummary, PLAN_CONCURRENCY_MAX, PLAN_ITEMS_MAX, PLAN_NOTES_MAX, PLAN_MERGE_MODES, PLAN_TOOLS, type Plan, planListText, planStatusText } from '../core/plans.ts';
 import { EDGE_PROPOSALS_MAX, PLAN_PROPOSE_TOOL } from '../core/plans-jira.ts';
 import { JIRA_CONTEXT_PARTS, PLAN_JIRA_CONTEXT_TOOL } from '../core/plans-jira-context.ts';
 import { TODO_ESTIMATE_MAX, TODO_PRIORITIES, type TodoToolDefinition } from '../core/todos.ts';
@@ -262,6 +262,31 @@ export async function planSetParallel(api: AgentApi, input: ToolInput): Promise<
   return request(api, 'PUT', planRoute(id, '/parallel'), { maxConcurrency: max }, (answer) =>
     isPlan(answer) ? textResult(`Up to ${answer.maxConcurrency} items now run at once.\n\n${planStatusText(answer)}`) : textResult('Switchboard did not answer with the plan.', true),
   );
+}
+
+/**
+ * 2026-12-11 · `plan_set_notes`: the plan's notes, replaced or (`append: true`) added to
+ * (`PUT /agent/v1/plans/{id}/notes`). The answer says how long they are now and who gets them:
+ * the brief is written when an item starts, so items running now keep the one they started with.
+ */
+export async function planSetNotes(api: AgentApi, input: ToolInput): Promise<CallToolResult> {
+  const id = planIdOf(input);
+  if (id === '') return textResult(NEED_PLAN_ID, true);
+  const notes = input['notes'];
+  if (typeof notes !== 'string') return textResult('Give notes: the text (with append: true it is added after the existing notes).', true);
+  const append = input['append'];
+  if (append !== undefined && typeof append !== 'boolean') return textResult('append is true or false.', true);
+  return request(api, 'PUT', planRoute(id, '/notes'), append === undefined ? { notes } : { notes, append }, (answer) => {
+    if (!isPlan(answer)) return textResult('Switchboard did not answer with the plan.', true);
+    const length = answer.answers?.notes?.length ?? 0;
+    const running = answer.items.filter((item) => item.state === 'running').length;
+    const said =
+      length === 0
+        ? 'The plan has no notes now.'
+        : `The plan's notes are now ${length.toLocaleString('en-US')} characters (at most ${PLAN_NOTES_MAX.toLocaleString('en-US')}). Every item that starts (or restarts) from now on gets them in its brief.`;
+    const runningSaid = running === 0 ? '' : ` ${running === 1 ? 'The 1 item running now keeps the brief it' : `The ${running} items running now keep the briefs they`} started with: tell ${running === 1 ? 'its agent' : 'their agents'} yourself if they must know.`;
+    return textResult(`${said}${runningSaid}\n\n${planStatusText(answer)}`);
+  });
 }
 
 /** "the 2 running go on" / "the running one goes on" / "nothing is running". */
@@ -567,6 +592,22 @@ export function registerPlanTools(server: McpServer, api: AgentApi): void {
       (input) => serial(() => planPauseOrResume(api, input, action)),
     );
   }
+  // 2026-12-11: the plan's notes (every item's brief), replaced or appended.
+  const setNotesTool = tool('plan_set_notes');
+  server.registerTool(
+    'plan_set_notes',
+    {
+      title: setNotesTool.annotations.title,
+      description: setNotesTool.description,
+      inputSchema: inputSchema('plan_set_notes', {
+        plan_id: field.text('plan_set_notes', 'plan_id'),
+        notes: field.text('plan_set_notes', 'notes'),
+        append: z.boolean().describe(about('plan_set_notes', 'append')).optional(),
+      }),
+      annotations: { title: setNotesTool.annotations.title, readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    (input) => serial(() => planSetNotes(api, input)),
+  );
   // D99-Jira-q1: proposals only (src/core/plans-jira.ts).
   const proposeSchema = PLAN_PROPOSE_TOOL.inputSchema;
   const proposeAbout = (key: string): string => String(record(record(proposeSchema['properties'])[key])['description'] ?? '');

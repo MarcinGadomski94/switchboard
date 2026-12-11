@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { type Plan, type PlanItem } from '../../../src/core/plans.ts';
 import { type AgentApi, createTodoServer } from '../../../src/hook/sb-mcp.ts';
-import { planAddDependency, planAddItem, planList, planRemoveDependency, planRemoveItem, planPauseOrResume, planSetMode, planSetParallel, planUpdateItem, registerPlanToolsIfOn } from '../../../src/hook/sb-plan-tools.ts';
+import { planAddDependency, planAddItem, planList, planRemoveDependency, planRemoveItem, planPauseOrResume, planSetMode, planSetNotes, planSetParallel, planUpdateItem, registerPlanToolsIfOn } from '../../../src/hook/sb-plan-tools.ts';
 import { buildApp } from '../../../src/server/app.ts';
 import { loadConfig } from '../../../src/server/config.ts';
 import type { Store } from '../../../src/server/db/store.ts';
@@ -68,6 +68,8 @@ interface Rig {
   readonly otherId: string;
   readonly sent: Array<{ sessionId: string; text: string }>;
   readonly errors: unknown[];
+  /** Each run's first message (its brief), in start order. */
+  readonly tasks: string[];
 }
 
 let rig: Rig | undefined;
@@ -89,6 +91,7 @@ async function setup(): Promise<Rig> {
   const other = await store.sessions.create({ name: 'other', claudeSessionId: 'c-other', status: 'idle', cwd: '/ws', root: '/ws', rootKind: 'workspace', solutions: ['acme-front'], worktrees: false });
   const sent: Array<{ sessionId: string; text: string }> = [];
   const errors: unknown[] = [];
+  const tasks: string[] = [];
   let runs = 0;
   const env: PlanEnvironment = {
     async repos(_sourceSessionId, names) {
@@ -96,6 +99,7 @@ async function setup(): Promise<Rig> {
     },
     async run(input: PlanRunInput) {
       runs += 1;
+      tasks.push(input.task(input.branch));
       const session = await store.sessions.create({ name: `run-${runs}`, claudeSessionId: `c-run-${runs}`, status: 'run', cwd: '/ws', root: '/ws', rootKind: 'workspace', solutions: Object.keys(input.from ?? {}), worktrees: true });
       return { ok: true, sessionId: session.id, branch: input.branch };
     },
@@ -117,7 +121,7 @@ async function setup(): Promise<Rig> {
   const app = await buildApp({ config, token, store, webRoot: dir, bus, todos, plans, agentTools: false });
   await app.ready();
   await plans.start();
-  rig = { dir, store, plans, todos, app, token, sourceId: source.id, otherId: other.id, sent, errors };
+  rig = { dir, store, plans, todos, app, token, sourceId: source.id, otherId: other.id, sent, errors, tasks };
   return rig;
 }
 
@@ -457,5 +461,45 @@ describe('2026-12-09 · plan_pause / plan_resume', () => {
     expect(lines).toContain('Paused by On-call helper');
     expect(lines).toContain('Resumed by On-call helper');
     expect(await planPauseOrResume(api, {}, 'pause')).toMatchObject({ isError: true });
+  });
+});
+
+describe('2026-12-11 · plan_set_notes', () => {
+  it("another agent sets and appends a plan's notes (items that start later get them, running ones keep their brief); too long is 422, a finished plan 409; the activity names the agent", async () => {
+    const r = await setup();
+    const { plan } = await twoItems(r);
+    await r.store.sessions.update(r.otherId, { title: 'Plan interviewer' });
+    const api = helperApi(r, r.otherId);
+    const set = await planSetNotes(api, { plan_id: plan.id, notes: '  Test with the Acme demo account.  ' });
+    expect(set.isError, text(set)).toBeFalsy();
+    expect(text(set)).toContain("The plan's notes are now 32 characters (at most 1,000,000). Every item that starts (or restarts) from now on gets them in its brief.");
+    expect((await r.plans.get(plan.id)).answers?.notes).toBe('Test with the Acme demo account.');
+    await r.plans.startPlan(plan.id, { mergeMode: 'developer' });
+    await settle(r);
+    expect(r.tasks).toHaveLength(1);
+    expect(r.tasks[0]).toContain('Test with the Acme demo account.');
+    // Appended while PROJ-1 runs: PROJ-1 keeps its brief; items that start later get both rules.
+    const appended = await planSetNotes(api, { plan_id: plan.id, notes: 'Prices are in EUR.', append: true });
+    expect(appended.isError, text(appended)).toBeFalsy();
+    expect(text(appended)).toContain('The 1 item running now keeps the brief it started with');
+    expect((await r.plans.get(plan.id)).answers?.notes).toBe('Test with the Acme demo account.\n\nPrices are in EUR.');
+    // Too long in total (after appending), not text, or nothing to append: refused, nothing changes.
+    const tooLong = await api('PUT', `/agent/v1/plans/${plan.id}/notes`, { notes: 'x'.repeat(1_000_000), append: true });
+    expect(tooLong.status).toBe(422);
+    expect(JSON.stringify(tooLong.body)).toContain('at most 1000000');
+    expect((await api('PUT', `/agent/v1/plans/${plan.id}/notes`, { notes: 42 })).status).toBe(422);
+    expect((await api('PUT', `/agent/v1/plans/${plan.id}/notes`, { notes: '  ', append: true })).status).toBe(422);
+    expect((await r.plans.get(plan.id)).answers?.notes).toBe('Test with the Acme demo account.\n\nPrices are in EUR.');
+    const lines = ((await r.plans.get(plan.id)).activity ?? []).map((line) => line.text);
+    expect(lines).toContain('Notes replaced by Plan interviewer (now 32 characters)');
+    expect(lines).toContain('Notes added to by Plan interviewer (now 52 characters)');
+    // A finished plan: 409, said in the tool's answer.
+    await r.plans.cancel(plan.id);
+    const finished = await api('PUT', `/agent/v1/plans/${plan.id}/notes`, { notes: 'Late rule.' });
+    expect(finished.status).toBe(409);
+    const late = await planSetNotes(api, { plan_id: plan.id, notes: 'Late rule.' });
+    expect(late.isError).toBe(true);
+    expect(text(late)).toContain('the plan is cancelled');
+    expect(await planSetNotes(api, { plan_id: plan.id })).toMatchObject({ isError: true });
   });
 });

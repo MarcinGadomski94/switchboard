@@ -12,6 +12,7 @@ import {
   DEFAULT_PLAN_USAGE_THRESHOLD,
   PLAN_CONCURRENCY_MAX,
   maxAgentsChangedText,
+  notesChangedText,
   pausedByText,
   PLAN_ITEMS_MAX,
   PLAN_MERGE_MODES,
@@ -1246,6 +1247,33 @@ export class PlanService {
     plans.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     const chosen = plans.find((plan) => Object.keys(plan.accounts).length > 0) ?? plans[0];
     return chosen ? { planId: chosen.id, title: chosen.title, accounts: chosen.accounts } : null;
+  }
+
+  /**
+   * 2026-12-11 · `PUT /agent/v1/plans/{id}/notes` (`plan_set_notes`): sets the plan's notes (the
+   * rules every item's brief carries), or with `append: true` adds `notes` after the existing ones
+   * (a blank line between). Any time before the plan is done or cancelled (as {@link update}).
+   * `by` names the agent in the plan's activity. 422 when `notes` is not text, `append` is not a
+   * boolean, there is nothing to append, or the result is over {@link PLAN_NOTES_MAX} characters.
+   */
+  async setNotes(planId: string, body: unknown, by: string): Promise<Plan> {
+    const plan = await this.#plan(planId);
+    if (plan.state === 'done' || plan.state === 'cancelled') throw new PlanError(409, 'finished', `the plan is ${plan.state}`);
+    const input = isRecord(body) ? body : {};
+    const notes = input['notes'];
+    const append = input['append'] ?? false;
+    if (typeof notes !== 'string') throw invalid('notes', 'notes is text (an empty text clears them)');
+    if (typeof append !== 'boolean') throw invalid('append', 'append is true or false');
+    const added = notes.trim();
+    if (append && added === '') throw invalid('notes', 'there is nothing to append');
+    const current = plan.answers?.notes ?? '';
+    const next = append && current !== '' ? `${current}\n\n${added}` : added;
+    if (next.length > PLAN_NOTES_MAX) throw invalid('notes', `the notes would be ${next.length} characters; at most ${PLAN_NOTES_MAX}`);
+    const answers: PlanAnswers = { ...(plan.answers ?? { workType: null, mode: null, phase: null, coordination: null, notes: null }), notes: next === '' ? null : next };
+    await this.#repo().update(planId, { answers });
+    await this.#repo().addActivity(planId, { kind: 'settings', text: notesChangedText(append, next.length, by) }, PLAN_ACTIVITY_MAX);
+    await this.#publish(planId);
+    return this.get(planId);
   }
 
   /** D138: a Project's accounts and its sessions (its own and its steps' run sessions), `null` when there is no such plan. */

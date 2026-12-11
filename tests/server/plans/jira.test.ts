@@ -106,6 +106,8 @@ interface Rig {
   sourceId: string;
   errors: unknown[];
   sent: Array<{ sessionId: string; text: string }>;
+  /** While `message` is set, sending a session a message fails with it. */
+  failSend: { message: string | null };
   stops: string[];
   enabled: boolean;
   close(): Promise<void>;
@@ -164,7 +166,11 @@ async function setup(options: { env?: 'fake' | 'none'; issues?: FakeIssue[] } = 
   const jiraStore = new PlanJiraStore(db, () => clock.now());
   const on = () => state.enabled && plans.state().available;
   const sent: Array<{ sessionId: string; text: string }> = [];
-  const jira = new PlanJiraService({ store, plans, todos, bus, db: async () => jiraStore, credentials, enabled: on, clock, send: async (sessionId, text) => void sent.push({ sessionId, text }), onError: (error) => errors.push(error) });
+  const failSend: { message: string | null } = { message: null };
+  const jira = new PlanJiraService({ store, plans, todos, bus, db: async () => jiraStore, credentials, enabled: on, clock, send: async (sessionId, text) => {
+    if (failSend.message !== null) throw new Error(failSend.message);
+    sent.push({ sessionId, text });
+  }, onError: (error) => errors.push(error) });
   jira.start();
   const app = Fastify();
   await registerPlanJiraRoutes(app, jira, credentials, on);
@@ -184,6 +190,7 @@ async function setup(options: { env?: 'fake' | 'none'; issues?: FakeIssue[] } = 
     sourceId: source.id,
     errors,
     sent,
+    failSend,
     stops,
     get enabled() {
       return state.enabled;
@@ -806,6 +813,46 @@ describe('D99-Jira-q1 · proposed order (unit)', () => {
     await r.plans.startPlan(planId, { mergeMode: 'developer' });
     expect((await call(r, 'POST', `/api/plans/${planId}/proposals/ask`)).body.error).toBe('not-draft');
     expect(await call(r, 'GET', `/api/plans/${planId}/proposals`)).toMatchObject({ status: 200, body: [] });
+  });
+
+  it('2026-12-11: every import asks the plan agent to interview the developer: in the order ask (before the epic), alone when nothing is missing, never on Propose order', async () => {
+    const r = await setup();
+    const interview = "interview the developer. The developer's goal: once this plan starts, the agents running its items must deliver the WHOLE plan";
+    // Order missing: one message, the order ask first, then the interview ("Then, before …"), then the epic.
+    const answer = await call(r, 'POST', `/api/sessions/${r.sourceId}/plans/jira/import`, { epic: 'PROJ-10', targetBranch: 'feature/PROJ-10-acme-checkout' });
+    expect(answer.body).toMatchObject({ askedForOrder: true, askedForRepos: false, askedToInterview: true });
+    expect(r.sent).toHaveLength(1);
+    const both = r.sent[0]?.text ?? '';
+    expect(both.indexOf('Please propose the missing order')).toBe(0);
+    expect(both).toContain(`Then, before the plan "${answer.body.plan.title}" [${answer.body.plan.id}] starts, ${interview}`);
+    expect(both.indexOf(interview)).toBeGreaterThan(both.indexOf('Please propose the missing order'));
+    expect(both.indexOf('Epic context (read from Jira now)')).toBeGreaterThan(both.indexOf(interview));
+    // Propose order (a re-ask): the order only, no interview.
+    expect((await call(r, 'POST', `/api/plans/${answer.body.plan.id as string}/proposals/ask`)).status).toBe(200);
+    expect(r.sent).toHaveLength(2);
+    expect(r.sent[1]?.text).toContain('Please propose the missing order');
+    expect(r.sent[1]?.text).not.toContain(interview);
+    // Nothing missing (every item linked, repos known): a message with just the interview and the epic.
+    await r.close();
+    const linked = await setup({ issues: acmeEpic().filter((issue) => issue.key !== 'PROJ-15') });
+    const alone = await call(linked, 'POST', `/api/sessions/${linked.sourceId}/plans/jira/import`, { epic: 'PROJ-10', targetBranch: 'feature/PROJ-10-acme-checkout' });
+    expect(alone.status).toBe(201);
+    expect(alone.body).toMatchObject({ askedForOrder: false, askedForRepos: false, askedToInterview: true });
+    expect(linked.sent).toHaveLength(1);
+    const only = linked.sent[0]?.text ?? '';
+    expect(only.startsWith(`Before the plan "${alone.body.plan.title}" [${alone.body.plan.id}] starts, ${interview}`)).toBe(true);
+    expect(only).not.toContain('Please propose the missing order');
+    expect(only).toContain('Epic context (read from Jira now)');
+  });
+
+  it('2026-12-11: an interview ask that cannot be sent is a line of the Jira activity', async () => {
+    const r = await setup({ issues: acmeEpic().filter((issue) => issue.key !== 'PROJ-15') });
+    r.failSend.message = 'the session is closed';
+    const answer = await call(r, 'POST', `/api/sessions/${r.sourceId}/plans/jira/import`, { epic: 'PROJ-10', targetBranch: 'feature/PROJ-10-acme-checkout' });
+    expect(answer.status).toBe(201);
+    expect(answer.body).toMatchObject({ askedForOrder: false, askedToInterview: false });
+    const jira = (await call(r, 'GET', `/api/plans/${answer.body.plan.id as string}/jira`)).body as PlanJiraState;
+    expect(jira.activity.map((line) => line.text)).toContain('Could not ask the session to interview you about the plan: the session is closed');
   });
 
   it('stores proposals from the plan\'s own session only; accept-all adds them, a cycle stays pending with its reason', async () => {

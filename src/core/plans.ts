@@ -200,6 +200,15 @@ export function pausedByText(action: 'pause' | 'resume', by: string): string {
   return `${action === 'pause' ? 'Paused' : 'Resumed'} by ${by}`;
 }
 
+/**
+ * 2026-12-11 (`plan_set_notes`): the activity line of an agent's change to a plan's notes
+ * ("Notes added to by <agent> (now 1,234 characters)").
+ */
+export function notesChangedText(append: boolean, length: number, by: string): string {
+  const now = length === 0 ? 'now none' : `now ${length.toLocaleString('en-US')} characters`;
+  return `Notes ${append ? 'added to' : 'replaced'} by ${by} (${now})`;
+}
+
 /** 2026-11-23: the activity line of a changed limit of agents at once ("Max agents at once: 3 → 16 (by you)"). */
 export function maxAgentsChangedText(from: number, to: number, by: string): string {
   return `Max agents at once: ${from} → ${to} (by ${by})`;
@@ -1465,6 +1474,22 @@ export const PLAN_TOOLS: readonly TodoToolDefinition[] = [
     description: 'Resume a paused plan of this computer, as the Resume button on its page does: the items that are ready start again (up to its limit of items at once), and items whose run stopped on a failure start again too. Any agent may resume any plan. The plan\'s activity records who resumed it.',
     inputSchema: { type: 'object', properties: { plan_id: PLAN_ID }, required: ['plan_id'], additionalProperties: false },
     annotations: { title: 'Resume a plan', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  {
+    name: 'plan_set_notes',
+    description:
+      "Set a plan's notes: the rules every item's agent gets in its brief (for example decisions the developer made, test accounts, how to test, what done means). By default the text replaces the notes; with append: true it is added after the existing notes (separated by a blank line), so earlier rules stay. Any agent may set the notes of any plan of this computer, before the plan is done or cancelled. The brief is written when an item starts: items that start (or restart) from now on get the new notes; items already running keep the brief they started with (tell them yourself if they must know). Item-specific details belong in that item's todo (todo_update), not here. The plan's activity records who changed the notes.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        plan_id: PLAN_ID,
+        notes: { type: 'string', description: `The notes text (plain text or Markdown). Replacing with an empty text clears the notes. At most ${PLAN_NOTES_MAX.toLocaleString('en-US')} characters in total (after appending).` },
+        append: { type: 'boolean', description: 'true: add the text after the existing notes instead of replacing them. Default false.' },
+      },
+      required: ['plan_id', 'notes'],
+      additionalProperties: false,
+    },
+    annotations: { title: "Set a plan's notes", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
 ];
 

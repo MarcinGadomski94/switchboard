@@ -1,6 +1,6 @@
 /** D99-Jira · the pure rules (`src/core/plans-jira.ts`) and the lane's route classification (D73 devices, D48 peers). */
 import { describe, expect, it } from 'vitest';
-import { type JiraIssueInput, adfToText, blocksLinks, buildJiraPreview, findTransition, jiraDrift, jiraItemTodo, normalizeJiraBaseUrl, parseEpicKey, splitAcceptanceCriteria } from '../../src/core/plans-jira.ts';
+import { type JiraIssueInput, adfToText, autonomyInterviewMessage, blocksLinks, buildJiraPreview, findTransition, jiraDrift, jiraItemTodo, normalizeJiraBaseUrl, parseEpicKey, splitAcceptanceCriteria } from '../../src/core/plans-jira.ts';
 import { peerAnswerKind } from '../../src/core/peer-wire.ts';
 import { TODO_DESCRIPTION_MAX } from '../../src/core/todos.ts';
 import { DEVICE_ALLOWED, DEVICE_REFUSED, matchesRule } from '../../src/server/devices/local-only.ts';
@@ -127,5 +127,24 @@ describe('Jira "Blocks" direction (Jira’s documented REST v3 shape; 2026-11-23
 
   it('ignores links of other types', () => {
     expect(blocksLinks(issue('PROJ-2', [{ type: { name: 'Relates', inward: 'relates to', outward: 'relates to' }, inwardIssue: { key: 'PROJ-3' } }]))).toEqual([]);
+  });
+});
+
+describe('2026-12-11 · the interview ask after a Jira import', () => {
+  it('states the goal (the whole plan without the developer), what to ask, where to record the answers, and not to start', () => {
+    const text = autonomyInterviewMessage({ planId: 'p1', planTitle: 'Acme checkout' });
+    expect(text.startsWith('Before the plan "Acme checkout" [p1] starts, interview the developer.')).toBe(true);
+    expect(text).toContain('must deliver the WHOLE plan on their own, without needing the developer at any point; the developer will only test the result after the plan is delivered.');
+    for (const topic of ['acceptance criteria', 'product and design decisions', 'test accounts', 'credentials or access', 'what "done" means', 'contradicts another ticket or the code', 'stop an agent half-way']) expect(text).toContain(topic);
+    expect(text).toContain('todo_get');
+    expect(text).toContain('plan_jira_context with plan_id p1');
+    expect(text).toContain('AskUserQuestion where it fits, at most 4 questions per card');
+    expect(text).toContain('ask follow-ups until nothing is open');
+    expect(text).toContain('plan_set_notes (plan_id p1, append: true');
+    expect(text).toContain('todo_update');
+    expect(text).toContain('tell the developer the plan is ready to start');
+    expect(text.endsWith('Do not start the plan or any work yourself.')).toBe(true);
+    // After other asks in the same message.
+    expect(autonomyInterviewMessage({ planId: 'p1', planTitle: 'Acme checkout', also: true }).startsWith('Then, before the plan "Acme checkout" [p1] starts')).toBe(true);
   });
 });

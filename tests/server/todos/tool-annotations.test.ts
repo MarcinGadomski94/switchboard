@@ -69,6 +69,8 @@ const EXPECTED: Record<string, readonly [boolean, boolean, boolean, boolean]> = 
   // 2026-12-09: the page's Pause and Resume.
   plan_pause: [false, false, false, false],
   plan_resume: [false, false, false, false],
+  // 2026-12-11: a plan's notes (every item's brief), replaced or appended.
+  plan_set_notes: [false, false, false, false],
   plan_propose_dependencies: [false, false, true, false],
   plan_jira_context: [true, false, true, true],
   memory_propose: [false, false, true, false],

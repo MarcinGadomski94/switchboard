@@ -182,6 +182,7 @@ Every tool the `switchboard` server can expose declares a `title` and all four M
 | `plan_set_parallel` | Plans | false | false | true | false |
 | `plan_pause` | Plans | false | false | false | false |
 | `plan_resume` | Plans | false | false | false | false |
+| `plan_set_notes` | Plans | false | false | false | false |
 | `plan_propose_dependencies` | Plans | false | false | true | false |
 | `plan_jira_context` | Plans | true | false | true | true |
 | `memory_propose` | Project memory | false | false | true | false |
