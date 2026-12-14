@@ -11,6 +11,7 @@ import { authLogin, authLogout, authStatus } from './auth.ts';
 import { CLI_VERSION, type FakeCommand, UsageError, parseArgv } from './args.ts';
 import { FixtureStore } from './fixtures.ts';
 import { runMcpCommand } from './mcp.ts';
+import { runPluginCommand } from './plugins.ts';
 import { FakeMcpClient } from './mcp-client.ts';
 import { Logger } from './log.ts';
 import { Runner } from './session.ts';
@@ -83,6 +84,8 @@ async function main(argv: readonly string[]): Promise<void> {
     }
     case 'mcp':
       return exit(await runMcpCommand(command.argv, process.env, cwd));
+    case 'plugin':
+      return exit(await runPluginCommand(command.argv, process.env, { out: (text) => void process.stdout.write(text), err: (text) => void process.stderr.write(text) }));
     case 'run': {
       if (!command.args.print) {
         await writeErr('fake-claude: only print mode (-p) is supported\n');

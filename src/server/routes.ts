@@ -2,6 +2,8 @@ import { registerUserProfileRoutes } from './api/user-profiles.ts';
 import type { CliStatusService } from './cli/status.ts';
 import { registerCliRoutes } from './api/clis.ts';
 import { registerAccountRoutes } from './api/accounts.ts';
+import { registerPluginRoutes } from './api/plugins.ts';
+import type { PluginService } from './plugins/service.ts';
 import type { SharedAccounts } from './accounts/shared.ts';
 import type { AccountHint } from './accounts/hint.ts';
 import type { AccountChoice } from './accounts/choice.ts';
@@ -100,6 +102,8 @@ export interface ApiContext {
   readonly accountChoice?: AccountChoice;
   /** D98: the paired machines' accounts, shared and merged by identity (absent in demo mode). */
   readonly sharedAccounts?: SharedAccounts;
+  /** D194: Claude Code plugins kept in sync on every account and paired computer (docs/plugins.md; absent in demo mode). */
+  readonly plugins?: PluginService;
   /** D142: the "can't switch accounts" hint (Settings › Accounts' line; absent in demo mode). */
   readonly accountHint?: AccountHint;
   /** D63: signing profiles in and out. */
@@ -202,6 +206,8 @@ export async function registerApiRoutes(app: FastifyInstance, context: ApiContex
   await registerSettingsRoutes(app, context);
   await registerCliRoutes(app, context);
   await registerAccountRoutes(app, context);
+  // D194: Settings › Plugins and the paired computers' plugin exchange (docs/plugins.md).
+  await registerPluginRoutes(app, context);
   await registerToolRoutes(app, context);
   await registerFrameHelperRoutes(app, context);
   await registerSystemRoutes(app, context);

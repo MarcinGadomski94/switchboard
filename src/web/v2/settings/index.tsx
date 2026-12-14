@@ -9,6 +9,7 @@ import { AdvancedSection } from './AdvancedSection.tsx';
 import { ClassicFrame } from './ClassicFrame.tsx';
 import { ComputersSection } from './ComputersSection.tsx';
 import { PhonesSection } from './PhonesSection.tsx';
+import { PluginsSection } from './PluginsSection.tsx';
 import { ProfilesSection } from './ProfilesSection.tsx';
 import { BackupSection } from './BackupSection.tsx';
 import { AppearanceSection, RulesSection } from './sections.tsx';
@@ -23,6 +24,7 @@ export { SchemeRow, ThemeRow } from './ThemeRow.tsx';
 const SECTION_ICONS: Readonly<Record<V2SettingsSection, string>> = {
   usage: 'wallet',
   computers: 'desktop',
+  plugins: 'plug',
   phones: 'phone',
   profiles: 'agents',
   backup: 'download',
@@ -37,6 +39,8 @@ function Section({ section, sub }: { readonly section: V2SettingsSection; readon
       return <UsageSection />;
     case 'computers':
       return <ComputersSection />;
+    case 'plugins':
+      return <PluginsSection />;
     case 'phones':
       return <PhonesSection />;
     case 'profiles':

@@ -2,7 +2,7 @@ import { INSTALL_APP_DESCRIPTION } from '../../views/settings/install-app.ts';
 import { MODEL_RULES_DESCRIPTION, MODEL_RULES_LABEL } from '../../views/settings/model-rules.ts';
 import { STANDING_INSTRUCTION_DESCRIPTION, STANDING_INSTRUCTION_LABEL } from '../../views/settings/standing-instruction.ts';
 import { START_AT_LOGIN_DESCRIPTION, START_AT_LOGIN_LABEL } from '../../views/settings/start-at-login.ts';
-import { ARCHIVE_WORDS, AUTO_CLEAN_WORDS, SETTINGS_LABELS, SETTINGS_WORDS as W, THEME_LABELS, WORDS } from '../glossary.ts';
+import { ARCHIVE_WORDS, AUTO_CLEAN_WORDS, PLUGIN_WORDS, SETTINGS_LABELS, SETTINGS_WORDS as W, THEME_LABELS, WORDS } from '../glossary.ts';
 import type { V2SettingsSection } from '../routes.ts';
 import { type AdvancedKind, resolveAdvanced } from './settings-map.ts';
 
@@ -80,6 +80,9 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
   entry('computers.background-apps', at('computers'), W.backgroundApps, 'What agents left running on each computer (dev servers, build servers, test hosts): keep or stop them.', 'processes running stop dev server build leftover', tid('v2-background-apps')),
   entry('computers.shared-layout', at('computers'), W.sharedLayout, W.sharedLayoutSub, 'sync folders pins layout share', tid('v2-shared-layout')),
   entry('computers.shared-accounts', at('computers'), W.sharedAccounts, W.sharedAccountsSub, 'sync accounts share peer', tid('v2-shared-accounts')),
+  // ── Plugins (v2, D194) ──
+  entry('plugins.list', at('plugins'), PLUGIN_WORDS.listTitle, PLUGIN_WORDS.intro, 'plugin plugins marketplace install everywhere claude code skills hooks extension', tid('v2-plugin-list')),
+  entry('plugins.add', at('plugins'), PLUGIN_WORDS.addTitle, PLUGIN_WORDS.sourceHint, 'add plugin marketplace install github repo', tid('v2-plugin-add')),
   // ── Profiles (v2, D165) ──
   entry('profiles.list', at('profiles'), 'Profiles', 'Many people on one Switchboard: each agent belongs to a profile; a password to switch', 'profile profiles user users people person password switch lock account default', tid('v2-profile-list')),
   entry('profiles.add', at('profiles'), 'Add a profile', 'A name, a colour and an optional password', 'add new profile person user', tid('v2-profile-add')),

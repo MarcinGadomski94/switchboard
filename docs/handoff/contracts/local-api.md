@@ -946,6 +946,46 @@ POST /peer/v1/api/accounts/shared   (the peer API; injected as POST /api/account
 200 { "v": 1, "machine": { "id": "stuv67wxyz23", "name": "Studio" }, "accounts": [ … ], "prefs": { … } }
 ```
 
+## Plugins (D194, 2026-12-14, additive)
+
+Claude Code plugins installed on every signed-in account of this computer and of every paired computer (`docs/plugins.md`). Every route but the exchange is local-only for devices (403 `local-only`); in demo mode they answer 404.
+
+```
+GET    /api/plugins                    → 200 PluginsView
+POST   /api/plugins/catalog            { source }                     → 200 PluginCatalog   (422 invalid source; 502 marketplace-failed / list-failed)
+POST   /api/plugins/preview            { id, source? }                → 200 PluginPreview   (422 invalid; 422 local-marketplace)
+POST   /api/plugins                    { id, source?, approvedSha?, approvedCommand? } → 201 SharedPlugin   ("Install everywhere"; source omitted: the marketplace's known source)
+DELETE /api/plugins/{id}               → 204   (a tombstone: uninstalled on every account of every computer; 404 not on the list)
+POST   /api/plugins/{id}/approve       { sha256, command? }           → 200 SharedPlugin   (the install-time command approved again)
+POST   /api/plugins/retry              → 202 {}   (a reconcile run now)
+POST   /api/plugins/shared             PluginsMessage                  → 200 PluginsMessage  (paired computers only: 403 peer-only without the peer header; 422 not a message)
+
+SharedPlugin { cli: 'claude', id: 'name@marketplace', marketplace: { name, source: string | null }, approvedSha: string | null,
+  approvedCommand: string | null, addedAt, by, at /* epoch ms, last writer wins */, removed: boolean /* tombstone */ }
+PluginList { entries: { ['<cli>:<id>']: SharedPlugin } }
+PluginTarget { state: 'installed' | 'pending' | 'failed' | 'needs-approval', error: string | null, command: { command, sha256 } | null }
+MachinePluginStatus { accounts: [{ profileId, name, plugins: { [key]: PluginTarget }, extras: string[], error: string | null }],
+  running: boolean, checkedAt: string | null }   // one computer's own facts
+PluginsView { plugins: SharedPlugin[] /* live */, machines: [{ id: string | null /* null = this computer */, name, online, legacy, status: MachinePluginStatus | null }],
+  extras: [{ id, accounts: string[] }], changedAt: string | null /* this computer installed or uninstalled something: running agents need a restart */ }
+PluginCatalog { marketplace: { name, source }, plugins: [{ id, name, description, marketplace, version: string | null }] }
+PluginPreview { id, marketplace: { name, source }, description: string | null, details: string | null /* `claude plugin details` */,
+  command: { command, sha256 } | null /* to approve */, error: string | null }
+PluginsMessage { v: 1, machine: { id, name }, list: PluginList, status: MachinePluginStatus }
+```
+
+Ids are `[A-Za-z0-9._-]+@[A-Za-z0-9._-]+` (neither part starting with `-` or `.`); sources are `owner/repo[#ref]`, an `https://` / `http://` / `ssh://` URL without a user name or password, or `git@host:path`; checksums are 64 lower-case hex. Anything else is 422 and never reaches the CLI.
+
+```json
+POST /peer/v1/api/plugins/shared   (the peer API; injected as POST /api/plugins/shared)
+{ "v": 1, "machine": { "id": "abcdefgh2345", "name": "Desk" },
+  "list": { "entries": { "claude:ponytail@ponytail": { "cli": "claude", "id": "ponytail@ponytail", "marketplace": { "name": "ponytail", "source": "DietrichGebert/ponytail" },
+    "approvedSha": null, "approvedCommand": null, "addedAt": 1797250000000, "by": "Desk", "at": 1797250000000, "removed": false } } },
+  "status": { "accounts": [{ "profileId": "default-claude", "name": "Default", "plugins": { "claude:ponytail@ponytail": { "state": "installed", "error": null, "command": null } },
+    "extras": [], "error": null }], "running": false, "checkedAt": "2026-12-14T12:00:00.000Z" } }
+200 { "v": 1, "machine": { "id": "stuv67wxyz23", "name": "Studio" }, "list": { … }, "status": { … } }
+```
+
 ## Credits per account (D103, 2026-10-14, additive)
 
 Developer request D103 (`docs/decisions.md` → *Credits: on credits, and allowance first*): whether an account runs on credits (paid extra usage) and how much is left; the switcher prefers subscription allowance. Details: `docs/accounts.md` → *Credits (D103)*, `docs/usage.md` → *Credits (D103)*. Every field is additive; a client that ignores them sees no change.

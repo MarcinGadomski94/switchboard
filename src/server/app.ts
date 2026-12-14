@@ -1,6 +1,8 @@
 import { forgetGraduatedSwitches } from './settings/graduated.ts';
 import { AccountService } from './accounts/service.ts';
 import { SharedAccounts } from './accounts/shared.ts';
+import { PluginCliRunner } from './plugins/cli.ts';
+import { PluginService } from './plugins/service.ts';
 import { AutoSwitcher } from './accounts/auto-switch.ts';
 import { AccountHint } from './accounts/hint.ts';
 import { AccountNeedsYou } from './accounts/needs-you.ts';
@@ -588,6 +590,25 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       accounts.useShared(null);
     });
   }
+  // D194 (docs/plugins.md): Claude Code plugins kept in sync on every signed-in account here and on the paired computers.
+  const plugins = config.demo
+    ? null
+    : new PluginService({
+        store: options.store,
+        accounts,
+        cli: new PluginCliRunner({ command: () => supervisor.cliRegistry.command('claude'), env: process.env, cwd: config.dataDir }),
+        dataDir: config.dataDir,
+        peers,
+        bus,
+      });
+  if (plugins) {
+    app.addHook('onReady', async () => {
+      plugins.start();
+    });
+    app.addHook('preClose', async () => {
+      await plugins.stop();
+    });
+  }
   let hooks = options.hooks;
   if (!hooks) {
     // D124: a hooked session's prompts and Stops decide its turn wait too.
@@ -935,7 +956,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     await autoClean.stop();
     await agentMade.close();
   });
-  const apiContext: ApiContext = { userProfiles, ...(accountHint ? { accountHint } : {}), ci, config, store: options.store, providers, supervisor, worktrees, bus, hub, questions, systemItems, setup, folders, scheduler, peers, hooks, attachments, artifacts, mcp, mcpSignIn, review, clis, accounts, accountChoice, signIn, ...(sharedAccounts ? { sharedAccounts } : {}), takeover, takeoverRunner, moves, todos, devices: deviceService, checkpoints, tutorial, drafts, loops: loopService, search, insights, usage, processes, cleanup, archive, autoClean, strays };
+  const apiContext: ApiContext = { userProfiles, ...(accountHint ? { accountHint } : {}), ci, config, store: options.store, providers, supervisor, worktrees, bus, hub, questions, systemItems, setup, folders, scheduler, peers, hooks, attachments, artifacts, mcp, mcpSignIn, review, clis, accounts, accountChoice, signIn, ...(sharedAccounts ? { sharedAccounts } : {}), ...(plugins ? { plugins } : {}), takeover, takeoverRunner, moves, todos, devices: deviceService, checkpoints, tutorial, drafts, loops: loopService, search, insights, usage, processes, cleanup, archive, autoClean, strays };
   apiContextRef = apiContext;
   await registerApiRoutes(app, apiContext);
   // D170 (docs/terminals.md): terminals on this computer (and, through the peer link, on a paired one).

@@ -207,6 +207,8 @@ export const PEER_API_ALLOW: ReadonlyArray<readonly [method: string, path: RegEx
   ['DELETE', /^\/api\/accounts\/signin\/[^/]+$/],
   // D98: the shared accounts' exchange (this machine's accounts, names and order for the caller's; never a credential).
   ['POST', /^\/api\/accounts\/shared$/],
+  // D194: the plugin list's exchange (the list and each computer's install status; never a credential). Pairing is the trust.
+  ['POST', /^\/api\/plugins\/shared$/],
   ['POST', /^\/api\/sessions\/[^/]+\/account$/],
   ['PUT', /^\/api\/sessions\/[^/]+\/profile-pin$/],
   ['GET', /^\/api\/solutions$/],

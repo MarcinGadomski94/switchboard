@@ -22,6 +22,8 @@ Option per profile, **on by default** (a switched session must behave like the o
 
 Existing files in the profile are never overwritten; turning the option on later links what is missing; `POST …/sync-settings` does it again after the Default changed. (Symlinks are followed by the CLIs; the MCP merge is a copy, so a server added to the Default later needs a sync.)
 
+Claude Code's installed plugins (`<config dir>/plugins/`) are not linked: `enabledPlugins` travels with the shared `settings.json`, but each account installs its own copy. D194 installs the plugins on Settings › Plugins' list on every signed-in account (and paired computer) through the CLI's own commands (`docs/plugins.md`).
+
 ## Signing in and out from Settings
 `src/server/accounts/signin.ts` → `SignInManager`; routes below. Sign-in runs the CLI's **own** login with the profile's folder in the environment:
 

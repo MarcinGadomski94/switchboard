@@ -7,6 +7,7 @@ import type { UserProfile, UserProfilesView } from '../../core/user-profiles.ts'
 import type { GitHubBindingView } from '../../core/github-binding.ts';
 import type { TerminalInfo, TerminalsView } from '../../core/terminals.ts';
 import type { BackupInspection, BackupLastRun, BackupStatus } from '../../core/backup.ts';
+import type { PluginCatalog, PluginPreview, PluginsView, SharedPlugin } from '../../core/plugins.ts';
 import type { CheckpointPlan, SessionCheckpoints } from '../../core/checkpoints.ts';
 import type { SearchAnswer } from '../../core/search.ts';
 import type { SidebarFolderArchiveResult } from '../../core/sidebar-folder-archive.ts';
@@ -356,6 +357,14 @@ export const api = {
   updateUserProfile: (id: string, patch: { readonly name?: string; readonly color?: string; readonly password?: string | null; readonly currentPassword?: string; readonly defaultAccounts?: Readonly<Record<string, string | null>> }) =>
     request<UserProfile>('PUT', `/api/user-profiles/${encodeURIComponent(id)}`, patch),
   deleteUserProfile: (id: string, password?: string) => request<{ readonly archived: number }>('DELETE', `/api/user-profiles/${encodeURIComponent(id)}`, password ? { password } : {}),
+  // D194: Settings › Plugins (docs/plugins.md).
+  plugins: () => request<PluginsView>('GET', '/api/plugins'),
+  pluginCatalog: (source: string) => request<PluginCatalog>('POST', '/api/plugins/catalog', { source }),
+  pluginPreview: (id: string, source: string | null) => request<PluginPreview>('POST', '/api/plugins/preview', { id, source }),
+  addPlugin: (input: { readonly id: string; readonly source?: string | null; readonly approvedSha?: string | null; readonly approvedCommand?: string | null }) => request<SharedPlugin>('POST', '/api/plugins', input),
+  removePlugin: (id: string) => request<void>('DELETE', `/api/plugins/${enc(id)}`),
+  approvePlugin: (id: string, sha256: string, command: string) => request<SharedPlugin>('POST', `/api/plugins/${enc(id)}/approve`, { sha256, command }),
+  retryPlugins: () => request<void>('POST', '/api/plugins/retry', {}),
   // D168: Settings → Backup (docs/backup.md).
   backupStatus: () => request<BackupStatus>('GET', '/api/backup'),
   backupNow: (passphrase: string) => request<BackupLastRun>('POST', '/api/backup', { passphrase }),

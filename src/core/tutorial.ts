@@ -223,6 +223,8 @@ const V2_5_21 = '2.5.21';
 const V2_5_23 = '2.5.23';
 /** The version the interview after a Jira import and agents' plan_set_notes (2026-12-11) ship in (the next release after 2.5.26). */
 const V2_5_27 = '2.5.27';
+/** The version D194 (Claude Code plugins installed everywhere) ships in (the next release after 2.5.28; adjust if it ships later). */
+const V2_5_29 = '2.5.29';
 
 /** Team (D100): the steps on the Team page say this when it is not on screen (D132: Team is always on, so they point to its sidebar icon). */
 const TEAM_OPEN = 'Open Team in the sidebar (the ⚑ icon) to see this. ';
@@ -2503,6 +2505,34 @@ export const WHATS_NEW: readonly WhatsNewFeature[] = [
         todo: ['Open + New › Project › Import from Jira, then answer the agent’s questions in its chat before you start the project.'],
         anchors: ['v2-new-jira'],
         missing: 'Open + New and pick Project: Import from Jira is there.',
+      },
+    ],
+  },
+  // D194 (docs/plugins.md): Claude Code plugins installed from Switchboard, on every account and paired computer.
+  {
+    id: 'plugins-everywhere',
+    decision: 'D194',
+    version: V2_5_29,
+    title: 'Install a plugin once, have it everywhere',
+    ui: 'v2',
+    steps: [
+      {
+        id: 'add',
+        title: 'Add a plugin from Switchboard',
+        what: 'Settings › Plugins adds Claude Code plugins: give a marketplace (owner/repo or a URL), pick one of its plugins, see what it contains and the command it runs when it installs (you approve that command once, with its checksum), then Install everywhere.',
+        todo: ['Open Settings › Plugins and add a marketplace.'],
+        anchors: ['v2-plugins-add', 'v2-nav-settings'],
+        v2Route: '/settings/plugins',
+        missing: 'Settings › Plugins: Add a plugin.',
+      },
+      {
+        id: 'everywhere',
+        title: 'Every account, every computer',
+        what: 'Switchboard installs the plugins on the list on every signed-in Claude Code account here and on every paired computer, and shows each computer’s "installed on N of M accounts" with what went wrong and Retry. Remove one and it is uninstalled everywhere. Running agents pick a change up when they restart (Pause + Start).',
+        todo: ['Look at a plugin’s line for each computer in Settings › Plugins.'],
+        anchors: ['v2-plugins-list'],
+        v2Route: '/settings/plugins',
+        missing: 'Settings › Plugins: the plugins installed everywhere.',
       },
     ],
   },

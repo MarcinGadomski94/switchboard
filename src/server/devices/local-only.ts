@@ -271,6 +271,8 @@ export const DEVICE_REFUSED: readonly DeviceRule[] = [
   [WRITE, /^\/api\/clis\/.+$/],
   // Account profiles and their sign-ins (D138: not the overall account choice, allowed above).
   ['*', /^\/api\/accounts\/(?!choice(?:\/preview)?$).+$/],
+  // D194: Settings › Plugins (installs on this computer's accounts and on every paired computer) and its exchange.
+  ['*', /^\/api\/plugins(?:\/.*)?$/],
   // Embedded tools' URLs, the frame helper's openers.
   ['PUT', /^\/api\/tools$/],
   [WRITE, /^\/api\/frame-helper\/.+$/],
