@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.5.28 (2026-12-14)
+
+### Agents
+- **Back to chat mode no longer leaves an agent stuck:** coming back from the CLI tab could leave the agent tied to a terminal that was gone, so the chat took no messages until Switchboard (or the computer) restarted. Switchboard now presses Ctrl+C until the CLI exits, stops its process when it does not, and if the conversation still cannot resume right away the agent is back in chat mode, idle, with the reason in its chat; the next message starts it again. See `docs/terminals.md`.
 ## 2.5.27 (2026-12-11)
 
 ### Projects
