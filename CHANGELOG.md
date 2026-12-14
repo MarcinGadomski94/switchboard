@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.5.29 (2026-12-14)
+
+### Plugins
+- **Install Claude Code plugins everywhere from Settings › Plugins:** add a marketplace, look at what a plugin contains, and install it once. Switchboard keeps it installed on every signed-in Claude Code account on this computer and on every paired computer: new accounts and computers catch up, Remove uninstalls it everywhere. A plugin that runs a command when it installs shows you the command once; your approval is used everywhere, and a changed command asks again. Each plugin shows where it is installed, with the errors and Retry. Agents pick a plugin up when they next start (Pause + Start). Plugins you installed by hand show as "On this account only" with Add everywhere. See `docs/plugins.md`.
+
+### Projects
+- **A head dev for every project:** each project gets its own head dev agent. Its steps' questions, and steps that stop waiting for you, go to the head dev instead of your Needs you. It answers only from what is known (the notes, the interview, the tickets, the code, your earlier answers) and names its source; anything it would have to guess, it asks you in its own chat, once for every step waiting on it. Every answer goes into the project's notes. Tool permissions, merges and stopped steps still come to you. If the head dev does not answer in time, the question comes to you. The project page has a switch, the head dev's card and a log of the questions it answered. See `docs/plans.md`.
+- **An interview before every new project:** an agent now has to interview you before it can create a project; your answers start the project's notes. You can skip it from the "Interview first" item in Needs you.
+- **Projects you already have:** every project that is not finished gets its head dev after this update; it asks you once what the remaining steps will need. Questions already waiting stay with you, and nothing is paused.
+
+### Sidebar
+- **Recent follows what you send:** an agent moves to the top of Recent when you send it a message (or start it with a task, or answer it from its chat), not when you only open it.
 ## 2.5.28 (2026-12-14)
 
 ### Agents
