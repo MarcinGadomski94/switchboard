@@ -690,7 +690,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     todos = own;
   }
   // D124: one "Waiting for you" Inbox item per needs-you episode of a session (its turn_status or the text check); its Dismiss clears the wait.
-  const turnWaiting = new TurnWaitingInbox({ bus, systemItems });
+  // D195: `store` lets the Plans hook route a plan step's needs-you stop to the plan's head dev.
+  const turnWaiting = new TurnWaitingInbox({ bus, systemItems, store: options.store });
   systemItems.useNotWaiting((sessionId, at) => supervisor.turnStatus.notWaiting(sessionId, at));
   app.addHook('onReady', async () => {
     await turnWaiting.start();

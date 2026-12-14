@@ -469,3 +469,75 @@ export function projectNotesHref(plan: Pick<Plan, 'sourceSessionId' | 'machine'>
   const folder = source ? (source.folderPath ?? source.cwd) : null;
   return folder ? `/notes?scope=${encodeURIComponent(folder)}` : '/notes';
 }
+
+// ── D195 · the head dev ──────────────────────────────────────────────────
+
+/** D195: the project page's "Head dev" card, `null` when the project has no head dev (or comes from an older computer). */
+export interface HeadDevCard {
+  readonly sessionId: string | null;
+  readonly routing: boolean;
+  readonly status: NonNullable<Plan['headDev']>['status'];
+  /** What it is doing, in words. */
+  readonly statusText: string;
+  /** "2 questions waiting on it", `null` when none. */
+  readonly heldText: string | null;
+  /** Open chat is offered (it has a session). */
+  readonly canOpen: boolean;
+  /** Start again is offered (it is gone while its switch is on and the project is not over). */
+  readonly canRestart: boolean;
+  /** Why it could not be started, `null` = no problem. */
+  readonly problem: string | null;
+  /** The session id to open (a paired computer's project: its remote id). */
+  readonly openId: string | null;
+}
+
+/** D195: the "Head dev" card of `plan`. */
+export function headDevCard(plan: Pick<Plan, 'headDev' | 'state' | 'machine'>): HeadDevCard | null {
+  const head = plan.headDev;
+  if (!head) return null;
+  const over = plan.state === 'done' || plan.state === 'cancelled';
+  const openId = head.sessionId === null ? null : plan.machine ? `r~${plan.machine.id}~${head.sessionId}` : head.sessionId;
+  return {
+    sessionId: head.sessionId,
+    routing: head.routing,
+    status: head.status,
+    statusText: PROJECT_WORDS.headDevStatus[head.status],
+    heldText: head.held > 0 ? PROJECT_WORDS.headDevHeld(head.held) : null,
+    canOpen: head.sessionId !== null,
+    canRestart: !over && head.routing && head.status === 'gone',
+    problem: head.problem,
+    openId,
+  };
+}
+
+/** D195: one row of the "Questions answered" log. */
+export interface HeadDevLogRow {
+  readonly id: string;
+  readonly step: string;
+  readonly question: string;
+  readonly answer: string;
+  readonly source: string | null;
+  /** "you answered" / "head dev" / "came to you" / "waiting". */
+  readonly who: string;
+  readonly at: string;
+}
+
+/** D195: the log's rows, newest first: every ask the head dev got (waiting, answered, or given back to you); closed ones left out. */
+export function headDevLogRows(plan: Pick<Plan, 'headDevLog'>): HeadDevLogRow[] {
+  return (plan.headDevLog ?? [])
+    .filter((entry) => entry.state !== 'closed')
+    .map((entry) => ({
+      id: entry.id,
+      step: entry.stepLabel,
+      question: entry.question,
+      answer: entry.state === 'answered' ? (entry.answer ?? '') : entry.state === 'held' ? '…' : '',
+      source: entry.state === 'answered' ? entry.source : null,
+      who: entry.state === 'answered' ? (entry.byDeveloper ? PROJECT_WORDS.answeredByYou : PROJECT_WORDS.answeredByHeadDev) : entry.state === 'fallback' ? PROJECT_WORDS.backToYou : 'waiting',
+      at: entry.answeredAt ?? entry.at,
+    }));
+}
+
+/** D195: how many asks the head dev answered (its own or relayed from you). */
+export function headDevAnsweredCount(plan: Pick<Plan, 'headDevLog'>): number {
+  return (plan.headDevLog ?? []).filter((entry) => entry.state === 'answered').length;
+}

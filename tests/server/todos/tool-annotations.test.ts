@@ -71,6 +71,9 @@ const EXPECTED: Record<string, readonly [boolean, boolean, boolean, boolean]> = 
   plan_resume: [false, false, false, false],
   // 2026-12-11: a plan's notes (every item's brief), replaced or appended.
   plan_set_notes: [false, false, false, false],
+  // D195: the head dev answers a step's ask; the interview recorded after the plan was made.
+  plan_answer_step: [false, false, false, false],
+  plan_record_interview: [false, false, false, false],
   plan_propose_dependencies: [false, false, true, false],
   plan_jira_context: [true, false, true, true],
   memory_propose: [false, false, true, false],

@@ -17,6 +17,8 @@ import type { HubBus } from '../hub/bus.ts';
 import { toSession } from '../sessions/wire.ts';
 import { type CanUseToolContext, type ControlRequestHandler, SupervisorError } from '../supervisor/supervisor.ts';
 import { inboxCount, inboxChangedPayload, isBatchWaiting, toQuestion } from './wire.ts';
+// Plans (D99) hook (D195): a plan step's question goes to the plan's head dev.
+import { plansRouteQuestion } from '../plans/hooks.ts';
 
 /** The tool whose `can_use_tool` request is a question batch (M0.2). */
 export const ASK_TOOL = 'AskUserQuestion';
@@ -154,6 +156,16 @@ export class QuestionPipeline implements ControlRequestHandler {
           { id: request.requestId, sessionId: session.id, toolUseId: request.toolUseId, input: request.input },
           questions.map((question) => ({ ...question, source })),
         );
+        // D195 (Plans hook): a plan step's question goes to the plan's head dev: held (no toast; not in the developer's Inbox).
+        const held = await plansRouteQuestion(this.#store, {
+          sessionId: session.id,
+          batchId: stored.batch.id,
+          questions: stored.questions.map((question) => ({ id: question.id, text: question.text, header: question.header, options: question.options.map((option) => ({ label: option.label, description: option.description ?? null })), multiSelect: question.multiSelect })),
+        });
+        if (held) {
+          await this.#publishInbox();
+          return;
+        }
         this.#bus?.publish('questionBatch', {
           sessionId: session.id,
           batchId: stored.batch.id,

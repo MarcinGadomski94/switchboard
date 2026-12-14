@@ -17,6 +17,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { type AgentPlanSummary, PLAN_CONCURRENCY_MAX, PLAN_ITEMS_MAX, PLAN_NOTES_MAX, PLAN_MERGE_MODES, PLAN_TOOLS, type Plan, planListText, planStatusText } from '../core/plans.ts';
 import { EDGE_PROPOSALS_MAX, PLAN_PROPOSE_TOOL } from '../core/plans-jira.ts';
+import { PLAN_INTERVIEW_ENTRIES_MAX } from '../core/plan-head-dev.ts';
 import { JIRA_CONTEXT_PARTS, PLAN_JIRA_CONTEXT_TOOL } from '../core/plans-jira-context.ts';
 import { TODO_ESTIMATE_MAX, TODO_PRIORITIES, type TodoToolDefinition } from '../core/todos.ts';
 import type { AgentApi, ApiAnswer, ToolInput } from './sb-mcp.ts';
@@ -78,6 +79,8 @@ export async function planCreate(api: AgentApi, input: ToolInput): Promise<CallT
   if (input['max_concurrency'] !== undefined) body['maxConcurrency'] = input['max_concurrency'];
   if (input['usage_threshold'] !== undefined) body['usageThreshold'] = input['usage_threshold'];
   if (Object.keys(answers).length > 0) body['answers'] = answers;
+  // D195: the interview record (the server refuses the call without one, unless the developer chose Skip interview).
+  if (input['interview'] !== undefined) body['interview'] = input['interview'];
   return request(api, 'POST', '/agent/v1/plans', body, (answer) => {
     if (!isPlan(answer)) return textResult('Switchboard did not answer with the plan.', true);
     if (answer.targetBranch === null) {
@@ -289,6 +292,40 @@ export async function planSetNotes(api: AgentApi, input: ToolInput): Promise<Cal
   });
 }
 
+/**
+ * D195 · `plan_answer_step` (the plan's head dev only): answers a step's question or needs-you stop
+ * (`POST /agent/v1/plans/{id}/head-dev/answers`); the answer goes to the step and into the plan's notes.
+ */
+export async function planAnswerStep(api: AgentApi, input: ToolInput): Promise<CallToolResult> {
+  const id = planIdOf(input);
+  if (id === '') return textResult(NEED_PLAN_ID, true);
+  const questionId = typeof input['question_id'] === 'string' ? input['question_id'].trim() : '';
+  if (questionId === '') return textResult("Give question_id: the id from Switchboard's message.", true);
+  const raw = input['answers'];
+  const answers = typeof raw === 'string' ? [raw] : Array.isArray(raw) ? raw.filter((entry): entry is string => typeof entry === 'string') : [];
+  if (answers.length === 0) return textResult('Give answers: one per question, in order (or one reply for a stopped step).', true);
+  const source = typeof input['source'] === 'string' ? input['source'].trim() : '';
+  if (source === '') return textResult('Give source: where the answer comes from. If you cannot name one, ask the developer first.', true);
+  const body = { questionId, answers, source, fromDeveloper: input['from_developer'] === true };
+  return request(api, 'POST', planRoute(id, '/head-dev/answers'), body, (answer) => {
+    const answered = record(record(answer)['answered']);
+    const step = typeof answered['step'] === 'string' ? answered['step'] : 'the step';
+    const how = answered['kind'] === 'needs-you' ? `Sent your reply to ${step}'s agent` : `Answered ${step}'s question`;
+    const notes = answered['notes'] === false ? " (the plan's notes could not take it: tell the developer)" : "; it is in the plan's notes now";
+    return textResult(`${how}${notes}.`);
+  });
+}
+
+/** D195 · `plan_record_interview`: the interview held after the plan was made (`POST /agent/v1/plans/{id}/interview`). */
+export async function planRecordInterview(api: AgentApi, input: ToolInput): Promise<CallToolResult> {
+  const id = planIdOf(input);
+  if (id === '') return textResult(NEED_PLAN_ID, true);
+  if (!Array.isArray(input['interview']) || input['interview'].length === 0) return textResult("Give interview: [{ question, answer }] with the developer's answers.", true);
+  return request(api, 'POST', planRoute(id, '/interview'), { interview: input['interview'] }, (answer) =>
+    isPlan(answer) ? textResult(`Recorded ${input['interview'] instanceof Array ? input['interview'].length : 0} answer(s): they are in the plan's notes and the head dev has them.\n\n${planStatusText(answer)}`) : textResult('Switchboard did not answer with the plan.', true),
+  );
+}
+
 /** "the 2 running go on" / "the running one goes on" / "nothing is running". */
 function runningText(plan: Plan): string {
   const running = plan.items.filter((item) => item.state === 'running').length;
@@ -385,6 +422,11 @@ const field = {
   text: (name: string, key: string) => z.string().describe(about(name, key)).optional(),
 };
 
+/** D195: an interview record field (`[{ question, answer }]`). */
+function interviewSchema(description: string) {
+  return z.array(z.object({ question: z.string(), answer: z.string() })).max(PLAN_INTERVIEW_ENTRIES_MAX).describe(description).optional();
+}
+
 /** Runs the calls one at a time, in the order they came. */
 function inOrder(): <T>(work: () => Promise<T>) => Promise<T> {
   let tail: Promise<unknown> = Promise.resolve();
@@ -416,6 +458,7 @@ export function registerPlanTools(server: McpServer, api: AgentApi): void {
         mode: z.enum(['single', 'orchestrator']).describe(about('plan_create', 'mode')).optional(),
         phase: z.enum(['ui-first', 'integration']).describe(about('plan_create', 'phase')).optional(),
         notes: field.text('plan_create', 'notes'),
+        interview: interviewSchema(about('plan_create', 'interview')),
       }),
       annotations: { title: planCreateTool.annotations.title, readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
@@ -607,6 +650,38 @@ export function registerPlanTools(server: McpServer, api: AgentApi): void {
       annotations: { title: setNotesTool.annotations.title, readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     (input) => serial(() => planSetNotes(api, input)),
+  );
+  // D195: the head dev answers a step's ask; the interview recorded after the plan was made.
+  const answerTool = tool('plan_answer_step');
+  server.registerTool(
+    'plan_answer_step',
+    {
+      title: answerTool.annotations.title,
+      description: answerTool.description,
+      inputSchema: inputSchema('plan_answer_step', {
+        plan_id: field.text('plan_answer_step', 'plan_id'),
+        question_id: field.text('plan_answer_step', 'question_id'),
+        answers: strings('plan_answer_step', 'answers'),
+        source: field.text('plan_answer_step', 'source'),
+        from_developer: z.boolean().describe(about('plan_answer_step', 'from_developer')).optional(),
+      }),
+      annotations: { title: answerTool.annotations.title, readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    (input) => serial(() => planAnswerStep(api, input)),
+  );
+  const interviewTool = tool('plan_record_interview');
+  server.registerTool(
+    'plan_record_interview',
+    {
+      title: interviewTool.annotations.title,
+      description: interviewTool.description,
+      inputSchema: inputSchema('plan_record_interview', {
+        plan_id: field.text('plan_record_interview', 'plan_id'),
+        interview: interviewSchema(about('plan_record_interview', 'interview')),
+      }),
+      annotations: { title: interviewTool.annotations.title, readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    (input) => serial(() => planRecordInterview(api, input)),
   );
   // D99-Jira-q1: proposals only (src/core/plans-jira.ts).
   const proposeSchema = PLAN_PROPOSE_TOOL.inputSchema;

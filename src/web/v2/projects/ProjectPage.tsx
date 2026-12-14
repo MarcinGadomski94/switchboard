@@ -14,6 +14,8 @@ import { CancelProjectDialog, DeleteProjectDialog, EditStepDialog, JiraSyncDialo
 import { JiraSection, ProposalsBlock } from './JiraSection.tsx';
 import { useProjectPins } from '../shared/project-pins.ts';
 import { timeAgo } from '../shared/time.ts';
+import { useOpenAgent } from '../shared/open-agent.ts';
+import { headDevAnsweredCount, headDevCard, headDevLogRows } from './project-model.ts';
 import { PHONE_PROJECT_VIEWS, PROJECT_VIEWS, type ProjectView, agentsCombine, jiraTag, modeOptions, needsProtectedAck, projectCounts, projectNotesHref, protectedAckText, readPhoneProjectView, readProjectView, remoteBlock, restartableSteps, timeLeft, timeLeftDetail, timeLeftTitle } from './project-model.ts';
 import { useProject } from './useProject.ts';
 import { useStepActions } from './useStepActions.ts';
@@ -110,6 +112,11 @@ function ProjectBody({ plan, jira, proposals, todos, put, reload }: { readonly p
   const sessions = useSessionListOf();
   const notesHref = projectNotesHref(plan, sessions.data ?? []);
   const pins = useProjectPins();
+  // D195: the project's head dev and the questions it answered.
+  const headDev = headDevCard(plan);
+  const headDevRows = headDevLogRows(plan);
+  const headDevAnswered = headDevAnsweredCount(plan);
+  const openAgent = useOpenAgent();
 
   const setView = (next: ProjectView): void => {
     if (phone) setPhoneChoice(next);
@@ -134,6 +141,24 @@ function ProjectBody({ plan, jira, proposals, todos, put, reload }: { readonly p
     try {
       put(await plansApi.setMode(plan.id, next, plan.allowProtectedTarget ? { allowProtectedTarget: true } : {}));
       toast({ text: `${PROJECT_WORDS.whoApproves}: ${MODE_LABELS[next]}.` });
+    } catch (e) {
+      toast({ text: refusalText(e), tone: 'error' });
+    }
+  };
+
+  // D195: "Questions go to the head dev".
+  const changeHeadDevRouting = async (on: boolean): Promise<void> => {
+    try {
+      put(await plansApi.update(plan.id, { headDevRouting: on }));
+      toast({ text: on ? PROJECT_WORDS.headDevSwitchOn : PROJECT_WORDS.headDevSwitchOff });
+    } catch (e) {
+      toast({ text: refusalText(e), tone: 'error' });
+    }
+  };
+
+  const restartHeadDev = async (): Promise<void> => {
+    try {
+      put(await plansApi.restartHeadDev(plan.id));
     } catch (e) {
       toast({ text: refusalText(e), tone: 'error' });
     }
@@ -338,6 +363,13 @@ function ProjectBody({ plan, jira, proposals, todos, put, reload }: { readonly p
             New steps wait: {plan.held}
           </div>
         ) : null}
+        {headDev && !finished ? (
+          <div className="v2-row v2-p-wrap v2-p-ack-row">
+            <span data-tour="v2-project-head-dev-switch" style={{ display: 'inline-flex' }}>
+              <Checkbox plain label={PROJECT_WORDS.headDevSwitch} checked={headDev.routing} disabled={blocked !== null} onChange={(event) => void changeHeadDevRouting(event.currentTarget.checked)} data-testid="v2-project-head-dev-switch" />
+            </span>
+          </div>
+        ) : null}
         {waitingRepos.length > 0 ? (
           <div className="v2-p-note" data-testid="v2-project-pick">
             <Icon name="folder" size="s" />
@@ -366,6 +398,53 @@ function ProjectBody({ plan, jira, proposals, todos, put, reload }: { readonly p
       <div role="region" aria-label={`${PROJECT_WORDS[view]} view`} data-testid="v2-project-view" data-view={view}>
         {view === 'steps' ? <StepsView {...viewProps} /> : view === 'board' ? <BoardView {...viewProps} /> : view === 'graph' ? <GraphView {...viewProps} /> : <TimelineView {...viewProps} />}
       </div>
+
+      {headDev ? (
+        <section className="v2-card v2-p-know" aria-label={PROJECT_WORDS.headDev} data-testid="v2-project-head-dev" data-status={headDev.status} data-tour="v2-project-head-dev">
+          <Icon name="chat" size="s" />
+          <b>{PROJECT_WORDS.headDev}</b>
+          <span className="v2-muted v2-p-know-text" data-testid="v2-project-head-dev-status">
+            {headDev.statusText}
+            {headDev.heldText ? ` · ${headDev.heldText}` : ''}
+            {headDev.problem ? ` · ${headDev.problem}` : ''}
+          </span>
+          <span className="v2-grow" />
+          {headDev.canRestart ? (
+            <Button size="sm" onClick={() => void restartHeadDev()} data-testid="v2-project-head-dev-restart">
+              {PROJECT_WORDS.headDevRestart}
+            </Button>
+          ) : null}
+          {headDev.canOpen && headDev.openId ? (
+            <Button size="sm" onClick={() => openAgent(headDev.openId as string)} data-testid="v2-project-head-dev-open">
+              {PROJECT_WORDS.headDevOpen}
+            </Button>
+          ) : null}
+        </section>
+      ) : null}
+
+      {headDevRows.length > 0 ? (
+        <section className="v2-card v2-p-activity" aria-label={PROJECT_WORDS.questionsAnswered(headDevAnswered)} data-testid="v2-project-head-dev-log">
+          <details>
+            <summary className="v2-p-subhead">{PROJECT_WORDS.questionsAnswered(headDevAnswered)}</summary>
+            <ul className="v2-p-jira-activity">
+              {headDevRows.map((row) => (
+                <li key={row.id} data-testid="v2-project-head-dev-log-row">
+                  <span className="v2-muted v2-mono">{timeAgo(row.at)}</span>
+                  <span>
+                    <b>{row.step}</b>: {row.question}
+                    {row.answer !== '' ? ` → ${row.answer}` : ''}
+                    <span className="v2-muted">
+                      {' '}
+                      ({row.who}
+                      {row.source ? `; source: ${row.source}` : ''})
+                    </span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </details>
+        </section>
+      ) : null}
 
       {isJira && jiraNow ? <JiraSection plan={plan} state={jiraNow} onRefreshed={setJiraState} /> : null}
 

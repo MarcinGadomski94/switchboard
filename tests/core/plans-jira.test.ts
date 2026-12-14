@@ -140,7 +140,8 @@ describe('2026-12-11 · the interview ask after a Jira import', () => {
     expect(text).toContain('plan_jira_context with plan_id p1');
     expect(text).toContain('AskUserQuestion where it fits, at most 4 questions per card');
     expect(text).toContain('ask follow-ups until nothing is open');
-    expect(text).toContain('plan_set_notes (plan_id p1, append: true');
+    expect(text).toContain('plan_record_interview once (plan_id p1');
+    expect(text).toContain('given to the head dev');
     expect(text).toContain('todo_update');
     expect(text).toContain('tell the developer the plan is ready to start');
     expect(text.endsWith('Do not start the plan or any work yourself.')).toBe(true);

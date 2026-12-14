@@ -3,11 +3,15 @@ import { turnWaits } from '../../core/derive/turn-status.ts';
 import { isRemoteId } from '../../core/peers.ts';
 import type { HubBus, HubMessage } from '../hub/bus.ts';
 import type { SystemItemService } from './system-items.ts';
+// Plans (D99) hook (D195): a plan step's needs-you stop goes to the plan's head dev.
+import { plansRouteTurnWait } from '../plans/hooks.ts';
 
 /** Options of {@link TurnWaitingInbox}. */
 export interface TurnWaitingInboxOptions {
   readonly bus: HubBus;
   readonly systemItems: Pick<SystemItemService, 'turnWaitingNotice' | 'closeTurnWaitingNotices' | 'openTurnWaitingNotices'>;
+  /** D195: the main store (the Plans hook routes a plan step's needs-you stop to its head dev); absent: never routed. */
+  readonly store?: object;
   readonly onError?: (error: unknown) => void;
 }
 
@@ -85,6 +89,11 @@ export class TurnWaitingInbox {
         this.#open.delete(session.id);
       }
       if (key !== null && notice !== null && current !== key) {
+        // D195 (Plans hook): a plan step's needs-you stop goes to its head dev: no item here (Plans raises it if the head dev gives it back).
+        if (this.#options.store && (await plansRouteTurnWait(this.#options.store, { sessionId: session.id, at: notice.at, ask: notice.ask === '' ? null : notice.ask }))) {
+          this.#open.set(session.id, key);
+          return;
+        }
         await this.#options.systemItems.turnWaitingNotice({
           sessionId: session.id,
           title: `Waiting for you: ${sessionTitle(session)}`,

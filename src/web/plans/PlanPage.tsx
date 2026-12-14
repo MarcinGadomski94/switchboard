@@ -384,6 +384,13 @@ export function PlanPage({ planId }: { readonly planId: string }) {
               Own account
             </button>
           ) : null}
+          {plan.headDev?.sessionId && !remote ? (
+            // D195: the plan's head dev (answers the steps' questions); its chat.
+            <Link to={{ view: 'session', id: plan.headDev.sessionId, tab: 'chat' }} className="sb-button sb-plan-chip sb-plan-chip--button" data-testid="plan-head-dev" title={`Questions go to the head dev: ${plan.headDev.routing ? 'on' : 'off'}`}>
+              Head dev · {plan.headDev.status}
+              {plan.headDev.held > 0 ? ` · ${plan.headDev.held} waiting` : ''}
+            </Link>
+          ) : null}
           <button type="button" className="sb-button sb-plan-chip sb-plan-chip--button" data-testid="plan-critical-chip" aria-pressed={critical} data-on={critical || undefined} onClick={() => setCritical(!critical)}>
             Critical path {critical ? 'on' : 'off'}
           </button>

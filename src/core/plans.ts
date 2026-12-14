@@ -11,6 +11,7 @@ import type { Coordination, Phase, SessionMode, SessionStatus, WorkType } from '
 import type { PrChecks, PrChecksState } from './ci.ts';
 import { todoFinishLine, todoHasPlan, type TodoToolDefinition } from './todos.ts';
 import type { BackgroundTask } from './api.ts';
+import { PLAN_INTERVIEW_ENTRIES_MAX, type PlanHeadDevEntry, type PlanHeadDevView } from './plan-head-dev.ts';
 import { BACKGROUND_SHELL_WAIT_MS, isLongRunningCommand, isShellTask } from './derive/background.ts';
 
 // ── enumerations ──────────────────────────────────────────────────────────
@@ -193,7 +194,7 @@ export interface PlanSidebarFolderRef {
  * D151: the kinds of a project's activity line (`runs-folder`: its runs folder was moved; D159
  * `agent-edit`: an agent that is not the plan's source changed it).
  */
-export type PlanActivityKind = 'runs-folder' | 'agent-edit' | 'settings';
+export type PlanActivityKind = 'runs-folder' | 'agent-edit' | 'settings' | 'head-dev';
 
 /** 2026-12-09: the activity line of an agent's pause or resume ("Paused by <agent>"). */
 export function pausedByText(action: 'pause' | 'resume', by: string): string {
@@ -302,6 +303,8 @@ export interface PlanItem {
   readonly doneAt: string | null;
   /** Its history, oldest first (at most {@link PLAN_ITEM_SPANS_MAX}, the newest); additive. */
   readonly spans: readonly PlanItemSpan[];
+  /** D195 (additive): its question or needs-you stop waits on the plan's head dev ("Asked the head dev"); absent = no. */
+  readonly askedHeadDev?: boolean;
   /**
    * D120: a `stopped` item: since when its session has been idle with its todo open (its {@link reason}
    * is the agent's last message, cut); `null` otherwise. Additive: absent from older machines.
@@ -432,6 +435,13 @@ export interface Plan {
    * machine's older Switchboard) = none.
    */
   readonly activity?: readonly PlanActivityLine[];
+  /**
+   * D195 (additive): the plan's head dev (its session, the "Questions go to the head dev" switch, what
+   * it does now). Absent: a plan done or cancelled before D195, or a paired machine's older Switchboard.
+   */
+  readonly headDev?: PlanHeadDevView;
+  /** D195 (additive): the asks the head dev got, newest first (the "Questions answered" log). */
+  readonly headDevLog?: readonly PlanHeadDevEntry[];
   /** Why new starts are held right now (paused, an account above the usage threshold); `null` = not held. */
   readonly held: string | null;
   /** Why Switchboard paused the plan ({@link PLANS_OFF_REASON}); `null` = the developer paused it, or it is not paused. */
@@ -1263,7 +1273,7 @@ export const PLAN_TOOLS: readonly TodoToolDefinition[] = [
   {
     name: 'plan_create',
     description:
-      "Create a plan (a draft): todo items of this session grouped into a dependency graph that Switchboard runs by itself, each item in its own session (and worktree, in a git repository), with up to max_concurrency running at once. Plans are for anything: the tasks of an epic merged into a feature branch, work merged straight into dev or main, or work with no merge at all (research, docs elsewhere, ops tasks, agents that push on their own). Give a title and, optionally, the target branch: the branch every item's work is merged into (e.g. the epic's feature branch feature/PROJ-100-acme-epic; dev, main, master or the default branch are allowed too, but agents merging into one needs the developer's acknowledgement at plan_start). Leave target_branch out (or give \"none\") for a plan without a merge step: an item is done when its agent marks its todo done. Then add items with plan_add_item, order them with plan_add_dependency, check with plan_status, and start it with plan_start after asking the developer for the merge mode. Returns the plan id. When the developer asks to change a plan that exists already, never create a new one: find it with plan_list and change it with the plan tools.",
+      "Create a plan (a draft): todo items of this session grouped into a dependency graph that Switchboard runs by itself, each item in its own session (and worktree, in a git repository), with up to max_concurrency running at once. Plans are for anything: the tasks of an epic merged into a feature branch, work merged straight into dev or main, or work with no merge at all (research, docs elsewhere, ops tasks, agents that push on their own). Give a title and, optionally, the target branch: the branch every item's work is merged into (e.g. the epic's feature branch feature/PROJ-100-acme-epic; dev, main, master or the default branch are allowed too, but agents merging into one needs the developer's acknowledgement at plan_start). Leave target_branch out (or give \"none\") for a plan without a merge step: an item is done when its agent marks its todo done. Then add items with plan_add_item, order them with plan_add_dependency, check with plan_status, and start it with plan_start after asking the developer for the merge mode. Returns the plan id. When the developer asks to change a plan that exists already, never create a new one: find it with plan_list and change it with the plan tools. BEFORE calling it, interview the developer (D195): ask everything the items' agents will need to finish without them (requirements, decisions, edge cases, test data and environments, access, what done means) and pass the questions and answers as interview; the call is refused without it. Every plan gets a head dev: an agent that answers the steps' questions from what is known and asks the developer the rest.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -1277,6 +1287,21 @@ export const PLAN_TOOLS: readonly TodoToolDefinition[] = [
         mode: { type: 'string', enum: ['single', 'orchestrator'], description: "Workspace start answer for every item's session; default this session's." },
         phase: { type: 'string', enum: ['ui-first', 'integration'], description: "Workspace start answer for every item's session; default this session's." },
         notes: { type: 'string', description: "Extra notes added to every item's brief, e.g. a testing carve-out." },
+        interview: {
+          type: 'array',
+          maxItems: PLAN_INTERVIEW_ENTRIES_MAX,
+          description:
+            "Required (D195): the interview you held with the developer BEFORE making the plan: every question you asked and the developer's answer, verbatim or faithfully summarised (never your own guess). It starts the plan's notes and is given to the plan's head dev. Without it the call is refused and the developer is asked to choose; only the developer can let you skip it.",
+          items: {
+            type: 'object',
+            properties: {
+              question: { type: 'string', description: 'The question you asked the developer.' },
+              answer: { type: 'string', description: "The developer's answer." },
+            },
+            required: ['question', 'answer'],
+            additionalProperties: false,
+          },
+        },
       },
       required: ['title'],
       additionalProperties: false,
@@ -1490,6 +1515,52 @@ export const PLAN_TOOLS: readonly TodoToolDefinition[] = [
       additionalProperties: false,
     },
     annotations: { title: "Set a plan's notes", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  {
+    name: 'plan_answer_step',
+    description:
+      "Head dev only (D195): answer a plan step's question, or a step that stopped waiting for the developer, that Switchboard sent you (the message names the plan, the step and its question_id). Answer only from what is explicitly known and give its source; when anything would need an assumption, ask the developer in your own chat first (AskUserQuestion) and pass from_developer: true. For a question, give one answer per question in order (an option's label, several labels joined with \", \" for a multi-select question, or your own text); for a stopped step, one reply: Switchboard sends it to the step's agent. Every answer is appended to the plan's notes.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        plan_id: PLAN_ID,
+        question_id: { type: 'string', description: 'The question_id from Switchboard\'s message (e.g. q1a2b3c4d).' },
+        answers: { type: 'array', items: { type: 'string' }, description: "One answer per question, in the message's order (an option's label or your own text); for a stopped step, one reply." },
+        source: { type: 'string', description: 'Where the answer comes from: "plan notes: …", "interview: …", "ticket PROJ-12 …", "code: path:line", or "developer, in my chat".' },
+        from_developer: { type: 'boolean', description: 'true when the developer gave this answer (in your chat). Default false.' },
+      },
+      required: ['plan_id', 'question_id', 'answers', 'source'],
+      additionalProperties: false,
+    },
+    annotations: { title: "Answer a plan step's question", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  {
+    name: 'plan_record_interview',
+    description:
+      "Record the interview you held with the developer about a plan that exists already (for example after a Jira import): every question you asked and the developer's answer. It is appended to the plan's notes (every step's brief) and given to the plan's head dev, who answers the steps' questions from it. Only what the developer said; never your own guess.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        plan_id: PLAN_ID,
+        interview: {
+          type: 'array',
+          maxItems: PLAN_INTERVIEW_ENTRIES_MAX,
+          description: "The questions and the developer's answers.",
+          items: {
+            type: 'object',
+            properties: {
+              question: { type: 'string', description: 'The question you asked the developer.' },
+              answer: { type: 'string', description: "The developer's answer." },
+            },
+            required: ['question', 'answer'],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ['plan_id', 'interview'],
+      additionalProperties: false,
+    },
+    annotations: { title: "Record a plan's interview", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
 ];
 

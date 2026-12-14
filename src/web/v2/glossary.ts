@@ -2082,6 +2082,26 @@ export const PROJECT_WORDS = {
   whatAgentsKnow: 'What agents know',
   whatAgentsKnowText: 'Notes are scoped to a folder, a code project or a teammate, so every project there shares them.',
   openNotes: 'Open notes',
+  // D195 · the head dev
+  headDev: 'Head dev',
+  headDevSwitch: 'Questions go to the head dev',
+  headDevSwitchOn: 'Steps’ questions now go to the head dev.',
+  headDevSwitchOff: 'Steps’ questions now come to you.',
+  headDevOpen: 'Open chat',
+  headDevRestart: 'Start again',
+  headDevStatus: {
+    off: 'Off: steps’ questions come to you',
+    starting: 'Starting…',
+    idle: 'Waiting for the steps’ questions',
+    working: 'Working on a step’s question',
+    'asking-you': 'Asking you (in its chat)',
+    gone: 'Stopped: steps’ questions come to you',
+  },
+  headDevHeld: (n: number): string => `${n} question${n === 1 ? '' : 's'} waiting on it`,
+  questionsAnswered: (n: number): string => `Questions answered (${n})`,
+  answeredByYou: 'you answered',
+  answeredByHeadDev: 'head dev',
+  backToYou: 'came to you',
 } as const;
 
 /** The v2 Project graph's words (`projects/GraphView.tsx`, Fixes after 2.0 → *The Project graph, redrawn*). */

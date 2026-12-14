@@ -367,7 +367,7 @@ describe('D115 follow-ups · the repositories ask goes out by itself and never s
     const source = await startSession(r, r.workspaceFolder, 'source');
     const tools = await helper(helperApi(r, source.id));
     try {
-      const created = await tools.callTool('plan_create', { title: 'Acme checkout', target_branch: 'feature/PROJ-10-acme-checkout', base_branch: 'main' });
+      const created = await tools.callTool('plan_create', { title: 'Acme checkout', target_branch: 'feature/PROJ-10-acme-checkout', base_branch: 'main', interview: [{ question: 'What does done mean?', answer: 'The todos are done.' }] });
       expect(created.isError, created.text).toBe(false);
       expect(created.text).toContain('picked per item, by you');
       expect(created.text).toMatch(/solutions you can pick from: [^.]*web-front/);

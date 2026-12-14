@@ -311,7 +311,7 @@ export const PEER_API_ALLOW: ReadonlyArray<readonly [method: string, path: RegEx
   ['POST', /^\/api\/plans$/],
   ['PUT', /^\/api\/plans\/[^/]+(?:\/(?:mode|holds|items\/[^/]+))?$/],
   ['DELETE', /^\/api\/plans\/[^/]+(?:\/items\/[^/]+|\/edges\/[^/]+\/[^/]+)?$/],
-  ['POST', /^\/api\/plans\/[^/]+\/(?:items|edges|start|pause|resume|cancel)$/],
+  ['POST', /^\/api\/plans\/[^/]+\/(?:items|edges|start|pause|resume|cancel|head-dev)$/],
   ['POST', /^\/api\/plans\/[^/]+\/items\/[^/]+\/(?:retry|done|reopen|merge|open-pr|send-back)$/],
   // Team (D100) hook (docs/team.md → Sync): the team exchange, and acting on a member on the machine that runs it
   // (adopt one of its sessions, edit, pause / resume, return, remove, move, approve its requests, hand-offs).

@@ -466,7 +466,7 @@ describe('D99 · a plan on the real path', () => {
   it('the MCP tools: a plan without a target (plan_start without a mode is none); its items finish when their todos are done, with no PR or merge', async () => {
     const r = await setup();
     const api = helperApi(r.source.id);
-    const created = await planCreate(api, { title: 'Research' });
+    const created = await planCreate(api, { title: 'Research', interview: [{ question: 'What does done mean?', answer: 'The todos are done.' }] });
     const text = (created.content[0] as { text: string }).text;
     expect(created.isError, text).toBeFalsy();
     expect(text).toContain('without a target branch');
@@ -501,7 +501,7 @@ describe('D99 · a plan on the real path', () => {
   it('the MCP tools: an agent mode into the default branch needs allow_protected_target; the plan stores the acknowledgement', async () => {
     const r = await setup();
     const api = helperApi(r.source.id);
-    const created = await planCreate(api, { title: 'Hotfixes', target_branch: 'main', base_branch: 'main' });
+    const created = await planCreate(api, { title: 'Hotfixes', target_branch: 'main', base_branch: 'main', interview: [{ question: 'What does done mean?', answer: 'The todos are done.' }] });
     const id = /\[([0-9a-f]+)\]/.exec((created.content[0] as { text: string }).text)?.[1] as string;
     await planAddItem(api, { plan_id: id, title: 'Fix the footer' });
     const refused = await planStart(api, { plan_id: id, merge_mode: 'agents' });

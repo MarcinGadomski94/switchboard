@@ -50,6 +50,11 @@ type Control = 'start' | 'pause' | 'resume' | 'cancel';
  * are picked per item, `POST /agent/v1/plans` and an item added without solutions also answer
  * `solutionChoices` (the workspace's writable solutions).
  *
+ * D195: `POST /agent/v1/plans` needs an interview record (or the developer's Skip interview; else 422
+ * `interview-required`); `POST /agent/v1/plans/{planId}/head-dev/answers` (the plan's head dev only,
+ * `plan_answer_step`), `POST /agent/v1/plans/{planId}/interview` (`plan_record_interview`); the UI's
+ * `PUT /api/plans/{id}` takes `headDevRouting`, and `POST /api/plans/{id}/head-dev` starts a gone head dev again.
+ *
  * D132: always on since 2.0 (no switch; `GET /api/plans/state` answers `enabled: true`); while
  * `plans.db` is broken, every route but the state answers 503 `plans-unavailable`. Registered by `installPlans` (`install.ts`), the one hook in `app.ts`.
  */
@@ -139,6 +144,15 @@ export async function registerPlanRoutes(app: FastifyInstance, plans: PlanServic
     });
   }
 
+  // D195: start the plan's head dev again (it is gone) → `Plan`.
+  app.post<{ Params: { id: string } }>('/api/plans/:id/head-dev', async (request, reply) => {
+    try {
+      return await plans.restartHeadDev(request.params.id);
+    } catch (error) {
+      return sendPlanError(reply, error);
+    }
+  });
+
   // D139: every stopped step of a plan starts again → `{ plan, restarted, waiting }`.
   app.post<{ Params: { id: string } }>('/api/plans/:id/restart-stopped', async (request, reply) => {
     try {
@@ -220,7 +234,8 @@ export async function registerPlanRoutes(app: FastifyInstance, plans: PlanServic
 
   app.post('/agent/v1/plans', { bodyLimit: TODO_BODY_MAX }, async (request, reply) => {
     try {
-      const plan = await plans.create({ ...body(request), sourceSessionId: agentSession(request) });
+      // D195: the interview gate (an interview record, or the developer's Skip interview), then the plan and its head dev.
+      const plan = await plans.agentCreate(agentSession(request), body(request));
       // D115 follow-ups: a plan whose agent picks each item's repositories names the workspace's solutions (the tool's answer tells the agent).
       return reply.code(201).send(plan.reposPerItem === true ? { ...plan, solutionChoices: await plans.solutionChoices(plan.id) } : plan);
     } catch (error) {
@@ -357,6 +372,26 @@ export async function registerPlanRoutes(app: FastifyInstance, plans: PlanServic
       await plans.agentPlan(session, request.params.planId);
       const who = (await plans.agentName(session)) ?? 'an agent';
       return await plans.setNotes(request.params.planId, request.body, who);
+    } catch (error) {
+      return sendPlanError(reply, error);
+    }
+  });
+
+  // D195 (plan_answer_step): the plan's head dev answers a step's held ask (403 for any other session).
+  app.post<{ Params: { planId: string } }>('/agent/v1/plans/:planId/head-dev/answers', async (request, reply) => {
+    try {
+      await plans.agentPlan(agentSession(request), request.params.planId);
+      return await plans.answerStep(agentSession(request), request.params.planId, request.body);
+    } catch (error) {
+      return sendPlanError(reply, error);
+    }
+  });
+
+  // D195 (plan_record_interview): the interview record made after the plan (a Jira import's), by any agent (D159).
+  app.post<{ Params: { planId: string } }>('/agent/v1/plans/:planId/interview', { bodyLimit: TODO_BODY_MAX }, async (request, reply) => {
+    try {
+      await plans.agentPlan(agentSession(request), request.params.planId);
+      return await plans.recordInterview(agentSession(request), request.params.planId, request.body);
     } catch (error) {
       return sendPlanError(reply, error);
     }

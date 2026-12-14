@@ -15,7 +15,7 @@ import type { HubBus } from '../hub/bus.ts';
 import { WorktreeError } from '../worktrees/manager.ts';
 import { inboxCount, inboxChangedPayload, sessionBranches } from './wire.ts';
 // Plans (D99) hook (D102): the "Ready to merge" item's Merge.
-import { plansInboxAskRepos, plansInboxMerge } from '../plans/hooks.ts';
+import { plansInboxAskRepos, plansInboxMerge, plansInboxSkipInterview } from '../plans/hooks.ts';
 // Project memory (D107) hook: a moved member's memory copy, Retry / Keep on this PC (docs/memory-removal.md).
 import { MEMORY_COPY_KEEP, MEMORY_COPY_RETRY, memoryInboxAction } from '../memory/hooks.ts';
 
@@ -58,6 +58,19 @@ export const PLAN_PICK_REPOS_ACTIONS: readonly InboxAction[] = [
 export const PLAN_STOPPED = 'plan-stopped';
 export const PLAN_STOPPED_ACTIONS: readonly InboxAction[] = [
   { id: 'open-session', label: 'Open session' },
+  { id: 'dismiss', label: 'Dismiss' },
+];
+
+/**
+ * D195: kind of the "Interview first" item: an agent's plan_create was refused for want of an
+ * interview record; **Skip interview** lets that agent's next plan_create through without one (once,
+ * only the developer can), **Open chat** is a link to the agent, **Dismiss**.
+ */
+export const PLAN_INTERVIEW = 'plan-interview';
+export const PLAN_SKIP_INTERVIEW = 'plan-skip-interview';
+export const PLAN_INTERVIEW_ACTIONS: readonly InboxAction[] = [
+  { id: PLAN_SKIP_INTERVIEW, label: 'Skip interview' },
+  { id: 'open-session', label: 'Open chat' },
   { id: 'dismiss', label: 'Dismiss' },
 ];
 
@@ -925,6 +938,51 @@ export class SystemItemService {
   }
 
   /**
+   * Plans (D99) hook (D195, `docs/plans.md` → *The interview before a plan (D195)*): "Interview first:
+   * <agent> wants to make a plan", raised when an agent's plan_create came without an interview
+   * record: **Skip interview** (the plans hook lets that agent's next plan_create through, once),
+   * **Open chat**, **Dismiss**. One open per agent (a refusal while one is open raises nothing).
+   * @returns the new item, or `null` when one is open for that agent.
+   */
+  async planInterviewNotice(input: { readonly sessionId: string; readonly title: string; readonly detail: string }): Promise<SystemItemRecord | null> {
+    for (const item of await this.#store.systemItems.list(['open'])) if (item.kind === PLAN_INTERVIEW && item.sessionId === input.sessionId) return null;
+    const dedupe = `plan-interview:${input.sessionId}:${Date.now()}`;
+    const created = await this.#store.systemItems.createOnceByPayload(
+      {
+        kind: PLAN_INTERVIEW,
+        source: 'plans',
+        status: 'need',
+        title: input.title,
+        detail: input.detail,
+        branches: [],
+        actions: PLAN_INTERVIEW_ACTIONS.map((action) => ({ id: action.id, label: action.label })),
+        sessionId: input.sessionId,
+        payload: { dedupe },
+      },
+      'dedupe',
+      dedupe,
+    );
+    if (created) await this.#publishInbox();
+    return created;
+  }
+
+  /** D195: closes agent `sessionId`'s open "Interview first" items with `outcome` (it made its plan). */
+  async closePlanInterviewNotices(sessionId: string, outcome: string): Promise<number> {
+    let closed = 0;
+    for (const item of await this.#store.systemItems.list(['open'])) {
+      if (item.kind !== PLAN_INTERVIEW || item.sessionId !== sessionId) continue;
+      try {
+        await this.#store.systemItems.close(item.id, outcome);
+        closed += 1;
+      } catch (error) {
+        if (!(error instanceof StoreError && error.code === 'conflict')) throw error;
+      }
+    }
+    if (closed > 0) await this.#publishInbox();
+    return closed;
+  }
+
+  /**
    * Plans (D99) hook (D149, `docs/plans.md` → *Merge modes*): "Done without merging: <item> (<plan>)",
    * an agents-mode item done with its work not merged into the target: **Open session**, **Open PR**
    * (with a PR: `payload.url`) and **Dismiss**. Once per `dedupe`; information only (the item is done).
@@ -1378,6 +1436,13 @@ export class SystemItemService {
       const planId = isPayload(item.payload) ? item.payload['planId'] : null;
       if (typeof planId !== 'string') throw new SystemItemError('gone', 'the plan is no longer known');
       const refused = await plansInboxAskRepos(this.#store, planId);
+      if (refused !== null) throw new SystemItemError('refused', refused);
+      return;
+    }
+    // D195: Skip interview lets the agent's next plan_create through without an interview record (only the developer can).
+    if (item.kind === PLAN_INTERVIEW && action === PLAN_SKIP_INTERVIEW) {
+      if (!item.sessionId) throw new SystemItemError('gone', 'the agent is no longer known');
+      const refused = await plansInboxSkipInterview(this.#store, item.sessionId);
       if (refused !== null) throw new SystemItemError('refused', refused);
       return;
     }

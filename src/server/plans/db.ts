@@ -3,6 +3,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { openDatabase } from '../db/database.ts';
 import { type Migration, makeMigration, migrate } from '../db/migrate.ts';
 import { PlanRepository } from './repo.ts';
+import { HeadDevRepository } from './head-dev-repo.ts';
 
 /**
  * D99 · Plans' own SQLite file (`docs/plans.md` → *Storage*): `<dataDir>/plans.db`,
@@ -185,6 +186,59 @@ CREATE TABLE plan_activity (
 CREATE INDEX plan_activity_plan ON plan_activity (plan_id, id);
 `,
   ),
+  makeMigration(
+    8,
+    'plan_head_devs',
+    `-- D195 (docs/plans.md → The head dev (D195)): a plan's head dev, the asks it got, and the developer's Skip interview.
+-- plan_head_devs: one row per plan that has (or gets) a head dev; a plan without a row has none (done or cancelled before D195).
+--   session_id  the head dev's session (switchboard.db), NULL until it was started.
+--   routing     1 = "Questions go to the head dev" (a step's questions and needs-you stops go to it), 0 = to the developer.
+--   interview   JSON [{question, answer}]: the interview record (plan_create's, or recorded later), NULL = none.
+--   catch_up    1 = the plan existed before D195: the head dev's first message is the catch-up interview.
+--   problem     why the last start of the head dev failed, NULL = none.
+-- Every plan that is not done or cancelled at this migration gets a row (routing on, catch-up): the update applies to it.
+CREATE TABLE plan_head_devs (
+  plan_id TEXT PRIMARY KEY REFERENCES plans(id) ON DELETE CASCADE,
+  session_id TEXT,
+  routing INTEGER NOT NULL DEFAULT 1 CHECK (routing IN (0, 1)),
+  interview TEXT CHECK (interview IS NULL OR (json_valid(interview) AND json_type(interview) = 'array')),
+  catch_up INTEGER NOT NULL DEFAULT 0 CHECK (catch_up IN (0, 1)),
+  problem TEXT,
+  started_at TEXT,
+  created_at TEXT NOT NULL
+) STRICT;
+INSERT INTO plan_head_devs (plan_id, routing, catch_up, created_at)
+  SELECT id, 1, 1, strftime('%Y-%m-%dT%H:%M:%fZ', 'now') FROM plans WHERE state NOT IN ('done', 'cancelled');
+-- plan_head_dev_asks: a step's ask routed to the head dev (a question batch, or a needs-you stop).
+--   session_id  the step's run session; ref: the question batch id, or the turn wait's time (a needs-you stop).
+--   question    JSON: {questions: [{id, text, header, options, multiSelect}]} or {ask}.
+--   state       held (waiting on the head dev) | answered | fallback (given back to the developer) | closed (answered elsewhere, gone).
+CREATE TABLE plan_head_dev_asks (
+  id TEXT PRIMARY KEY,
+  plan_id TEXT NOT NULL REFERENCES plans(id) ON DELETE CASCADE,
+  item_id TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('question', 'needs-you')),
+  ref TEXT NOT NULL,
+  question TEXT NOT NULL CHECK (json_valid(question)),
+  state TEXT NOT NULL CHECK (state IN ('held', 'answered', 'fallback', 'closed')),
+  answer TEXT,
+  source TEXT,
+  by_developer INTEGER NOT NULL DEFAULT 0 CHECK (by_developer IN (0, 1)),
+  fallback_reason TEXT,
+  created_at TEXT NOT NULL,
+  answered_at TEXT,
+  UNIQUE (session_id, kind, ref)
+) STRICT;
+CREATE INDEX plan_head_dev_asks_plan ON plan_head_dev_asks (plan_id, created_at);
+CREATE INDEX plan_head_dev_asks_state ON plan_head_dev_asks (state);
+-- plan_interview_skips: the developer's Skip interview for an agent session: its next plan_create goes through without an interview (used once).
+CREATE TABLE plan_interview_skips (
+  session_id TEXT PRIMARY KEY,
+  granted_at TEXT NOT NULL
+) STRICT;
+`,
+  ),
 ];
 
 /** The Plans database: one connection and its repository. */
@@ -192,12 +246,15 @@ export class PlansDb {
   readonly #db: DatabaseSync;
   readonly file: string;
   readonly plans: PlanRepository;
+  /** D195: the head devs, their asks and the developer's Skip interview (migration 8). */
+  readonly headDevs: HeadDevRepository;
   #closed = false;
 
   private constructor(db: DatabaseSync, file: string, now: () => string) {
     this.#db = db;
     this.file = file;
     this.plans = new PlanRepository({ db, now });
+    this.headDevs = new HeadDevRepository({ db, now });
   }
 
   /**
@@ -211,7 +268,7 @@ export class PlansDb {
       migrate(db, migrations);
       // A quick read of every table: a file that is not a database (or lost a table) fails here, not later.
       // D151: `plan_activity` from migration 7 (an older list, in the migration tests, stops before it).
-      const tables = ['plans', 'plan_items', 'plan_edges', 'plan_item_spans', ...(migrations.some((m) => m.version >= 7) ? ['plan_activity'] : [])];
+      const tables = ['plans', 'plan_items', 'plan_edges', 'plan_item_spans', ...(migrations.some((m) => m.version >= 7) ? ['plan_activity'] : []), ...(migrations.some((m) => m.version >= 8) ? ['plan_head_devs', 'plan_head_dev_asks', 'plan_interview_skips'] : [])];
       for (const table of tables) db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get();
     } catch (error) {
       db.close();

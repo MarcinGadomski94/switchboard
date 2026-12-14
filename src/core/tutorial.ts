@@ -223,7 +223,7 @@ const V2_5_21 = '2.5.21';
 const V2_5_23 = '2.5.23';
 /** The version the interview after a Jira import and agents' plan_set_notes (2026-12-11) ship in (the next release after 2.5.26). */
 const V2_5_27 = '2.5.27';
-/** The version D194 (Claude Code plugins installed everywhere) ships in (the next release after 2.5.28; adjust if it ships later). */
+/** The version D194 (Claude Code plugins installed everywhere) and D195 (a head dev per plan, the interview before plan_create) ship in (the next release after 2.5.28; adjust if it ships later). */
 const V2_5_29 = '2.5.29';
 
 /** Team (D100): the steps on the Team page say this when it is not on screen (D132: Team is always on, so they point to its sidebar icon). */
@@ -2533,6 +2533,42 @@ export const WHATS_NEW: readonly WhatsNewFeature[] = [
         anchors: ['v2-plugins-list'],
         v2Route: '/settings/plugins',
         missing: 'Settings › Plugins: the plugins installed everywhere.',
+      },
+    ],
+  },
+  // D195: a head dev per project answers the steps' questions; plan_create asks for the interview first (docs/plans.md → The head dev (D195)).
+  {
+    id: 'head-dev',
+    decision: 'D195',
+    version: V2_5_29,
+    title: 'One head dev answers for the whole project',
+    ui: 'v2',
+    steps: [
+      {
+        id: 'card',
+        title: 'The head dev',
+        what: 'Every project now has a head dev: an agent that knows the plan, its notes and the interview. When a step asks a question or stops for you, the head dev answers it from what you already said, and names the source. It never guesses: what it does not know it asks you once, in its own chat, for all the waiting steps together, and passes your answer on. Every answer goes into the project’s notes. Projects that were already running got one too.',
+        todo: ['Open a project and look at its Head dev card: Open chat shows what it asked and answered.'],
+        anchors: ['v2-project-head-dev'],
+        v2Route: '/projects',
+        missing: 'Open one of your projects: the Head dev card is under its header.',
+      },
+      {
+        id: 'switch',
+        title: 'Questions go to the head dev',
+        what: 'The switch in the project’s header sends the steps’ questions to the head dev (on by default). Turn it off and they come to you again, as before. Tool permissions, merges and failed steps always come to you.',
+        todo: ['Turn Questions go to the head dev off and on in a running project’s header.'],
+        anchors: ['v2-project-head-dev-switch'],
+        v2Route: '/projects',
+        missing: 'Open a project that is not finished: the switch is in its header.',
+      },
+      {
+        id: 'interview',
+        title: 'The interview comes first',
+        what: 'An agent that makes a plan must interview you first: requirements, decisions, edge cases, test data, access and what done means. Without it Switchboard refuses the plan and puts an Interview first item in your Needs you, where Skip interview lets that agent go ahead once.',
+        todo: ['Ask an agent to plan some work and answer its questions before it makes the plan.'],
+        anchors: ['v2-needs'],
+        missing: 'Needs you is the bell at the top.',
       },
     ],
   },

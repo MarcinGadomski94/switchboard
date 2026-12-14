@@ -216,14 +216,27 @@ describe('D119 · the imported plan gets its own sidebar subfolder', () => {
     const { plan, session, sidebarFolder: made } = answer.json() as Answer;
     expect(made).toMatchObject({ name: 'Plan · PROJ-10 Acme checkout', parentId: releases });
     const folder = (await layout(r)).folders.find((f) => f.id === made?.id);
-    expect(folder).toMatchObject({ name: 'Plan · PROJ-10 Acme checkout', parentId: releases, sessionIds: [session.id] });
+    expect(folder).toMatchObject({ name: 'Plan · PROJ-10 Acme checkout', parentId: releases });
+    // The session first; D195: the plan's head dev (started in the background) may already follow it.
+    expect(folder?.sessionIds[0]).toBe(session.id);
+    expect(folder?.sessionIds.length ?? 0).toBeLessThanOrEqual(2);
     expect(r.layoutChanges).toBeGreaterThan(before);
 
     // A run of the plan follows its source (the owner session) into the subfolder, right after it (`placeRun`).
     const started = await call(r, 'POST', `/api/plans/${plan.id}/start`, { mergeMode: 'agents' });
     expect(started.statusCode, started.body).toBe(200);
     const run = await until(async () => (await call(r, 'GET', `/api/plans/${plan.id}`)).json<Plan>().items.find((item) => item.runSessionId)?.runSessionId ?? undefined, 'a running item', 20_000);
-    await until(async () => (JSON.stringify((await layout(r)).folders.find((f) => f.id === made?.id)?.sessionIds) === JSON.stringify([session.id, run]) ? true : undefined), 'the run after the session', 20_000);
+    // D195: the plan's head dev is listed with the plan too; the run's place is checked without it.
+    const headDev = await until(async () => (await call(r, 'GET', `/api/plans/${plan.id}`)).json<Plan>().headDev?.sessionId ?? undefined, 'the head dev', 20_000);
+    let seen = '';
+    await until(async () => {
+      const now = await layout(r);
+      const ids = now.folders.find((f) => f.id === made?.id)?.sessionIds ?? [];
+      seen = JSON.stringify({ session: session.id, run, headDev, folder: ids, folders: now.folders.map((f) => [f.name, f.sessionIds]) });
+      return ids.includes(headDev) && JSON.stringify(ids.filter((id) => id !== headDev)) === JSON.stringify([session.id, run]) ? true : undefined;
+    }, 'the run after the session (and the head dev in the folder)', 20_000).catch((error: unknown) => {
+      throw new Error(`${String(error)} · ${seen}`);
+    });
   }, 60_000);
 
   it('root (null) makes a top-level subfolder; a name taken at that level gets " (2)"; absent places nothing (as before)', async () => {

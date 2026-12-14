@@ -28,6 +28,27 @@ export interface PlanHooks {
   runFolders?(): Promise<RunFolderOwner[]>;
   /** D151: the projects whose runs folder a sidebar move took elsewhere (an activity line each). */
   runFoldersMoved?(moves: readonly RunFolderMoved[]): Promise<void>;
+  /**
+   * D195: a new question batch of session `sessionId`: `true` when it is a plan step's question
+   * routed to the plan's head dev (held: not in the developer's Inbox, no toast), `false` = as before.
+   */
+  routeQuestion?(input: PlanQuestionAsk): Promise<boolean>;
+  /**
+   * D195: session `sessionId`'s turn ended waiting for the developer (D124, the turn wait at `at`):
+   * `true` when it is a plan step's needs-you stop routed to the plan's head dev (no "Waiting for you" item is raised).
+   */
+  routeTurnWait?(input: { readonly sessionId: string; readonly at: string; readonly ask: string | null }): Promise<boolean>;
+  /** D195: the question batches held for a head dev now (left out of the developer's Inbox). */
+  heldBatchIds?(): ReadonlySet<string>;
+  /** D195: the Inbox's "Interview first" item's Skip interview: answers `null` when granted, else why not. */
+  inboxSkipInterview?(sessionId: string): Promise<string | null>;
+}
+
+/** D195: a new question batch as the routing hook gets it. */
+export interface PlanQuestionAsk {
+  readonly sessionId: string;
+  readonly batchId: string;
+  readonly questions: ReadonlyArray<{ readonly id: string; readonly text: string; readonly header: string | null; readonly options: ReadonlyArray<{ readonly label: string; readonly description: string | null }>; readonly multiSelect: boolean }>;
 }
 
 /** D100 follow-up 2026-10-16: a plan item as Team's sidebar names a member's current item. */
@@ -131,6 +152,44 @@ export async function plansArchiveHolds(store: object): Promise<ReadonlyMap<stri
 export async function plansRunFolders(store: object): Promise<RunFolderOwner[]> {
   const hooks = registry.get(store);
   return hooks?.runFolders ? hooks.runFolders() : [];
+}
+
+const NOTHING_HELD: ReadonlySet<string> = new Set();
+
+/**
+ * D195 seam (the question pipeline, `src/server/inbox/pipeline.ts`): whether a new question batch is a
+ * plan step's question that goes to the plan's head dev (`true`: held, not the developer's); `false`
+ * without Plans or when it is not routed. A failing hook never holds a question.
+ */
+export async function plansRouteQuestion(store: object, input: PlanQuestionAsk): Promise<boolean> {
+  const hooks = registry.get(store);
+  if (!hooks?.routeQuestion) return false;
+  return hooks.routeQuestion(input).catch((error: unknown) => {
+    console.error('switchboard plans head dev:', error);
+    return false;
+  });
+}
+
+/** D195 seam (D124's "Waiting for you", `src/server/inbox/turn-waiting.ts`): whether a step's needs-you stop goes to its plan's head dev. */
+export async function plansRouteTurnWait(store: object, input: { readonly sessionId: string; readonly at: string; readonly ask: string | null }): Promise<boolean> {
+  const hooks = registry.get(store);
+  if (!hooks?.routeTurnWait) return false;
+  return hooks.routeTurnWait(input).catch((error: unknown) => {
+    console.error('switchboard plans head dev:', error);
+    return false;
+  });
+}
+
+/** D195 seam (`src/server/inbox/wire.ts`): the question batches held for a head dev (empty without Plans). */
+export function plansHeldBatchIds(store: object): ReadonlySet<string> {
+  return registry.get(store)?.heldBatchIds?.() ?? NOTHING_HELD;
+}
+
+/** D195 seam (the "Interview first" item's Skip interview, `system-items.ts`): answers `null` when granted. */
+export async function plansInboxSkipInterview(store: object, sessionId: string): Promise<string | null> {
+  const hooks = registry.get(store);
+  if (!hooks) return 'Plans is not available (it has not started)';
+  return hooks.inboxSkipInterview ? hooks.inboxSkipInterview(sessionId) : 'this Switchboard cannot skip the interview';
 }
 
 /** D151 seam: tells Plans which projects' runs folders a sidebar move took elsewhere (each gets an activity line). */

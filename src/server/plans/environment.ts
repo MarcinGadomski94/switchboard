@@ -32,6 +32,10 @@ export interface PlanEnvironmentDeps {
   readonly now?: () => number;
   /** D138: moves a Project's live sessions to its accounts after they changed (the `AccountChoice`); absent: nothing moves. */
   readonly applyProjectAccounts?: (planId: string) => Promise<void>;
+  /** D195: starts a plan's head dev session (`install.ts`: `POST /api/sessions`' own path); absent: no head devs. */
+  readonly startHeadDev?: PlanEnvironment['startHeadDev'];
+  /** D195: answers a step's question batch as the developer would (the question pipeline); absent: the head dev cannot answer questions. */
+  readonly answerQuestion?: PlanEnvironment['answerQuestion'];
 }
 
 function refusalText(body: unknown): string {
@@ -249,6 +253,26 @@ export function planEnvironment(deps: PlanEnvironmentDeps): PlanEnvironment {
     // D149: "Done without merging: <item> (<plan>)" (Open session / Open PR are links; Dismiss).
     async unmergedNotice(input) {
       await systemItems.planUnmergedNotice(input);
+    },
+
+    ...(deps.startHeadDev ? { startHeadDev: deps.startHeadDev } : {}),
+    ...(deps.answerQuestion ? { answerQuestion: deps.answerQuestion } : {}),
+
+    // D195: a needs-you stop the head dev gave back is D124's "Waiting for you" item (the same episode key, so it closes the same way).
+    async needsYouAgain(input) {
+      const session = await store.sessions.get(input.sessionId);
+      if (!session || session.closedAt !== null) return;
+      const title = (session.title ?? '').trim() || session.name;
+      await systemItems.turnWaitingNotice({ sessionId: input.sessionId, title: `Waiting for you: ${title}`, source: title, detail: input.ask ?? '', dedupe: `turn-waiting:${input.sessionId}:${input.at}`, at: input.at, detected: session.turnWait?.source === 'detected' });
+    },
+
+    // D195: "Interview first: <agent> wants to make a plan" (Skip interview runs through the Plans hook, `plansInboxSkipInterview`).
+    async interviewNotice(input) {
+      await systemItems.planInterviewNotice(input);
+    },
+
+    async closeInterviewNotices(sessionId, outcome) {
+      await systemItems.closePlanInterviewNotices(sessionId, outcome);
     },
   };
 }

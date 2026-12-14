@@ -56,10 +56,18 @@ export async function installPlansJira(app: FastifyInstance, context: PlansAppCo
   let connection: DatabaseSync | null = null;
   let store: PlanJiraStore | null = null;
   let opening: Promise<PlanJiraStore> | null = null;
+  // Set when the app closes: the connection is never opened again (a late caller, such as a
+  // repositories check finishing during the close, would leave plans.db open after the app).
+  let closed = false;
   const db = (): Promise<PlanJiraStore> => {
     if (store) return Promise.resolve(store);
+    if (closed) return Promise.reject(new Error('plans.db is closed (Switchboard is stopping)'));
     opening ??= openDatabase(path.join(context.config.dataDir, PLANS_DB_FILE))
       .then((opened) => {
+        if (closed) {
+          opened.close();
+          throw new Error('plans.db is closed (Switchboard is stopping)');
+        }
         connection = opened;
         store = new PlanJiraStore(opened);
         return store;
@@ -137,6 +145,7 @@ export async function installPlansJira(app: FastifyInstance, context: PlansAppCo
     offImport();
     offContext();
     await service.close();
+    closed = true;
     release();
   });
   return service;

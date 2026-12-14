@@ -74,6 +74,8 @@ import {
   readPlanAccounts,
 } from '../../core/plans.ts';
 import { PlansDb } from './db.ts';
+import { PlanHeadDevs } from './head-dev.ts';
+import { notesWithInterview } from '../../core/plan-head-dev.ts';
 import { type PlanItemOutcome, type PlanItemRef, registerPlanHooks } from './hooks.ts';
 import { registerCiMergeOwner } from '../ci/hooks.ts';
 import type { PlanItemPatch, PlanItemRecord, PlanRecord, PlanRepository } from './repo.ts';
@@ -222,6 +224,20 @@ export interface PlanEnvironment {
    * stay). A hooked terminal session cannot be stopped from here (`hooked`). Absent (tests' fakes): nothing is stopped.
    */
   stopTurn?(sessionId: string): Promise<PlanStopOutcome>;
+  /**
+   * D195: starts plan `plan`'s head dev: a new session in the plan's own session's folder, with its
+   * CLI and the plan's account rules, `task` as its first message. Absent (tests' fakes, the
+   * scheduler's unit tests): plans get no head dev and every ask goes to the developer as before.
+   */
+  startHeadDev?(input: { readonly plan: PlanRecord; readonly title: string; readonly task: string }): Promise<{ readonly ok: true; readonly sessionId: string } | { readonly ok: false; readonly message: string }>;
+  /** D195: answers a step's question batch as the developer would (`POST /api/questions/batch/{id}/answers`): `null` when answered, else why not. */
+  answerQuestion?(batchId: string, body: unknown): Promise<string | null>;
+  /** D195: a step's needs-you stop the head dev gave back: raises its "Waiting for you" item (D124's, same episode key). */
+  needsYouAgain?(input: { readonly sessionId: string; readonly at: string; readonly ask: string | null }): Promise<void>;
+  /** D195: raises the "Interview first" Inbox item on agent `sessionId` (Skip interview, Open chat, Dismiss; one open per agent). */
+  interviewNotice?(input: { readonly sessionId: string; readonly title: string; readonly detail: string }): Promise<void>;
+  /** D195: closes agent `sessionId`'s open "Interview first" items with `outcome`. */
+  closeInterviewNotices?(sessionId: string, outcome: string): Promise<void>;
 }
 
 /** D117 follow-up: what stopping a run session's turn did (`stopped` / `idle` / `timeout` as the Stop answers; `hooked`: not stoppable from here). */
@@ -396,6 +412,8 @@ export interface PlanServiceOptions {
   readonly pickReposDebounceMs?: number;
   /** D120: the grace period before an idle item with its todo open shows `stopped` (default {@link PLAN_STOPPED_GRACE_MS}). */
   readonly stoppedGraceMs?: number;
+  /** D195: how long a held ask waits for the head dev to act (default {@link HEAD_DEV_ANSWER_TIMEOUT_MS}). */
+  readonly headDevTimeoutMs?: number;
   readonly onError?: (error: unknown) => void;
 }
 
@@ -411,6 +429,12 @@ export interface ExternalPlanInput {
   readonly usageThreshold?: number;
   readonly answers?: Partial<PlanAnswers> | null;
   readonly external: PlanExternalRef | null;
+  /**
+   * D195: the caller starts the plan's head dev itself ({@link PlanService.startHeadDev}), once the
+   * plan's session is where it belongs (an import into a new session places it in its own sidebar
+   * subfolder first, so the head dev is placed next to it there). Default: started at once.
+   */
+  readonly headDevLater?: boolean;
   /** The items; `ref` is the caller's own id for them (e.g. the issue key), used by `edges`. */
   readonly items: ReadonlyArray<{
     readonly ref: string;
@@ -525,6 +549,8 @@ export class PlanService {
   readonly #pickReposDebounceMs: number;
   /** D115 follow-ups: per plan, the "not picked in time" check of its repositories ask (from `plans.repos_asked_at`). */
   readonly #askChecks = new Map<string, unknown>();
+  /** Work a timer started (the repositories checks and asks): {@link close} waits for it before `plans.db` closes. */
+  readonly #background = new Set<Promise<unknown>>();
   /** D115 follow-ups: per plan, the automatic ask waiting for a burst of added items to end. */
   readonly #askSoon = new Map<string, unknown>();
   readonly #askListeners = new Set<(event: ReposAskEvent) => Promise<void> | void>();
@@ -564,6 +590,32 @@ export class PlanService {
     this.#stoppedGraceMs = options.stoppedGraceMs ?? PLAN_STOPPED_GRACE_MS;
     this.#onError = options.onError ?? ((error) => console.error('switchboard plans:', error));
     this.#sidebarSynced = options.sidebarSynced ?? (() => undefined);
+    // D195: the plans' head devs (routing of the steps' asks, the interview gate).
+    this.#headDevs = new PlanHeadDevs({
+      store: this.#store,
+      bus: this.#bus,
+      env: this.#env,
+      clock: this.#clock,
+      ...(options.headDevTimeoutMs !== undefined ? { timeoutMs: options.headDevTimeoutMs } : {}),
+      onError: this.#onError,
+      db: () => this.#db,
+      publish: (planId) => this.#publish(planId),
+      activity: async (planId, text) => {
+        await this.#repo().addActivity(planId, { kind: 'head-dev', text }, PLAN_ACTIVITY_MAX);
+      },
+      appendNotes: async (planId, text, by) => {
+        await this.setNotes(planId, { notes: text, append: true }, by);
+      },
+      askContext: (planId) => this.askContext(planId),
+    });
+  }
+
+  /** D195: the plans' head devs. */
+  readonly #headDevs: PlanHeadDevs;
+
+  /** D195: the plans' head devs (routes and tests). */
+  get headDevs(): PlanHeadDevs {
+    return this.#headDevs;
   }
 
   // ── lifecycle ───────────────────────────────────────────────────────────
@@ -606,6 +658,11 @@ export class PlanService {
       // D151: the runs folders a folder move must respect, and the projects that follow one.
       runFolders: () => this.runFolders(),
       runFoldersMoved: (moves) => this.runFoldersMoved(moves),
+      // D195: a step's questions and needs-you stops go to the plan's head dev; Skip interview.
+      routeQuestion: (input) => this.#headDevs.routeQuestion(input),
+      routeTurnWait: (input) => this.#headDevs.routeTurnWait(input),
+      heldBatchIds: () => this.#headDevs.heldBatchIds(),
+      inboxSkipInterview: (sessionId) => this.#headDevs.grantSkip(sessionId),
     });
     await this.#open();
   }
@@ -625,6 +682,8 @@ export class PlanService {
       if (plan.state !== 'running' && plan.state !== 'paused') continue;
       for (const item of await repo.items(plan.id)) if (item.runSessionId && !out.has(item.runSessionId)) out.set(item.runSessionId, 'plan-step');
     }
+    // D195: a plan's head dev is kept while its plan is not done or cancelled.
+    for (const sessionId of await this.#headDevs.liveSessions()) if (!out.has(sessionId)) out.set(sessionId, 'plan');
     return out;
   }
 
@@ -697,7 +756,12 @@ export class PlanService {
     this.#offCi?.();
     this.#offCi = null;
     await this.#switching.catch(() => undefined);
+    // No new timer work from here; the work already running (and the head devs' backfill and
+    // starts) finishes before plans.db closes, so nothing touches it (or opens the Jira lane's
+    // connection on it) after the close.
     this.#stopListening();
+    await this.#headDevs.close();
+    while (this.#background.size > 0) await Promise.all([...this.#background]);
     await this.idle();
     this.#db?.close();
     this.#db = null;
@@ -746,6 +810,17 @@ export class PlanService {
     // D115 follow-ups: a repositories ask sent before a restart (or while Plans was off) is checked when it is due.
     for (const plan of await repo.list()) if (plan.reposAskedAt !== null) this.#armAskCheck(plan.id, this.#askDueIn(plan.reposAskedAt));
     this.kick();
+    // D195: the held asks come back and every plan that is not over gets its head dev, in the background (startup is not held up).
+    this.#headDevsReady = this.#headDevs.activate();
+  }
+
+  /** D195: the head devs' start-up work (tests wait for it). */
+  #headDevsReady: Promise<void> = Promise.resolve();
+
+  /** D195: resolves once the head devs' start-up work and the starts in flight are done (tests). */
+  async headDevsIdle(): Promise<void> {
+    await this.#headDevsReady;
+    await this.#headDevs.idle();
   }
 
   /**
@@ -1116,6 +1191,8 @@ export class PlanService {
     }
     // D99 follow-up 2026-10-15: a plan without a merge step waits on the developer's confirmation, stored like the Merge.
     const waitingOn = (on: PlanWaitingOn | null): PlanWaitingOn | null => (plan.mergeMode === 'none' && on === 'merge' ? 'confirm' : on);
+    // D195: the plan's head dev, its log, and the steps whose ask waits on it.
+    const headDev = await this.#headDevs.view(plan);
     return {
       id: plan.id,
       title: plan.title,
@@ -1136,7 +1213,8 @@ export class PlanService {
       activity: await repo.activity(plan.id),
       held: plan.state === 'paused' ? (plan.pausedReason ?? 'the plan is paused') : plan.state === 'running' ? plan.heldReason : null,
       pausedReason: plan.state === 'paused' ? plan.pausedReason : null,
-      items: model.items.map((item) => ({ ...item, reason: reasons.get(item.id) ?? item.reason, waitingOn: waitingOn(item.waitingOn), spans: spans.get(item.id) ?? [] })),
+      items: model.items.map((item) => ({ ...item, reason: reasons.get(item.id) ?? item.reason, waitingOn: waitingOn(item.waitingOn), spans: spans.get(item.id) ?? [], ...(headDev?.heldItems.has(item.id) === true ? { askedHeadDev: true } : {}) })),
+      ...(headDev ? { headDev: headDev.headDev, headDevLog: headDev.log } : {}),
       edges,
       criticalPath: model.criticalPath,
       progress: model.progress,
@@ -1165,8 +1243,54 @@ export class PlanService {
     const sourceSessionId = typeof input['sourceSessionId'] === 'string' ? input['sourceSessionId'] : '';
     if (sourceSessionId === '') throw invalid('sourceSessionId', 'name the session whose todos the plan runs (sourceSessionId)');
     const record = await this.#createRecord(sourceSessionId, input);
+    // D195: every plan gets a head dev (the developer's plans have no interview record).
+    this.#headDevs.planCreated(record.id, null);
     await this.#publish(record.id);
     return this.get(record.id);
+  }
+
+  /**
+   * D195 · `POST /agent/v1/plans` (`plan_create`): the interview gate first (an interview record, or
+   * the developer's Skip interview; else 422 `interview-required` and the "Interview first" Inbox
+   * item), then the plan from the agent's own session, its notes starting with the interview, and
+   * its head dev.
+   */
+  async agentCreate(sessionId: string, body: unknown): Promise<Plan> {
+    this.#repo();
+    const input = isRecord(body) ? body : {};
+    const interview = await this.#headDevs.gate(sessionId, input['interview']);
+    let answers = input['answers'];
+    if (interview !== null) {
+      const given = isRecord(answers) && typeof answers['notes'] === 'string' ? answers['notes'] : null;
+      answers = { ...(isRecord(answers) ? answers : {}), notes: notesWithInterview(interview, given) };
+    }
+    const { interview: _interview, ...rest } = input;
+    const record = await this.#createRecord(sessionId, { ...rest, ...(answers !== undefined ? { answers } : {}) });
+    this.#headDevs.planCreated(record.id, interview);
+    await this.#headDevs.consumeSkip(sessionId, interview === null);
+    await this.#publish(record.id);
+    return this.get(record.id);
+  }
+
+  /** D195: plan_answer_step (the plan's head dev answers a step's ask). */
+  async answerStep(sessionId: string, planId: string, body: unknown): Promise<{ readonly plan: Plan; readonly answered: { readonly questionId: string; readonly step: string; readonly kind: 'question' | 'needs-you'; readonly notes: boolean } }> {
+    await this.#plan(planId);
+    const answered = await this.#headDevs.answer(sessionId, planId, body);
+    return { plan: await this.get(planId), answered };
+  }
+
+  /** D195: plan_record_interview (the interview record made after the plan, e.g. a Jira import's). */
+  async recordInterview(sessionId: string, planId: string, body: unknown): Promise<Plan> {
+    await this.#plan(planId);
+    const who = (await this.agentName(sessionId)) ?? 'an agent';
+    await this.#headDevs.recordInterview(sessionId, planId, body, who);
+    return this.get(planId);
+  }
+
+  /** D195: `POST /api/plans/{id}/head-dev`: starts the plan's head dev again when it is gone. */
+  async restartHeadDev(planId: string): Promise<Plan> {
+    await this.#headDevs.restart(planId);
+    return this.get(planId);
   }
 
   async #createRecord(sourceSessionId: string, input: Readonly<Record<string, unknown>>): Promise<PlanRecord> {
@@ -1302,6 +1426,9 @@ export class PlanService {
     if (input['answers'] !== undefined) patch['answers'] = checkAnswers(input['answers'], plan.answers ?? { workType: null, mode: null, phase: null, coordination: null, notes: null });
     if (input['external'] !== undefined) patch['external'] = checkExternal(input['external']);
     if (input['accounts'] !== undefined) patch['accounts'] = await this.#mergedAccounts(plan.accounts, input['accounts']);
+    // D195: "Questions go to the head dev".
+    const headDevRouting = input['headDevRouting'];
+    if (headDevRouting !== undefined && typeof headDevRouting !== 'boolean') throw invalid('headDevRouting', 'headDevRouting is true or false');
     if (input['targetBranch'] !== undefined || input['repos'] !== undefined) {
       if (plan.state !== 'draft') throw new PlanError(409, 'started', 'the target branch and the repos change only before the plan starts');
       if (input['targetBranch'] !== undefined) patch['targetBranch'] = checkTarget(input['targetBranch']);
@@ -1314,6 +1441,7 @@ export class PlanService {
       }
     }
     await this.#repo().update(planId, patch);
+    if (typeof headDevRouting === 'boolean') await this.#headDevs.setRouting(planId, headDevRouting, by);
     // 2026-11-23: a changed limit of agents at once is a line of the plan's activity; raising it starts waiting items at once (the kick below).
     if (patch['maxConcurrency'] !== undefined && patch['maxConcurrency'] !== plan.maxConcurrency) {
       await this.#repo().addActivity(planId, { kind: 'settings', text: maxAgentsChangedText(plan.maxConcurrency, patch['maxConcurrency'] as number, by) }, PLAN_ACTIVITY_MAX);
@@ -1851,7 +1979,7 @@ export class PlanService {
     if (this.#closed || !this.#db) return;
     const timer = this.#clock.setTimeout(() => {
       if (this.#askChecks.get(planId) === timer) this.#askChecks.delete(planId);
-      void this.checkReposAsk(planId).catch((error: unknown) => this.#onError(error));
+      this.#inBackground(() => this.checkReposAsk(planId));
     }, ms);
     this.#askChecks.set(planId, timer);
   }
@@ -1869,9 +1997,18 @@ export class PlanService {
     if (before !== undefined) this.#clock.clearTimeout(before);
     const timer = this.#clock.setTimeout(() => {
       if (this.#askSoon.get(planId) === timer) this.#askSoon.delete(planId);
-      void this.#autoAsk(planId).catch((error: unknown) => this.#onError(error));
+      this.#inBackground(() => this.#autoAsk(planId));
     }, this.#pickReposDebounceMs);
     this.#askSoon.set(planId, timer);
+  }
+
+  /** Runs `work` (a timer's) unless the service is closing; {@link close} waits for what is still running. */
+  #inBackground(work: () => Promise<unknown>): void {
+    if (this.#closed) return;
+    const run: Promise<unknown> = work()
+      .catch((error: unknown) => this.#onError(error))
+      .finally(() => this.#background.delete(run));
+    this.#background.add(run);
   }
 
   /** Runs the automatic asks waiting for their burst to end now (tests). */
@@ -2420,8 +2557,15 @@ export class PlanService {
       if (error instanceof TodoError) throw new PlanError(error.status, error.code, error.message, error.status === 422 ? 'items' : null);
       throw error;
     }
+    // D195: the imported plan's head dev (its interview record comes later: plan_record_interview after the import's interview).
+    this.#headDevs.planCreated(record.id, null, input.headDevLater !== true);
     await this.#publish(record.id);
     return { plan: await this.get(record.id), itemIds };
+  }
+
+  /** D195: starts plan `planId`'s head dev in the background (after {@link createFromExternal} with `headDevLater`). */
+  startHeadDev(planId: string): void {
+    void this.#headDevs.ensureStarted(planId);
   }
 
   // ── the scheduler ───────────────────────────────────────────────────────

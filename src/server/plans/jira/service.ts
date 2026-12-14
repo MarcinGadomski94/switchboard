@@ -613,6 +613,8 @@ export class PlanJiraService {
           planId = id;
         },
         progress,
+        // D195: its head dev starts once the session is in the plan's own subfolder (below), so it is placed next to it there.
+        true,
       );
     } catch (error) {
       // No leftovers: the plan (when it was made) and the session go again (D119: no sidebar folder was made yet).
@@ -629,6 +631,7 @@ export class PlanJiraService {
             this.#onError(cause);
             return null;
           });
+    if (planId !== null) this.#options.plans.startHeadDev(planId);
     return { ...result, sessionId: started.sessionId, sidebarFolder };
   }
 
@@ -640,6 +643,7 @@ export class PlanJiraService {
     preview: JiraPreview,
     made?: (planId: string) => void,
     progress?: ((step: Omit<JiraImportProgress, 'id'>) => void) | null,
+    headDevLater = false,
   ): Promise<JiraImportResult> {
     const { input, epicKey, sync, transitions, doneOnMerge } = checked;
     const total = preview.items.length;
@@ -648,6 +652,7 @@ export class PlanJiraService {
     const created = await this.#options.plans.createFromExternal({
       sourceSessionId: sessionId,
       title,
+      ...(headDevLater ? { headDevLater: true } : {}),
       targetBranch: typeof input['targetBranch'] === 'string' ? input['targetBranch'] : '',
       ...(typeof input['baseBranch'] === 'string' && input['baseBranch'] !== '' ? { baseBranch: input['baseBranch'] } : {}),
       ...(Array.isArray(input['repos']) ? { repos: input['repos'] as string[] } : {}),
@@ -1008,7 +1013,8 @@ export class PlanJiraService {
       id = run.planId;
     }
     const ownRun = run !== null && run.planId === id;
-    if (!ownRun) await this.#options.plans.ownAgentPlan(sessionId, id);
+    // D195: the plan's head dev reads it too (it answers the steps' questions from the tickets).
+    if (!ownRun && !this.#options.plans.headDevs.isHeadDev(sessionId, id)) await this.#options.plans.ownAgentPlan(sessionId, id);
     const record = await this.#record(id);
     const rows = await (await this.#jdb()).items(id);
     const plan = await this.#plan(id);

@@ -10,6 +10,8 @@ import type { SystemItemRecord } from '../db/repos/system-items.ts';
 import type { Store } from '../db/store.ts';
 // Team (D100) hook (docs/team-removal.md).
 import { labelInboxItems } from '../team/hooks.ts';
+// Plans (D99) hook (D195): a plan step's question held for the plan's head dev is not the developer's (yet).
+import { plansHeldBatchIds } from '../plans/hooks.ts';
 
 /**
  * API shapes of the Inbox (M3.1 + M3.2, `docs/questions.md`, `docs/inbox.md`):
@@ -260,6 +262,8 @@ export const SYSTEM_ITEM_LABELS: Readonly<Record<string, string>> = {
   'plan-confirm': 'Confirm done',
   // D115 follow-ups 2026-10-20: a plan's items wait for its agent to pick their repositories.
   'plan-pick-repos': 'Pick repositories',
+  // D195: an agent's plan_create waits for the developer's interview (or Skip interview).
+  'plan-interview': 'Interview first',
   // D120: a plan item's agent ended its turn without finishing its todo.
   'plan-stopped': 'Stopped',
   // D149: an agents-mode plan item was done with its work not merged into the target.
@@ -380,8 +384,18 @@ async function accountItemOwner(store: Store, record: { readonly sessionId: stri
   return owner(payload.profileId).catch(() => null);
 }
 
+/**
+ * D195 (Plans hook): the question batches waiting in the developer's Inbox: waiting ({@link isBatchWaiting})
+ * and not held for a plan's head dev (a plan step's question routed to it; it comes back here when the
+ * head dev does not act or is gone).
+ */
+async function inboxBatches(store: Store): Promise<QuestionBatchRecord[]> {
+  const held = plansHeldBatchIds(store);
+  return (await store.questions.listBatches({ states: ['open', 'stale'] })).filter((batch) => isBatchWaiting(batch) && !held.has(batch.id));
+}
+
 export async function listInbox(store: Store): Promise<InboxItem[]> {
-  const batches = (await store.questions.listBatches({ states: ['open', 'stale'] })).filter(isBatchWaiting).reverse();
+  const batches = (await inboxBatches(store)).reverse();
   const permissions = (await store.permissions.list({ states: ['open'] })).reverse();
   const waiting = newestFirst<{ readonly createdAt: string; readonly item: () => Promise<InboxItem> }>([
     ...batches.map((batch) => ({ createdAt: batch.createdAt, item: () => questionBatchItem(store, batch) })),
@@ -407,7 +421,7 @@ export async function listInbox(store: Store): Promise<InboxItem[]> {
  * (the items of {@link listInbox}).
  */
 export async function inboxCount(store: Store): Promise<number> {
-  const batches = (await store.questions.listBatches({ states: ['open', 'stale'] })).filter(isBatchWaiting).length;
+  const batches = (await inboxBatches(store)).length;
   const permissions = (await store.permissions.list({ states: ['open'] })).length;
   const system = (await store.systemItems.list(['open'])).length;
   return batches + permissions + system;
@@ -420,7 +434,7 @@ export async function inboxCount(store: Store): Promise<number> {
  */
 export async function inboxChangedPayload(store: Store): Promise<{ readonly count: number; readonly byProfile: Readonly<Record<string, number>> }> {
   const sessions: Array<string | null> = [
-    ...(await store.questions.listBatches({ states: ['open', 'stale'] })).filter(isBatchWaiting).map((batch) => batch.sessionId),
+    ...(await inboxBatches(store)).map((batch) => batch.sessionId),
     ...(await store.permissions.list({ states: ['open'] })).map((request) => request.sessionId),
   ];
   // D192: an account's item goes to its profile only, when the account is bound to one.

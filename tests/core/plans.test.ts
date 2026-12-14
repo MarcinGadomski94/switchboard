@@ -167,7 +167,7 @@ describe('D99 · plan graph rules', () => {
   });
 
   it('the MCP tools: fifteen plan tools (D159 plan_list, 2026-11-23 plan_set_parallel, 2026-12-09 plan_pause / plan_resume, 2026-12-11 plan_set_notes), plan_start requires the merge mode and tells the agent to ask', () => {
-    expect(PLAN_TOOLS.map((tool) => tool.name)).toEqual(['plan_create', 'plan_add_item', 'plan_add_dependency', 'plan_status', 'plan_list', 'plan_start', 'plan_set_solutions', 'plan_update_item', 'plan_remove_item', 'plan_remove_dependency', 'plan_set_mode', 'plan_set_parallel', 'plan_pause', 'plan_resume', 'plan_set_notes']);
+    expect(PLAN_TOOLS.map((tool) => tool.name)).toEqual(['plan_create', 'plan_add_item', 'plan_add_dependency', 'plan_status', 'plan_list', 'plan_start', 'plan_set_solutions', 'plan_update_item', 'plan_remove_item', 'plan_remove_dependency', 'plan_set_mode', 'plan_set_parallel', 'plan_pause', 'plan_resume', 'plan_set_notes', 'plan_answer_step', 'plan_record_interview']);
     const notes = PLAN_TOOLS.find((tool) => tool.name === 'plan_set_notes');
     expect(notes?.inputSchema['required']).toEqual(['plan_id', 'notes']);
     expect(notes?.description).toContain('items already running keep the brief they started with');
