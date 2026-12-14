@@ -483,7 +483,7 @@ export interface HeadDevCard {
   readonly heldText: string | null;
   /** Open chat is offered (it has a session). */
   readonly canOpen: boolean;
-  /** Start again is offered (it is gone while its switch is on and the project is not over). */
+  /** Start again is offered (it is gone, or its start failed, while its switch is on and the project is not over). */
   readonly canRestart: boolean;
   /** Why it could not be started, `null` = no problem. */
   readonly problem: string | null;
@@ -504,7 +504,8 @@ export function headDevCard(plan: Pick<Plan, 'headDev' | 'state' | 'machine'>): 
     statusText: PROJECT_WORDS.headDevStatus[head.status],
     heldText: head.held > 0 ? PROJECT_WORDS.headDevHeld(head.held) : null,
     canOpen: head.sessionId !== null,
-    canRestart: !over && head.routing && head.status === 'gone',
+    // A head dev that is gone, or (2026-12-14) one whose start failed, can be started again.
+    canRestart: !over && head.routing && (head.status === 'gone' || (head.sessionId === null && head.problem !== null)),
     problem: head.problem,
     openId,
   };

@@ -167,5 +167,9 @@ describe('D195 · the head dev\'s status', () => {
     expect(headDevStatus({ routing: true, sessionId: 's', session, asking: true, planOver: false })).toBe('asking-you');
     expect(headDevStatus({ routing: true, sessionId: 's', session: null, asking: false, planOver: false })).toBe('gone');
     expect(headDevTitle('Acme')).toBe('Head dev · Acme');
+    // An agent title is at most 80 characters: a long plan title is cut (its start failed before).
+    const long = headDevTitle('SLIT-1 Remaining: collaboration in the fronts, the notes uploads and the recordings');
+    expect(long.length).toBe(80);
+    expect(long.endsWith('…')).toBe(true);
   });
 });

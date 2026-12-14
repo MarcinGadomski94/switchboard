@@ -353,8 +353,11 @@ export function headDevStatus(input: { readonly routing: boolean; readonly sessi
   return input.session.status === 'run' ? 'working' : 'idle';
 }
 
-/** The head dev session's title ("Head dev · <plan>"). */
+/** An agent title is 1–80 characters (D22): the head dev's is cut to fit. */
+const HEAD_DEV_TITLE_MAX = 80;
+
+/** The head dev session's title ("Head dev · <plan>", at most 80 characters). */
 export function headDevTitle(planTitle: string): string {
   const title = `Head dev · ${planTitle.trim()}`;
-  return title.length > 120 ? `${title.slice(0, 119).trimEnd()}…` : title;
+  return title.length > HEAD_DEV_TITLE_MAX ? `${title.slice(0, HEAD_DEV_TITLE_MAX - 1).trimEnd()}…` : title;
 }

@@ -30,7 +30,9 @@ describe('D195 · the Head dev card', () => {
     expect(card({})?.heldText).toBeNull();
   });
 
-  it('offers Start again only when it is gone, its switch is on and the project is not over', () => {
+  it('offers Start again only when it is gone (or its start failed), its switch is on and the project is not over', () => {
+    expect(card({ sessionId: null, status: 'starting', problem: 'the title must be text of 1–80 characters' })?.canRestart).toBe(true);
+    expect(card({ sessionId: null, status: 'starting' })?.canRestart).toBe(false);
     expect(card({ status: 'gone' })?.canRestart).toBe(true);
     expect(card({ status: 'gone', routing: false })?.canRestart).toBe(false);
     expect(card({ status: 'gone' }, { state: 'done' })?.canRestart).toBe(false);
