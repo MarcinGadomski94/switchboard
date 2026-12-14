@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.5.30 (2026-12-14)
+
+### Agents
+- **Finished replies no longer read "Working" for hours:** an agent that left a command running in the background (a `kubectl port-forward`, a server, a script) kept showing "Working" for up to 2 hours after its reply had ended. Now only a background command known to finish keeps an agent working: a build, tests, an install, a deploy or publish step, a CI wait, a rollout wait, `sleep` or a polling loop. Anything else is left running in the background, and the agent is done. Port-forwards, followed logs (`logs -f`), `ssh` tunnels, `ngrok`, `cloudflared` and `adb logcat` count as left running too. See `docs/derivations.md`.
+
+### Projects
+- **Steps no longer stay in progress after their agent is done:** the same 2-hour hold kept a step's agent "working", so the step never reached its done (or stopped) check. Steps now move on as soon as the agent's reply ends.
+- **Projects with a long title get their head dev:** its agent's title is now cut to fit (80 characters); before, its start failed and the Head dev card stayed on "starting" with nothing to open. After the update the head dev starts by itself. The card now also offers Start again when a head dev could not start.
 ## 2.5.29 (2026-12-14)
 
 ### Plugins
