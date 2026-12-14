@@ -23,6 +23,7 @@ import { pickEffort, pickModel, startField } from '../shared/model-effort.ts';
 import { useV2Router } from '../nav.tsx';
 import { JiraImportDialog } from '../projects/JiraImport.tsx';
 import { agentName } from '../shared/agent-line.ts';
+import { markRecent } from '../shared/recent.ts';
 import { timeAgo } from '../shared/time.ts';
 import {
   type AgentForm,
@@ -227,6 +228,8 @@ export function NewSheetBody({ request, onClose, onDialog }: { readonly request:
           const ids = attach.items.length > 0 ? await attach.uploadAll((body) => machineApi(machine).uploadAttachment(body)) : [];
           const body = agentBody(formAgent, folder, takenNames, modelSettings, provider);
           const session = await machineApi(machine).createSession({ ...body, ...(ids.length > 0 ? { attachments: ids } : {}), ...share });
+          // Its first message was sent: Recent lists it (opening an agent alone does not).
+          markRecent(session.id);
           if (agent.sidebarFolder && machine === null) await api.placeSidebarSession({ sessionId: session.id, place: 'folder', folderId: agent.sidebarFolder }).catch(() => undefined);
           finish(W.started(agentName(session)), `/agents/${encodeURIComponent(session.id)}`);
           break;
@@ -234,6 +237,7 @@ export function NewSheetBody({ request, onClose, onDialog }: { readonly request:
         case 'conversation': {
           const ids = attach.items.length > 0 ? await attach.uploadAll((body) => machineApi(null).uploadAttachment(body)) : [];
           const chat = await api.createChat({ ...chatBody(agent, modelSettings, provider, ids), ...share });
+          markRecent(chat.id);
           finish(W.started(agentName(chat)), `/agents/${encodeURIComponent(chat.id)}`);
           break;
         }

@@ -62,15 +62,19 @@ test('Pinned and Recent are lists under the icons; Recent follows Settings', asy
     window.localStorage.removeItem('switchboard.v2.recentOpen');
   });
 
-  // Three agents opened: Recent lists them, newest first.
+  // Three agents sent a message: Recent lists them, newest first. Opening one alone does not list it.
   const ids: string[] = [];
+  const items = page.getByTestId('v2-rail').getByTestId('v2-recent-item');
   for (const name of ['acme-one', 'acme-two', 'acme-three']) {
     const session = await world.startSession(page, name, 'Reply with just OK.');
     ids.push(session.id);
     await page.goto(`${world.baseUrl}/agents/${session.id}`);
     await expect(page.getByTestId('v2-agent-title')).toBeVisible();
+    await expect(items.and(page.locator(`[data-session="${session.id}"]`))).toHaveCount(0);
+    await page.getByTestId('v2-agent-input').fill('Reply with just OK.');
+    await page.getByTestId('v2-agent-send').click();
+    await expect(items.first()).toHaveAttribute('data-session', session.id);
   }
-  const items = page.getByTestId('v2-rail').getByTestId('v2-recent-item');
   await expect(items).toHaveCount(3);
   await expect(items.nth(0)).toHaveAttribute('data-session', ids[2] as string);
   await items.nth(1).click();

@@ -10,7 +10,6 @@ import { BottomSheet, Drawer, EmptyState, IconButton, Tabs, useToast } from '../
 import { AGENT_WORDS } from '../glossary.ts';
 import { useV2Router } from '../nav.tsx';
 import type { AgentTab, V2Route } from '../routes.ts';
-import { markRecent } from '../shared/recent.ts';
 import { useShortcut } from '../shell/shortcuts.ts';
 import { type ChangesFocus, ChangesPanel } from './ChangesPanel.tsx';
 import { isWide, toggledWidth } from './panel-layout.ts';
@@ -118,8 +117,6 @@ export function AgentView({ route }: { readonly route: AgentRoute }) {
   }, [desktop, view, setView, toast]);
   useShortcut('side-panel', toggleSide);
   useEffect(() => setDrawer(false), [sessionId, layout]);
-  // Fix after 2.0: opening an agent puts it first in the rail's Recent.
-  useEffect(() => markRecent(sessionId), [sessionId]);
 
   /** Shows the panel on `next` (unhiding it on a desktop, opening the drawer elsewhere). */
   const openSide = useCallback(

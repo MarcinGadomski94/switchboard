@@ -106,14 +106,21 @@ test('Return to agents brings it back to the Agents page under its own name', as
   await expect(page.locator(`[data-testid="v2-tree-agent"][data-session="${mate.sessionId}"]`)).toHaveCount(1);
 });
 
-test('the rail’s Recent: opening two agents lists them newest first', async ({ page }) => {
+test('the rail’s Recent: messaging two agents lists them newest first; opening one alone does not', async ({ page }) => {
   await page.goto(`${world.baseUrl}/`);
   await page.evaluate(() => window.localStorage.removeItem('switchboard.v2.recent'));
+  const items = page.getByTestId('v2-recent').getByTestId('v2-recent-item');
+  for (const id of [plain, mate.sessionId]) {
+    await page.goto(`${world.baseUrl}/agents/${id}`);
+    await expect(page.getByTestId('v2-agent-title')).toBeVisible();
+    await expect(page.locator(`[data-testid="v2-recent-item"][data-session="${id}"]`)).toHaveCount(0);
+    await page.getByTestId('v2-agent-input').fill('Reply with just OK.');
+    await page.getByTestId('v2-agent-send').click();
+    await expect(items.first()).toHaveAttribute('data-session', id);
+  }
+  // Opening the older one again does not move it up.
   await page.goto(`${world.baseUrl}/agents/${plain}`);
   await expect(page.getByTestId('v2-agent-title')).toBeVisible();
-  await page.goto(`${world.baseUrl}/agents/${mate.sessionId}`);
-  await expect(page.getByTestId('v2-agent-title')).toBeVisible();
-  const items = page.getByTestId('v2-recent').getByTestId('v2-recent-item');
   await expect(items).toHaveCount(2);
   await expect(items.nth(0)).toHaveAttribute('data-session', mate.sessionId);
   await expect(items.nth(1)).toHaveAttribute('data-session', plain);

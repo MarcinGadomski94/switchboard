@@ -3,8 +3,9 @@ import type { SessionListItem } from '../../../core/api.ts';
 /**
  * Fix after 2.0 · "Recent" under the rail's Pinned (pure; unit-tested in
  * `tests/web/v2-recent.test.ts`): the agents and conversations the developer last
- * interacted with in this browser (opened their view, sent a message, answered
- * from their chat), newest first. The service keeps no per-session time of the
+ * interacted with in this browser (sent a message from the composer, started it
+ * with a task, answered from its chat), newest first. Opening an agent alone does
+ * not move it (developer request 2026-12-14). The service keeps no per-session time of the
  * developer's own activity (`lastActivityAt` moves with the agent too), so the
  * marks are per browser, in `localStorage`.
  */

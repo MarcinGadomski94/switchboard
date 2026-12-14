@@ -9,7 +9,6 @@ import { AgentComputerTag, CrewTag } from '../shared/agent-row.tsx';
 import { agentStatusOf } from '../shared/agent-line.ts';
 import { agentDisplayName, teammateOf, useTeamMembers } from '../shared/teammates.ts';
 import { openStore } from '../shared/open-store.ts';
-import { markRecent } from '../shared/recent.ts';
 import { ChatPane } from './ChatPane.tsx';
 import { splitDock } from './composer-model.ts';
 import { RevertHost, SaveResultHost, openSaveResult } from './dialogs.tsx';
@@ -83,8 +82,6 @@ export function PeekSheet({ sessionId, onClose }: { readonly sessionId: string; 
   const working = data.session !== null && turnBusy(data.session);
   const split = useMemo(() => splitDock(rows, working), [rows, working]);
   const stick = useRef(true);
-  // Fix after 2.0: opening an agent's chat in the peek counts for the rail's Recent too.
-  useEffect(() => markRecent(sessionId), [sessionId]);
   const [resultId, setResultId] = useState<string | null>(null);
   useEffect(() => setResultId(null), [tab]);
   const base = `/agents/${encodeURIComponent(sessionId)}`;

@@ -4,9 +4,9 @@ import { RECENT_COUNT_KEY, RECENT_KEY, RECENT_SHOWN, type RecentMark, parseRecen
 export { RECENT_COUNT_MAX, RECENT_OPEN_KEY, RECENT_SHOWN, recentAgents, type RecentMark } from './recent-model.ts';
 
 /**
- * Fix after 2.0 · this browser's Recent marks, live (`recent-model.ts`): the agent
- * view and the peek mark an agent when they open it, the composer when it sends,
- * an answer card in an agent's chat when it answers. Other tabs follow through the
+ * Fix after 2.0 · this browser's Recent marks, live (`recent-model.ts`): the composer
+ * marks an agent when it sends, the New sheet when it starts one with its task, an
+ * answer card in an agent's chat when it answers. Opening an agent does not (2026-12-14). Other tabs follow through the
  * `storage` event.
  */
 
