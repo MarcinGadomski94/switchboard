@@ -15,7 +15,7 @@ import { DEFAULT_USER_PROFILE_ID } from '../../core/user-profiles.ts';
 import { placeRun, placeRunInFolder } from '../../core/sidebar-layout.ts';
 
 /** What {@link installPlans} needs from the app (the route context it already built). */
-export type PlansAppContext = Pick<ApiContext, 'config' | 'store' | 'bus' | 'todos' | 'providers' | 'supervisor' | 'worktrees' | 'folders' | 'attachments' | 'clis' | 'accounts' | 'systemItems' | 'hooks' | 'peers' | 'ci' | 'accountChoice' | 'autoClean'> & Partial<Pick<ApiContext, 'questions'>>;
+export type PlansAppContext = Pick<ApiContext, 'config' | 'store' | 'bus' | 'todos' | 'providers' | 'supervisor' | 'worktrees' | 'folders' | 'attachments' | 'clis' | 'accounts' | 'systemItems' | 'hooks' | 'peers' | 'ci' | 'accountChoice' | 'autoClean'> & Partial<Pick<ApiContext, 'questions' | 'artifacts'>>;
 
 /** D195: answers a step's question batch through the question pipeline (`null` = answered, else the refusal's message). */
 export function answerThrough(questions: Pick<QuestionPipeline, 'answerBatch'>): (batchId: string, body: unknown) => Promise<string | null> {

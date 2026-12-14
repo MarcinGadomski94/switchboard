@@ -14,7 +14,7 @@ import type { JsonRecord } from '../../../src/core/stream-json.ts';
 import type { Plan } from '../../../src/core/plans.ts';
 import type { ToolDecision } from '../../../src/core/stdin.ts';
 import type { AgentApi } from '../../../src/hook/sb-mcp.ts';
-import { planCreate } from '../../../src/hook/sb-plan-tools.ts';
+import { planCreate, planGetArtifact, planGetItem, planMessageStep, planSetNotes, planStatus, planUpdateItem } from '../../../src/hook/sb-plan-tools.ts';
 import { buildApp } from '../../../src/server/app.ts';
 import { loadConfig } from '../../../src/server/config.ts';
 import type { Store } from '../../../src/server/db/store.ts';
@@ -568,5 +568,108 @@ describe('D195 · plans that existed before the update', () => {
       await store.close();
       await removeTempDir(dir);
     }
+  });
+});
+
+describe('D197 · what the head dev reads, edits and hears', () => {
+  const LONG_PLAN = `Handover start. ${'Step detail. '.repeat(400)}Handover end.`;
+
+  /** A running plan whose PROJ-1 has a handover longer than the seed shows. */
+  async function longPlan(r: Rig): Promise<{ planId: string; headDev: string; run1: string }> {
+    const created = await helperApi(r, r.sourceId)('POST', '/agent/v1/plans', { title: 'Acme checkout', interview: INTERVIEW });
+    const planId = (created.body as Plan).id;
+    expect((await call(r, 'POST', `/api/plans/${planId}/items`, { key: 'PROJ-1', todo: { title: 'PROJ-1 work', plan: LONG_PLAN, estimateMinutes: 10 } })).status).toBe(201);
+    expect((await call(r, 'POST', `/api/plans/${planId}/items`, { key: 'PROJ-2', todo: { title: 'PROJ-2 work', estimateMinutes: 10 } })).status).toBe(201);
+    expect((await call(r, 'POST', `/api/plans/${planId}/start`, { mergeMode: 'none' })).status).toBe(200);
+    await r.plans.idle();
+    await r.plans.headDevsIdle();
+    const view = await plan(r, planId);
+    return { planId, headDev: view.headDev?.sessionId as string, run1: view.items[0]?.runSessionId as string };
+  }
+
+  function text(result: { content: unknown[] }): string {
+    return result.content.map((part) => (part as { text?: string }).text ?? '').join('\n');
+  }
+
+  it("plan_get_item works from the head dev session: the full handover and the step's asks; the seed points at it", async () => {
+    const r = await setup();
+    const { planId, headDev, run1 } = await longPlan(r);
+    expect(r.headDevStarts.find((entry) => entry.planId === planId)?.task).toContain('plan_get_item');
+    await ask(r, run1, 'b-1');
+    const id = await questionIdFor(r, headDev, 'Which color');
+    expect((await helperApi(r, headDev)('POST', `/agent/v1/plans/${planId}/head-dev/answers`, { questionId: id, answers: ['Blue'], source: 'interview: brand' })).status).toBe(200);
+    // The todo belongs to the plan's own session: todo_get from the head dev cannot open it, plan_get_item can.
+    const result = await planGetItem(helperApi(r, headDev), { plan_id: planId, item: 'PROJ-1' });
+    expect(result.isError).toBeUndefined();
+    const shown = text(result);
+    expect(shown).toContain(LONG_PLAN);
+    expect(shown).toContain(`Run session: ${run1}`);
+    expect(shown).toContain('A: Blue (source: interview: brand; by the head dev)');
+    expect((await planGetItem(helperApi(r, headDev), { plan_id: planId, item: 'PROJ-9' })).isError).toBe(true);
+    expect(r.errors).toEqual([]);
+  });
+
+  it("plan_status gives the interview record, the recorded answers and the plan's artifacts; plan_get_artifact reads only those", async () => {
+    const r = await setup();
+    const { planId, headDev, run1 } = await longPlan(r);
+    await ask(r, run1, 'b-1');
+    const id = await questionIdFor(r, headDev, 'Which color');
+    await helperApi(r, headDev)('POST', `/agent/v1/plans/${planId}/head-dev/answers`, { questionId: id, answers: ['Red'], source: 'developer, in my chat', fromDeveloper: true });
+    const saved = await helperApi(r, run1)('POST', '/agent/v1/artifacts', { title: 'Test report', kind: 'markdown', content: '# All green' });
+    expect(saved.status).toBe(201);
+    const artifactId = (saved.body as { artifact: { id: string } }).artifact.id;
+    const stranger = (await r.store.sessions.create({ name: 'other', title: 'Other agent', claudeSessionId: 'c-other', status: 'idle', cwd: '/w', root: '/w', worktrees: false })).id;
+    const foreign = (await helperApi(r, stranger)('POST', '/agent/v1/artifacts', { title: 'Secret', kind: 'markdown', content: "not the plan's" })).body as { artifact: { id: string } };
+    const status = text(await planStatus(helperApi(r, headDev), { plan_id: planId }));
+    expect(status).toContain('Interview record:\n1. Q: Which database do the steps use?\n   A: Postgres 16, the local docker one.');
+    expect(status).toContain('PROJ-1: Q: Which color should the button be?\n  A: Red (source: developer, in my chat; by the developer)');
+    expect(status).toContain(`[${artifactId}] Test report (markdown; step PROJ-1)`);
+    expect(status).not.toContain(foreign.artifact.id);
+    // Any session reads the plan's artifacts; another session's artifact is refused.
+    expect(text(await planGetArtifact(helperApi(r, stranger), { plan_id: planId, artifact_id: artifactId }))).toContain('# All green');
+    expect((await planGetArtifact(helperApi(r, headDev), { plan_id: planId, artifact_id: foreign.artifact.id })).isError).toBe(true);
+    expect(r.errors).toEqual([]);
+  });
+
+  it("the head dev edits a running item's handover (append) and description, tells the step with plan_message_step; the activity says Head dev", async () => {
+    const r = await setup();
+    const { planId, headDev, run1 } = await longPlan(r);
+    const head = helperApi(r, headDev);
+    const updated = await planUpdateItem(head, { plan_id: planId, item: 'PROJ-1', plan: 'Also cover the empty cart.', mode: 'append', description: 'Checkout total' });
+    expect(updated.isError).toBeUndefined();
+    expect(text(updated)).toContain('does not see this change until you tell it (plan_message_step');
+    const item = (await plan(r, planId)).items[0];
+    const todo = await r.store.todos.get(item?.todoId as string);
+    expect(todo?.plan).toBe(`${LONG_PLAN}\n\nAlso cover the empty cart.`);
+    expect(todo?.description).toBe('Checkout total');
+    // The title still changes only before the item starts.
+    expect((await planUpdateItem(head, { plan_id: planId, item: 'PROJ-1', title: 'New title' })).isError).toBe(true);
+    const sent = await planMessageStep(head, { plan_id: planId, item: 'PROJ-1', message: 'Your handover now also covers the empty cart.' });
+    expect(sent.isError).toBeUndefined();
+    const delivered = r.sent.filter((entry) => entry.sessionId === run1 && entry.text.includes('Your handover now also covers the empty cart.'));
+    expect(delivered).toHaveLength(1);
+    expect(delivered[0]?.text).toContain('Message from the head dev');
+    await planSetNotes(head, { plan_id: planId, notes: 'Use the sandbox account.', append: true });
+    const activity = (await plan(r, planId)).activity?.map((line) => line.text) ?? [];
+    expect(activity).toContain('Head dev changed PROJ-1 (description, plan)');
+    expect(activity.some((line) => line.startsWith('Head dev messaged PROJ-1'))).toBe(true);
+    expect(activity.some((line) => line.startsWith('Notes added to by the head dev'))).toBe(true);
+    expect(r.errors).toEqual([]);
+  });
+
+  it('a step event reaches the head dev once, never twice', async () => {
+    const r = await setup();
+    const { planId, headDev } = await longPlan(r);
+    const first = (await plan(r, planId)).items[0]?.id as string;
+    expect((await call(r, 'POST', `/api/plans/${planId}/items/${first}/done`)).status).toBe(200);
+    const told = (): string[] => r.sent.filter((entry) => entry.sessionId === headDev && entry.text.includes(`[${first}] is done`)).map((entry) => entry.text);
+    await until(async () => (told().length === 1 ? true : undefined), 'the done event sent to the head dev');
+    expect(told()[0]).toContain('plan_get_item');
+    // More changes to the plan tell it nothing again.
+    await planSetNotes(helperApi(r, r.sourceId), { plan_id: planId, notes: 'More notes.', append: true });
+    r.plans.kick();
+    await r.plans.idle();
+    expect(told()).toHaveLength(1);
+    expect(r.errors).toEqual([]);
   });
 });

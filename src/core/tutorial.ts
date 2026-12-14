@@ -225,6 +225,8 @@ const V2_5_23 = '2.5.23';
 const V2_5_27 = '2.5.27';
 /** The version D194 (Claude Code plugins installed everywhere) and D195 (a head dev per plan, the interview before plan_create) ship in (the next release after 2.5.28; adjust if it ships later). */
 const V2_5_29 = '2.5.29';
+/** The version D197 (the head dev reads, edits and hears of every step) ships in (the next release after 2.5.30; adjust if it ships later). */
+const V2_5_31 = '2.5.31';
 
 /** Team (D100): the steps on the Team page say this when it is not on screen (D132: Team is always on, so they point to its sidebar icon). */
 const TEAM_OPEN = 'Open Team in the sidebar (the ⚑ icon) to see this. ';
@@ -2569,6 +2571,25 @@ export const WHATS_NEW: readonly WhatsNewFeature[] = [
         todo: ['Ask an agent to plan some work and answer its questions before it makes the plan.'],
         anchors: ['v2-needs'],
         missing: 'Needs you is the bell at the top.',
+      },
+    ],
+  },
+  // D197: the head dev reads every step in full, edits the plan, messages steps and hears of each step's outcome (docs/plans.md → The head dev (D195)).
+  {
+    id: 'head-dev-access',
+    decision: 'D197',
+    version: V2_5_31,
+    title: 'The head dev runs the whole project',
+    ui: 'v2',
+    steps: [
+      {
+        id: 'card',
+        title: 'It sees and steers every step',
+        what: 'The head dev now reads every step in full (its brief, handover, answers and last message) and the project’s artifacts, and it is responsible for delivery: it may change steps, their order and the notes, tell a running step what changed, and it tells you in its chat what it changed. When a step finishes, stops, fails, gets red checks or is ready to merge, Switchboard tells the head dev, which checks the result against the notes and your decisions and asks you about any conflict. It never edits code or merges.',
+        todo: ['Open a project’s head dev chat (Open chat on its Head dev card) to see what it checked and changed.'],
+        anchors: ['v2-project-head-dev'],
+        v2Route: '/projects',
+        missing: 'Open one of your projects: the Head dev card is under its header.',
       },
     ],
   },

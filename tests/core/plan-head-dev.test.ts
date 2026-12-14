@@ -15,6 +15,8 @@ import {
   headDevReplyText,
   headDevRoute,
   headDevSeedMessage,
+  headDevStepEventMessage,
+  headDevStepEvents,
   headDevStatus,
   headDevTitle,
   interviewNotesText,
@@ -171,5 +173,33 @@ describe('D195 · the head dev\'s status', () => {
     const long = headDevTitle('SLIT-1 Remaining: collaboration in the fronts, the notes uploads and the recordings');
     expect(long.length).toBe(80);
     expect(long.endsWith('…')).toBe(true);
+  });
+});
+
+describe('D197 · step events for the head dev', () => {
+  const base = { id: 'i1', key: 'PROJ-1', title: 'Cart total', note: null, reason: null, state: 'running', storedState: 'running', waitingOn: null, waitingSince: null, doneAt: null, startedAt: '2026-12-14T10:00:00.000Z', stoppedSince: null, checks: null } as const;
+
+  it('one event per transition, keyed by its time or reading', () => {
+    expect(headDevStepEvents([base])).toEqual([]);
+    const done = headDevStepEvents([{ ...base, state: 'done', storedState: 'done', doneAt: '2026-12-14T11:00:00.000Z', note: 'merged' }]);
+    expect(done.map((event) => event.key)).toEqual(['i1:done:2026-12-14T11:00:00.000Z']);
+    expect(headDevStepEvents([{ ...base, state: 'stopped', stoppedSince: 's1' }])[0]?.kind).toBe('stopped');
+    expect(headDevStepEvents([{ ...base, state: 'blocked', storedState: 'failed', reason: 'lost its run session' }])[0]?.kind).toBe('failed');
+    const red = headDevStepEvents([{ ...base, waitingOn: 'checks', checks: { state: 'red', summary: '1 failing', sha: 'abc' } }]);
+    expect(red.map((event) => event.key)).toEqual(['i1:red-checks:abc:1 failing']);
+    expect(headDevStepEvents([{ ...base, state: 'ready-to-merge', waitingOn: 'merge', waitingSince: 'w1' }])[0]?.key).toBe('i1:ready-to-merge:w1');
+    const first = done[0];
+    if (!first) throw new Error('no done event');
+    const message = headDevStepEventMessage({ planId: 'p1', planTitle: 'Checkout', event: first });
+    expect(message).toContain('step PROJ-1 "Cart total" [i1] is done (merged)');
+    expect(message).toContain('plan_get_item (plan_id p1, item PROJ-1)');
+  });
+
+  it('the instruction lets the head dev edit the plan and read it back after a compaction', () => {
+    const text = headDevInstruction({ planId: 'p1', planTitle: 'Checkout' });
+    expect(text).toContain('plan_update_item');
+    expect(text).toContain('plan_message_step');
+    expect(text).toContain('after any compaction or resume');
+    expect(text).not.toContain('Do not change the plan');
   });
 });

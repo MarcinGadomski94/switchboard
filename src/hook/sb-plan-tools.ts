@@ -6,7 +6,8 @@
  * repositories, applied at once), D129's `plan_update_item`, `plan_remove_item`,
  * `plan_remove_dependency` and `plan_set_mode` (items already in the plan, the merge mode), and the Jira lane's `plan_propose_dependencies` (proposals the
  * developer accepts on the plan; `src/core/plans-jira.ts`) and (D118) the read-only
- * `plan_jira_context` (`src/core/plans-jira-context.ts`). The helper asks `GET /agent/v1/plans`
+ * `plan_jira_context` (`src/core/plans-jira-context.ts`). D197: `plan_get_item`, `plan_get_artifact`
+ * (read-only, from any session) and `plan_message_step`. The helper asks `GET /agent/v1/plans`
  * (`FeatureTools`, `sb-feature-tools.ts`) and registers them only when it answers 200
  * (`plans.db` open; D132: Plans is always on since 2.0); 503, a 1.x Switchboard with Plans off
  * (404 `plans-off`) or no answer register nothing. The routes check again on every call. Names, descriptions and
@@ -15,7 +16,9 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import { type AgentPlanSummary, PLAN_CONCURRENCY_MAX, PLAN_ITEMS_MAX, PLAN_NOTES_MAX, PLAN_MERGE_MODES, PLAN_TOOLS, type Plan, planListText, planStatusText } from '../core/plans.ts';
+import { type AgentPlanSummary, PLAN_CONCURRENCY_MAX, PLAN_ITEMS_MAX, PLAN_NOTES_MAX, PLAN_MERGE_MODES, PLAN_TOOLS, type Plan, planContextText, planListText, planStatusText } from '../core/plans.ts';
+import type { ArtifactDetail } from '../core/api.ts';
+import { artifactLine, artifactSizeLabel } from '../core/artifacts.ts';
 import { EDGE_PROPOSALS_MAX, PLAN_PROPOSE_TOOL } from '../core/plans-jira.ts';
 import { PLAN_INTERVIEW_ENTRIES_MAX } from '../core/plan-head-dev.ts';
 import { JIRA_CONTEXT_PARTS, PLAN_JIRA_CONTEXT_TOOL } from '../core/plans-jira-context.ts';
@@ -160,7 +163,47 @@ export async function planStatus(api: AgentApi, input: ToolInput): Promise<CallT
       return textResult(plans.length === 0 ? 'This session has no plans. Create one with plan_create.' : plans.map(planStatusText).join('\n\n'));
     });
   }
-  return request(api, 'GET', planRoute(id), undefined, (answer) => (isPlan(answer) ? textResult(planStatusText(answer)) : textResult('Switchboard did not answer with the plan.', true)));
+  // D197: with the interview record, the answers recorded so far and the plan's artifacts.
+  return request(api, 'GET', planRoute(id), undefined, (answer) => (isPlan(answer) ? textResult(planContextText(answer)) : textResult('Switchboard did not answer with the plan.', true)));
+}
+
+/** D197 · `plan_get_item`: one item in full (`GET /agent/v1/plans/{id}/items/{item}`), from any session. */
+export async function planGetItem(api: AgentApi, input: ToolInput): Promise<CallToolResult> {
+  const id = planIdOf(input);
+  if (id === '') return textResult(NEED_PLAN_ID, true);
+  const item = textOf(input, 'item');
+  if (item === '') return textResult('Give item: the id or key of the item, as plan_status shows it.', true);
+  return request(api, 'GET', planRoute(id, `/items/${itemSegment(item)}`), undefined, (answer) => {
+    const text = record(answer)['text'];
+    return typeof text === 'string' ? textResult(text) : textResult('Switchboard did not answer with the item.', true);
+  });
+}
+
+/** D197 · `plan_get_artifact`: an artifact of the plan's sessions, its latest version with its text. */
+export async function planGetArtifact(api: AgentApi, input: ToolInput): Promise<CallToolResult> {
+  const id = planIdOf(input);
+  if (id === '') return textResult(NEED_PLAN_ID, true);
+  const artifact = textOf(input, 'artifact_id');
+  if (artifact === '') return textResult('Give artifact_id: the id plan_status lists in brackets.', true);
+  return request(api, 'GET', planRoute(id, `/artifacts/${itemSegment(artifact)}`), undefined, (answer) => {
+    const detail = record(answer) as unknown as Partial<ArtifactDetail>;
+    if (!detail.version || typeof detail.id !== 'string') return textResult('Switchboard did not answer with the artifact.', true);
+    const head = `${artifactLine(detail as ArtifactDetail)}\nShowing version ${detail.version.n} of ${detail.versions} (${artifactSizeLabel(detail.version.size)}).`;
+    return textResult(detail.version.content === null ? `${head}\nAn image: no text (the developer sees it in the Artifacts tab).` : `${head}\n\n${detail.version.content}`);
+  });
+}
+
+/** D197 · `plan_message_step`: a message to a step's run session (queued when it is busy). */
+export async function planMessageStep(api: AgentApi, input: ToolInput): Promise<CallToolResult> {
+  const id = planIdOf(input);
+  if (id === '') return textResult(NEED_PLAN_ID, true);
+  const item = textOf(input, 'item');
+  if (item === '') return textResult('Give item: the id or key of the item, as plan_status shows it.', true);
+  if (textOf(input, 'message') === '') return textResult("Give message: the text for the step's agent.", true);
+  return request(api, 'POST', planRoute(id, `/items/${itemSegment(item)}/message`), { message: input['message'] }, (answer) => {
+    const step = record(answer)['step'];
+    return textResult(`Sent your message to ${typeof step === 'string' ? step : item}'s agent (queued if it is working now).`);
+  });
 }
 
 /** D159 · `plan_list`: every plan of this computer, newest change first. */
@@ -209,14 +252,18 @@ export async function planUpdateItem(api: AgentApi, input: ToolInput): Promise<C
   const item = textOf(input, 'item');
   if (item === '') return textResult('Give item: the id or key of the item, as plan_status shows it.', true);
   const body: Record<string, unknown> = {};
-  for (const [from, to] of [['hold', 'hold'], ['title', 'title'], ['description', 'description'], ['estimate_minutes', 'estimateMinutes']] as const) if (input[from] !== undefined) body[to] = input[from];
-  if (Object.keys(body).length === 0) return textResult('Give what changes: hold, title, description and / or estimate_minutes.', true);
+  for (const [from, to] of [['hold', 'hold'], ['title', 'title'], ['description', 'description'], ['plan', 'plan'], ['estimate_minutes', 'estimateMinutes']] as const) if (input[from] !== undefined) body[to] = input[from];
+  if (Object.keys(body).length === 0) return textResult('Give what changes: hold, title, description, plan and / or estimate_minutes.', true);
+  // D197: description and plan are replaced (the default) or appended to.
+  if (input['mode'] !== undefined) body['mode'] = input['mode'];
   return request(api, 'PUT', planRoute(id, `/items/${itemSegment(item)}`), body, (answer) => {
     if (!isPlan(answer)) return textResult('Switchboard did not answer with the plan.', true);
     const ref = item.replace(/^\[|\]$/g, '');
     const changed = answer.items.find((candidate) => candidate.id === ref || (candidate.key !== null && candidate.key === ref.toUpperCase()));
     const label = changed ? `[${changed.id}]${changed.key ? ` ${changed.key}` : ''} ${changed.title}` : item;
-    return textResult(`Updated ${label} (${Object.keys(body).join(', ')}).\n\n${planStatusText(answer)}`);
+    const running = changed?.storedState === 'running' && (body['description'] !== undefined || body['plan'] !== undefined);
+    const told = running ? `\n\nThe step is running: its agent does not see this change until you tell it (plan_message_step with plan_id ${answer.id} and item ${changed?.key ?? changed?.id ?? item}).` : '';
+    return textResult(`Updated ${label} (${Object.keys(body).filter((key) => key !== 'mode').join(', ')}).${told}\n\n${planStatusText(answer)}`);
   });
 }
 
@@ -561,6 +608,8 @@ export function registerPlanTools(server: McpServer, api: AgentApi): void {
         hold: z.boolean().describe(about('plan_update_item', 'hold')).optional(),
         title: field.text('plan_update_item', 'title'),
         description: field.text('plan_update_item', 'description'),
+        plan: field.text('plan_update_item', 'plan'),
+        mode: z.enum(['replace', 'append']).describe(about('plan_update_item', 'mode')).optional(),
         estimate_minutes: z.int().min(1).max(TODO_ESTIMATE_MAX).describe(about('plan_update_item', 'estimate_minutes')).optional(),
       }),
       annotations: { title: updateItemTool.annotations.title, readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -682,6 +731,40 @@ export function registerPlanTools(server: McpServer, api: AgentApi): void {
       annotations: { title: interviewTool.annotations.title, readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     (input) => serial(() => planRecordInterview(api, input)),
+  );
+  // D197: one item in full and the plan's artifacts, from any session (read-only); a message to a step.
+  const getItemTool = tool('plan_get_item');
+  server.registerTool(
+    'plan_get_item',
+    {
+      title: getItemTool.annotations.title,
+      description: getItemTool.description,
+      inputSchema: inputSchema('plan_get_item', { plan_id: field.text('plan_get_item', 'plan_id'), item: field.text('plan_get_item', 'item') }),
+      annotations: { title: getItemTool.annotations.title, readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    (input) => serial(() => planGetItem(api, input)),
+  );
+  const getArtifactTool = tool('plan_get_artifact');
+  server.registerTool(
+    'plan_get_artifact',
+    {
+      title: getArtifactTool.annotations.title,
+      description: getArtifactTool.description,
+      inputSchema: inputSchema('plan_get_artifact', { plan_id: field.text('plan_get_artifact', 'plan_id'), artifact_id: field.text('plan_get_artifact', 'artifact_id') }),
+      annotations: { title: getArtifactTool.annotations.title, readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    (input) => serial(() => planGetArtifact(api, input)),
+  );
+  const messageStepTool = tool('plan_message_step');
+  server.registerTool(
+    'plan_message_step',
+    {
+      title: messageStepTool.annotations.title,
+      description: messageStepTool.description,
+      inputSchema: inputSchema('plan_message_step', { plan_id: field.text('plan_message_step', 'plan_id'), item: field.text('plan_message_step', 'item'), message: field.text('plan_message_step', 'message') }),
+      annotations: { title: messageStepTool.annotations.title, readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    (input) => serial(() => planMessageStep(api, input)),
   );
   // D99-Jira-q1: proposals only (src/core/plans-jira.ts).
   const proposeSchema = PLAN_PROPOSE_TOOL.inputSchema;

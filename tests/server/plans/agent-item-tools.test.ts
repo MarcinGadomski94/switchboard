@@ -221,11 +221,11 @@ describe('D129 · plan_update_item', () => {
     expect((await itemOf(r, plan.id, first)).storedState).toBe('running');
     const started = await planUpdateItem(api, { plan_id: plan.id, item: 'PROJ-1', title: 'Too late' });
     expect(started.isError).toBe(true);
-    expect(text(started)).toBe("the item's title, description and estimate change only before the item starts (PROJ-1 is running)");
+    expect(text(started)).toBe("the item's title and estimate change only before the item starts (PROJ-1 is running)");
     expect((await itemOf(r, plan.id, first)).title).toBe('Item one');
     // The developer route refuses the same, with the same reason.
     const developer = await r.app.inject({ method: 'PUT', url: `/api/plans/${plan.id}/items/${first}`, headers: { host: HOST, cookie: `sb_token=${r.token}`, 'content-type': 'application/json' }, payload: JSON.stringify({ estimateMinutes: 5 }) });
-    expect([developer.statusCode, developer.json().error, developer.json().message]).toEqual([409, 'started', "the item's title, description and estimate change only before the item starts (PROJ-1 is running)"]);
+    expect([developer.statusCode, developer.json().error, developer.json().message]).toEqual([409, 'started', "the item's title and estimate change only before the item starts (PROJ-1 is running)"]);
 
     await r.plans.markItemDone(plan.id, first);
     expect((await itemOf(r, plan.id, first)).storedState).toBe('done');

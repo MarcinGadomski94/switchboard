@@ -12,6 +12,7 @@
  *   for each routed ask, and the note each answer appends to the plan's notes.
  * - Mapping the head dev's answers (one text per question) onto a question batch's answers.
  */
+import type { PlanItem } from './plans.ts';
 
 /** One question of the interview and the developer's answer. */
 export interface PlanInterviewEntry {
@@ -137,7 +138,9 @@ export function headDevInstruction(input: { readonly planId: string; readonly pl
     '2. Cite the source of every answer: give plan_answer_step a source such as "plan notes: <the rule>", "interview: <question>", "ticket PROJ-12 acceptance criteria", "code: src/cart/total.ts line 40", or "developer, in my chat".',
     '3. When something needs the developer, ask the developer here, in your own chat, with AskUserQuestion (at most 4 questions per card): batch the open questions of several steps into one card when you can, say which step asks what, and offer the options the step gave. Never send the step a guess while you wait.',
     `4. Relay every answer with plan_answer_step (plan_id ${input.planId}, question_id from the message, one answer per question in order, the source, and from_developer: true when the developer gave it). One developer answer that settles several waiting steps is relayed to each of them. Switchboard appends every answer to the plan's notes so later steps never ask again.`,
-    '5. Do not change the plan, start or stop steps, edit code or merge anything yourself: you answer and relay. Between asks you stay idle.',
+    `5. You are responsible for the plan's delivery: when it needs it, change the plan yourself: items (plan_update_item: description and handover plan, replace or append), dependencies, the notes (plan_set_notes), and add or remove items. A running step does not see a change to its item or the notes until you tell it (plan_message_step). Tell the developer here, in your chat, what you changed and why. Never edit code, merge anything, or start or stop steps yourself.`,
+    `6. Know the plan before you act: at the start, and again after any compaction or resume of this session, call plan_status (plan_id ${input.planId}: its items, the interview record, every answer recorded so far, the artifacts) and plan_get_item for each item you need, before you answer anything.`,
+    `7. Switchboard tells you when a step finishes, stops, fails, gets red checks or is ready to merge. Then read it (plan_get_item), check its result against the plan's notes and the developer's decisions, and raise any conflict with the developer here.`,
     'If an ask waits on you for too long, or this session stops, Switchboard gives it back to the developer.',
   ].join('\n');
 }
@@ -152,7 +155,7 @@ export interface HeadDevSeedItem {
   readonly brief: string;
 }
 
-/** The longest brief the seed lists per item (the head dev reads the rest with todo_get). */
+/** The longest brief the seed lists per item (the head dev reads the rest with plan_get_item). */
 export const HEAD_DEV_SEED_BRIEF_MAX = 2_000;
 
 /**
@@ -171,10 +174,10 @@ export function headDevSeedMessage(input: {
   readonly context: string;
   readonly catchUp: boolean;
 }): string {
-  const cut = (text: string): string => (text.length > HEAD_DEV_SEED_BRIEF_MAX ? `${text.slice(0, HEAD_DEV_SEED_BRIEF_MAX - 1).trimEnd()}… (the rest: todo_get)` : text);
+  const cut = (text: string): string => (text.length > HEAD_DEV_SEED_BRIEF_MAX ? `${text.slice(0, HEAD_DEV_SEED_BRIEF_MAX - 1).trimEnd()}… (the rest: plan_get_item)` : text);
   const items = input.items.length === 0
     ? 'The plan has no items yet: they are added later (plan_status shows them).'
-    : `Its items (todo_get with an item's todo for its full brief; plan_status for the current states):\n${input.items
+    : `Its items (plan_get_item for an item's full brief; plan_status for the current states):\n${input.items
         .map((item) => {
           const brief = item.brief.trim();
           return `- ${item.label} [${item.id}] ${item.title} (${item.state})${brief === '' ? '' : `\n  ${cut(brief).replace(/\n+/g, '\n  ')}`}`;
@@ -192,7 +195,7 @@ export function headDevSeedMessage(input: {
     parts.push(
       [
         'This plan was made before Switchboard had head devs, so nobody interviewed the developer for it. Do that now, once:',
-        `1. Read the plan: the items that are not done yet (plan_status with plan_id ${input.planId}, todo_get for their briefs), the notes above${input.context.trim() !== '' ? ', the Jira context (plan_jira_context)' : ''} and the code.`,
+        `1. Read the plan: the items that are not done yet (plan_status with plan_id ${input.planId}, plan_get_item for their briefs), the notes above${input.context.trim() !== '' ? ', the Jira context (plan_jira_context)' : ''} and the code.`,
         '2. Work out what the remaining steps will need from the developer to finish without them: requirements, decisions, edge cases, test data and environments, access, what "done" means.',
         '3. Ask the developer once, in one batch, here in your chat (AskUserQuestion, at most 4 questions per card; several cards if needed, one after the other). Do not ask what the plan already answers.',
         `4. Record the answers in the plan's notes with plan_set_notes (plan_id ${input.planId}, append: true), citing that the developer gave them.`,
@@ -264,6 +267,49 @@ export function headDevAnswerNote(input: { readonly stepLabel: string; readonly 
 export function headDevFallbackText(stepLabel: string, why: 'gone' | 'timeout' | 'off' | 'plan-over', minutes: number): string {
   const reason = why === 'timeout' ? `the head dev did not act on it within ${minutes} min` : why === 'gone' ? 'the head dev session is gone or stopped' : why === 'off' ? 'questions no longer go to the head dev' : 'the plan is over';
   return `${stepLabel}'s ask is back in your Needs you: ${reason}`;
+}
+
+// ── step events (D197) ──────────────────────────────────────────────────────
+
+/** D197: what happened to a step that the head dev is told about. */
+export type HeadDevStepEventKind = 'done' | 'stopped' | 'failed' | 'red-checks' | 'ready-to-merge';
+
+/** D197: one step event; `key` is unique per transition (the same item and event is never told twice). */
+export interface HeadDevStepEvent {
+  readonly key: string;
+  readonly kind: HeadDevStepEventKind;
+  readonly item: Pick<PlanItem, 'id' | 'key' | 'title' | 'note' | 'reason'>;
+}
+
+/**
+ * D197 · the events a plan's items are in now: done (with its done time), stopped (D120, its
+ * episode), failed (its run's start), red checks (the reading) and waiting for the developer's
+ * Merge or confirmation. The caller tells the head dev each key it has not told before.
+ */
+export function headDevStepEvents(items: readonly Pick<PlanItem, 'id' | 'key' | 'title' | 'note' | 'reason' | 'state' | 'storedState' | 'waitingOn' | 'waitingSince' | 'doneAt' | 'startedAt' | 'stoppedSince' | 'checks'>[]): HeadDevStepEvent[] {
+  const out: HeadDevStepEvent[] = [];
+  for (const item of items) {
+    const add = (kind: HeadDevStepEventKind, stamp: string | null | undefined): void => void out.push({ key: `${item.id}:${kind}:${stamp ?? ''}`, kind, item });
+    if (item.storedState === 'done') add('done', item.doneAt);
+    else if (item.storedState === 'failed') add('failed', item.startedAt);
+    else if (item.state === 'stopped') add('stopped', item.stoppedSince ?? item.reason);
+    if (item.storedState !== 'done' && item.checks?.state === 'red') add('red-checks', `${item.checks.sha ?? ''}:${item.checks.summary ?? ''}`);
+    if (item.storedState === 'running' && (item.waitingOn === 'merge' || item.waitingOn === 'confirm')) add('ready-to-merge', item.waitingSince);
+  }
+  return out;
+}
+
+/** D197: the short message the head dev gets for a step event. */
+export function headDevStepEventMessage(input: { readonly planId: string; readonly planTitle: string; readonly event: HeadDevStepEvent }): string {
+  const { item, kind } = input.event;
+  const label = item.key !== null && !item.title.startsWith(item.key) ? `${item.key} "${item.title}"` : `"${item.title}"`;
+  const what =
+    kind === 'done' ? `is done${item.note ? ` (${item.note})` : ''}`
+    : kind === 'stopped' ? `stopped: its agent ended its turn without finishing${item.reason ? ` ("${item.reason}")` : ''}`
+    : kind === 'failed' ? `failed${item.reason ? `: ${item.reason}` : ''}`
+    : kind === 'red-checks' ? `has red checks${item.note ? ` (${item.note})` : ''}`
+    : 'is ready for the developer to merge (or confirm)';
+  return `Plan "${input.planTitle}" [${input.planId}]: step ${label} [${item.id}] ${what}. Read it with plan_get_item (plan_id ${input.planId}, item ${item.key ?? item.id}), check its result against the plan's notes and the developer's decisions, and raise any conflict with the developer here.`;
 }
 
 // ── answers ─────────────────────────────────────────────────────────────────

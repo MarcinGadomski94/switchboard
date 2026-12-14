@@ -74,6 +74,10 @@ const EXPECTED: Record<string, readonly [boolean, boolean, boolean, boolean]> = 
   // D195: the head dev answers a step's ask; the interview recorded after the plan was made.
   plan_answer_step: [false, false, false, false],
   plan_record_interview: [false, false, false, false],
+  // D197: one item in full and the plan's artifacts (read-only), a message to a step.
+  plan_get_item: [true, false, true, false],
+  plan_get_artifact: [true, false, true, false],
+  plan_message_step: [false, false, false, false],
   plan_propose_dependencies: [false, false, true, false],
   plan_jira_context: [true, false, true, true],
   memory_propose: [false, false, true, false],

@@ -1,12 +1,14 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Plan } from '../../core/plans.ts';
 import { AGENT_SESSION_HEADER, TODO_BODY_MAX } from '../../core/todos.ts';
+import { ArtifactError } from '../artifacts/service.ts';
 import { PEER_REQUEST_HEADER } from '../peers/service.ts';
 import type { ApiContext } from '../routes.ts';
 import { PlanError, type PlanService } from './service.ts';
 
 function sendPlanError(reply: FastifyReply, error: unknown): FastifyReply {
   if (error instanceof PlanError) return reply.code(error.status).send(error.body());
+  if (error instanceof ArtifactError) return reply.code(error.status).send(error.body());
   throw error;
 }
 
@@ -55,10 +57,16 @@ type Control = 'start' | 'pause' | 'resume' | 'cancel';
  * `plan_answer_step`), `POST /agent/v1/plans/{planId}/interview` (`plan_record_interview`); the UI's
  * `PUT /api/plans/{id}` takes `headDevRouting`, and `POST /api/plans/{id}/head-dev` starts a gone head dev again.
  *
+ * D197: `GET /agent/v1/plans/{planId}` also answers `interview` and `artifacts` (`plan_status`);
+ * `GET /agent/v1/plans/{planId}/items/{item}` → `{ text }` (`plan_get_item`);
+ * `GET /agent/v1/plans/{planId}/artifacts/{artifactId}` → `ArtifactDetail` of the plan's own, head dev
+ * or run sessions (`plan_get_artifact`, else 404); `POST /agent/v1/plans/{planId}/items/{item}/message`
+ * `{ message }` → `{ step, sessionId }` (`plan_message_step`; 409 without an open run session).
+ *
  * D132: always on since 2.0 (no switch; `GET /api/plans/state` answers `enabled: true`); while
  * `plans.db` is broken, every route but the state answers 503 `plans-unavailable`. Registered by `installPlans` (`install.ts`), the one hook in `app.ts`.
  */
-export async function registerPlanRoutes(app: FastifyInstance, plans: PlanService, context: Pick<ApiContext, 'peers'>): Promise<void> {
+export async function registerPlanRoutes(app: FastifyInstance, plans: PlanService, context: Pick<ApiContext, 'peers'> & Partial<Pick<ApiContext, 'artifacts'>>): Promise<void> {
   // The state (always answered: the Plans page reads it; `enabled` is always true since D132).
   app.get('/api/plans/state', async () => plans.state());
 
@@ -246,7 +254,40 @@ export async function registerPlanRoutes(app: FastifyInstance, plans: PlanServic
   app.get<{ Params: { planId: string } }>('/agent/v1/plans/:planId', async (request, reply) => {
     try {
       await plans.agentPlan(agentSession(request), request.params.planId);
-      return await plans.get(request.params.planId);
+      // D197 (plan_status): the interview record and the artifacts of the plan's sessions come with it.
+      return { ...(await plans.get(request.params.planId)), ...(await plans.agentExtras(request.params.planId)) };
+    } catch (error) {
+      return sendPlanError(reply, error);
+    }
+  });
+
+  // D197 (plan_get_item): one item in full, from any session.
+  app.get<{ Params: { planId: string; item: string } }>('/agent/v1/plans/:planId/items/:item', async (request, reply) => {
+    try {
+      await plans.agentPlan(agentSession(request), request.params.planId);
+      return await plans.itemDetail(request.params.planId, request.params.item);
+    } catch (error) {
+      return sendPlanError(reply, error);
+    }
+  });
+
+  // D197 (plan_get_artifact): an artifact of the plan's own, head dev or run sessions, from any session.
+  app.get<{ Params: { planId: string; artifactId: string } }>('/agent/v1/plans/:planId/artifacts/:artifactId', async (request, reply) => {
+    try {
+      await plans.agentPlan(agentSession(request), request.params.planId);
+      const sessionId = await plans.artifactSession(request.params.planId, request.params.artifactId);
+      if (!context.artifacts) return reply.code(503).send({ error: 'unavailable', message: 'artifacts are not available on this Switchboard' });
+      return await context.artifacts.detail(sessionId, request.params.artifactId.trim().replace(/^\[|\]$/g, ''));
+    } catch (error) {
+      return sendPlanError(reply, error);
+    }
+  });
+
+  // D197 (plan_message_step): a message to a step's run session; the activity names the sender.
+  app.post<{ Params: { planId: string; item: string } }>('/agent/v1/plans/:planId/items/:item/message', { bodyLimit: TODO_BODY_MAX }, async (request, reply) => {
+    try {
+      await plans.agentPlan(agentSession(request), request.params.planId);
+      return await plans.messageStep(agentSession(request), request.params.planId, request.params.item, request.body);
     } catch (error) {
       return sendPlanError(reply, error);
     }
@@ -308,7 +349,7 @@ export async function registerPlanRoutes(app: FastifyInstance, plans: PlanServic
       await plans.agentPlan(agentSession(request), request.params.planId);
       const itemId = await plans.resolveItem(request.params.planId, request.params.item);
       const plan = await plans.updateItem(request.params.planId, itemId, request.body, 'agent');
-      await plans.noteAgentEdit(agentSession(request), request.params.planId, `changed ${request.params.item} (${Object.keys(body(request)).join(', ')})`);
+      await plans.noteAgentEdit(agentSession(request), request.params.planId, `changed ${request.params.item} (${Object.keys(body(request)).filter((key) => key !== 'mode').join(', ')})`);
       return plan;
     } catch (error) {
       return sendPlanError(reply, error);
@@ -343,7 +384,7 @@ export async function registerPlanRoutes(app: FastifyInstance, plans: PlanServic
       try {
         const session = agentSession(request);
         await plans.agentPlan(session, request.params.planId);
-        const who = (await plans.agentName(session)) ?? 'an agent';
+        const who = (await plans.agentName(session, request.params.planId)) ?? 'an agent';
         return await (action === 'pause' ? plans.pause(request.params.planId, who) : plans.resume(request.params.planId, who));
       } catch (error) {
         return sendPlanError(reply, error);
@@ -358,7 +399,7 @@ export async function registerPlanRoutes(app: FastifyInstance, plans: PlanServic
       await plans.agentPlan(session, request.params.planId);
       const body = (request.body ?? {}) as Record<string, unknown>;
       if (body['maxConcurrency'] === undefined) return reply.code(422).send({ error: 'invalid', message: 'give maxConcurrency (1–16)' });
-      const who = (await plans.agentName(session)) ?? 'an agent';
+      const who = (await plans.agentName(session, request.params.planId)) ?? 'an agent';
       return await plans.update(request.params.planId, { maxConcurrency: body['maxConcurrency'] }, who);
     } catch (error) {
       return sendPlanError(reply, error);
@@ -370,7 +411,7 @@ export async function registerPlanRoutes(app: FastifyInstance, plans: PlanServic
     try {
       const session = agentSession(request);
       await plans.agentPlan(session, request.params.planId);
-      const who = (await plans.agentName(session)) ?? 'an agent';
+      const who = (await plans.agentName(session, request.params.planId)) ?? 'an agent';
       return await plans.setNotes(request.params.planId, request.body, who);
     } catch (error) {
       return sendPlanError(reply, error);

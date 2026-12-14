@@ -185,6 +185,9 @@ Every tool the `switchboard` server can expose declares a `title` and all four M
 | `plan_set_notes` | Plans | false | false | false | false |
 | `plan_answer_step` | Plans | false | false | false | false |
 | `plan_record_interview` | Plans | false | false | false | false |
+| `plan_get_item` | Plans | true | false | true | false |
+| `plan_get_artifact` | Plans | true | false | true | false |
+| `plan_message_step` | Plans | false | false | false | false |
 | `plan_propose_dependencies` | Plans | false | false | true | false |
 | `plan_jira_context` | Plans | true | false | true | true |
 | `memory_propose` | Project memory | false | false | true | false |
@@ -195,6 +198,8 @@ Every tool the `switchboard` server can expose declares a `title` and all four M
 D130: `plan_start` also takes `sidebar_folder` (the runs' sidebar subfolder's name, `''` = none; `docs/plans.md` → *The runs' sidebar subfolder (D130)*); its description tells the agent to ask the developer for it with the merge mode, suggesting the plan's title. Its hints are unchanged.
 
 D195 (`docs/plans.md` → *The head dev (D195)*, *The interview before a plan (D195)*): `plan_create` takes `interview` (`[{ question, answer }]`, required: without it the tool answers the refusal, which tells the agent to interview the developer first; only the developer's **Skip interview** in Needs you lets one call through), and its description says so and that every plan gets a head dev. `plan_answer_step` (`plan_id`, `question_id`, `answers`, `source`, `from_developer`) is the head dev's answer to a step's question or needs-you stop (refused to any other session); `plan_record_interview` (`plan_id`, `interview`) records an interview made after the plan (the Jira import's). Neither is idempotent (a second answer is refused as `not-held`; a second interview is appended again).
+
+D197 (`docs/plans.md` → *What it reads, edits and hears (D197)*): `plan_get_item` (`plan_id`, `item`) and `plan_get_artifact` (`plan_id`, `artifact_id`) read one item in full and an artifact of the plan's sessions from any session (read-only, idempotent); `plan_message_step` (`plan_id`, `item`, `message`) sends a message to a step's run session (not idempotent: a second call is a second message). `plan_update_item` also takes `plan` and `mode` (`replace` | `append`).
 
 D135: `memory_propose_edit` and `memory_propose_retract` only create proposals the developer decides on (approving an edit replaces the entry, approving a retract deletes it; `docs/memory.md` → *Changing approved entries (D135)*), so they are not destructive; a second call is a second proposal or refused as a duplicate, so they are not idempotent.
 

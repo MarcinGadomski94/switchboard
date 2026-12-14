@@ -1350,7 +1350,7 @@ export const PLAN_TOOLS: readonly TodoToolDefinition[] = [
   {
     name: 'plan_status',
     description:
-      "Show a plan: its state, merge mode, progress, the time left, and each item's state (waiting, ready, running, question, stopped (its agent ended its turn without finishing: its last message is the reason), needs-you (its agent ended its turn waiting for the developer: its ask is the reason), ready-to-merge, done or blocked with the reason), branch and dependencies. Without plan_id: the plans made from this session (plan_list lists every plan of this computer).",
+      "Show a plan: its state, merge mode, progress, the time left, and each item's state (waiting, ready, running, question, stopped (its agent ended its turn without finishing: its last message is the reason), needs-you (its agent ended its turn waiting for the developer: its ask is the reason), ready-to-merge, done or blocked with the reason), branch and dependencies. With plan_id it also gives the plan's interview record, every answer recorded for its steps (by the head dev or the developer) and the artifacts of the plan's sessions (read one with plan_get_artifact); plan_get_item gives one item in full. Without plan_id: the plans made from this session (plan_list lists every plan of this computer).",
     inputSchema: { type: 'object', properties: { plan_id: PLAN_ID }, additionalProperties: false },
     annotations: { title: 'Plan status', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
@@ -1411,7 +1411,7 @@ export const PLAN_TOOLS: readonly TodoToolDefinition[] = [
   {
     name: 'plan_update_item',
     description:
-      "Change an item that is already in a plan of this computer (use this, not plan_add_item, for an item in the plan; plan_list finds the plan). hold: in the agents-with-holds mode the developer merges a held item from the Plans page (in a plan without a merge step, the developer confirms it); it can change while the plan is a draft, runs or is paused, until the item is merged or done, and a running item's session is told its new merge rule. Clearing a hold lets the item's agent merge it on its own: do that only when the developer asked. title, description and estimate_minutes change the item's todo, only before the item starts. To change its dependencies use plan_add_dependency and plan_remove_dependency. Switchboard refuses what it would refuse the developer, with the reason; nothing changes then.",
+      "Change an item that is already in a plan of this computer (use this, not plan_add_item, for an item in the plan; plan_list finds the plan). hold: in the agents-with-holds mode the developer merges a held item from the Plans page (in a plan without a merge step, the developer confirms it); it can change while the plan is a draft, runs or is paused, until the item is merged or done, and a running item's session is told its new merge rule. Clearing a hold lets the item's agent merge it on its own: do that only when the developer asked. description and plan (its handover for the step's agent) change the item's todo while it is not done: mode replace (the default) replaces the text, mode append adds it after a blank line. A running step does not see the change until you tell it (plan_message_step). title and estimate_minutes change only before the item starts. To change its dependencies use plan_add_dependency and plan_remove_dependency. Switchboard refuses what it would refuse the developer, with the reason; nothing changes then.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -1419,7 +1419,9 @@ export const PLAN_TOOLS: readonly TodoToolDefinition[] = [
         item: { type: 'string', description: 'The id or key of the item, as plan_status shows it.' },
         hold: { type: 'boolean', description: 'true: the developer merges (or, without a merge step, confirms) this item; false: it follows the plan\'s merge mode. Until the item is merged or done.' },
         title: { type: 'string', description: "The item's new title (its todo's): one short line naming the work. Only before the item starts." },
-        description: { type: 'string', description: "The item's new description (its todo's), for the developer; an empty string removes it. Only before the item starts." },
+        description: { type: 'string', description: "The item's new description (its todo's), for the developer; an empty string removes it (with mode replace). While the item is not done." },
+        plan: { type: 'string', description: "The item's new handover (its todo's plan): context, files, steps, acceptance criteria for the step's agent. While the item is not done." },
+        mode: { type: 'string', enum: ['replace', 'append'], description: 'How description and plan change: replace (the default) or append (added after the current text, after a blank line).' },
         estimate_minutes: { type: 'integer', minimum: 1, maximum: 10_080, description: "The item's new estimate (its todo's): minutes an AI agent would take. Only before the item starts." },
       },
       required: ['plan_id', 'item'],
@@ -1562,7 +1564,135 @@ export const PLAN_TOOLS: readonly TodoToolDefinition[] = [
     },
     annotations: { title: "Record a plan's interview", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
+  {
+    name: 'plan_get_item',
+    description:
+      "Read one item of a plan of this computer in full, from any session (not only the plan's own): its todo (title, description, handover plan, priority, estimate), its state and what it waits on, its branch and worktrees, dependencies, PR and checks, note and reason, its run session, every ask of that step the head dev got (question, answer, source, who decided), and, once its run ended, stopped or failed, its agent's last message.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        plan_id: PLAN_ID,
+        item: { type: 'string', description: 'The id or key of the item, as plan_status shows it.' },
+      },
+      required: ['plan_id', 'item'],
+      additionalProperties: false,
+    },
+    annotations: { title: 'Read a plan item', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: 'plan_get_artifact',
+    description: "Read an artifact of a plan's sessions (its own session, its steps' run sessions, its head dev), from any session: its latest version with its text. plan_status with plan_id lists them.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        plan_id: PLAN_ID,
+        artifact_id: { type: 'string', description: 'The artifact id, as plan_status lists it.' },
+      },
+      required: ['plan_id', 'artifact_id'],
+      additionalProperties: false,
+    },
+    annotations: { title: "Read a plan's artifact", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: 'plan_message_step',
+    description:
+      "Send a message to a plan step's agent (its run session; queued when it is busy), for example to tell it about a change to its item or the plan's notes: a running step never sees such changes on its own. The step must have a run session that is not closed. The plan's activity records who sent it.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        plan_id: PLAN_ID,
+        item: { type: 'string', description: 'The id or key of the item, as plan_status shows it.' },
+        message: { type: 'string', description: "The message for the step's agent." },
+      },
+      required: ['plan_id', 'item', 'message'],
+      additionalProperties: false,
+    },
+    annotations: { title: 'Message a plan step', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
 ];
+
+/** D197: an artifact of one of a plan's sessions, as `plan_status` lists it. */
+export interface PlanArtifactRef {
+  readonly id: string;
+  readonly title: string;
+  readonly kind: string;
+  readonly sessionId: string;
+  /** Whose: `plan` (its own session), `head dev`, or the step's key or title. */
+  readonly owner: string;
+}
+
+/** D197: what the agent's `GET /agent/v1/plans/{id}` adds to the plan (for `plan_status`). */
+export interface PlanAgentExtras {
+  /** The interview record (`null` = none). */
+  readonly interview?: ReadonlyArray<{ readonly question: string; readonly answer: string }> | null;
+  readonly artifacts?: readonly PlanArtifactRef[];
+}
+
+/**
+ * D197 · `plan_status` with a plan id: the status lines, then the interview record, every answer
+ * recorded for its steps (the head dev log's answered asks, oldest first) and the artifacts of
+ * the plan's sessions; the head dev reads its context back from this after a compaction or resume.
+ */
+export function planContextText(plan: Plan & PlanAgentExtras): string {
+  const parts = [planStatusText(plan)];
+  const interview = plan.interview ?? [];
+  if (interview.length > 0) parts.push(`Interview record:\n${interview.map((entry, index) => `${index + 1}. Q: ${entry.question}\n   A: ${entry.answer}`).join('\n')}`);
+  const answered = [...(plan.headDevLog ?? [])].filter((entry) => entry.state === 'answered').reverse();
+  if (answered.length > 0) {
+    parts.push(`Answers recorded for the steps (oldest first):\n${answered.map((entry) => `- ${entry.stepLabel}: Q: ${entry.question}\n  A: ${entry.answer ?? ''} (source: ${entry.source ?? 'none'}; by ${entry.byDeveloper ? 'the developer' : 'the head dev'})`).join('\n')}`);
+  }
+  const artifacts = plan.artifacts ?? [];
+  if (artifacts.length > 0) parts.push(`Artifacts (plan_get_artifact reads one):\n${artifacts.map((artifact) => `- [${artifact.id}] ${artifact.title} (${artifact.kind}; ${artifact.owner})`).join('\n')}`);
+  return parts.join('\n\n');
+}
+
+/** D197: `plan_get_item`'s answer is cut at this many characters (only absurd sizes reach it). */
+export const PLAN_ITEM_DETAIL_MAX = 300_000;
+
+/** D197 · what `plan_get_item` shows of one item. */
+export interface PlanItemDetailInput {
+  readonly planId: string;
+  readonly planTitle: string;
+  readonly item: PlanItem;
+  /** The keys (or ids) of the items it runs after. */
+  readonly after: readonly string[];
+  readonly todo: { readonly title: string; readonly description: string | null; readonly plan: string | null; readonly priority: string; readonly estimateMinutes: number | null; readonly state: string } | null;
+  readonly worktrees: readonly string[];
+  /** The asks of this step the head dev got, newest first (as `Plan.headDevLog`). */
+  readonly asks: readonly PlanHeadDevEntry[];
+  /** Its agent's last message, once its run ended, stopped or failed (`null` = none, or it still runs). */
+  readonly lastMessage: string | null;
+}
+
+/** D197 · `plan_get_item`'s text: everything about one item, cut only past {@link PLAN_ITEM_DETAIL_MAX}. */
+export function planItemDetailText(input: PlanItemDetailInput): string {
+  const { item, todo } = input;
+  const facts = [
+    `State: ${item.state}${item.hold ? ' (hold)' : ''}${item.waitingOn ? ` · waiting on ${item.waitingOn}` : ''} (stored: ${item.storedState})`,
+    `Depends on: ${input.after.length > 0 ? input.after.join(', ') : 'nothing'}`,
+    `Branch: ${item.branch ?? 'none'}`,
+    `Worktrees: ${input.worktrees.length > 0 ? input.worktrees.join(', ') : 'none'}`,
+    `PR: ${item.prUrl ?? 'none'}`,
+    `Checks: ${item.checks ? `${item.checks.state}${item.checks.summary ? ` (${item.checks.summary})` : ''}` : 'none read'}`,
+    `Note: ${item.note ?? 'none'}`,
+    `Reason: ${item.reason ?? 'none'}`,
+    `Run session: ${item.runSessionId ?? 'none'}`,
+  ];
+  const todoPart = todo
+    ? [`Todo: ${todo.title} (${todo.state}; priority ${todo.priority}; estimate ${todo.estimateMinutes === null ? 'none' : `${todo.estimateMinutes} min`})`, `Description:\n${todo.description?.trim() || '(none)'}`, `Plan (handover):\n${todo.plan?.trim() || '(none)'}`].join('\n\n')
+    : 'Its todo is gone.';
+  const asks =
+    input.asks.length === 0
+      ? 'Asks the head dev got for this step: none.'
+      : `Asks the head dev got for this step (oldest first):\n${[...input.asks]
+          .reverse()
+          .map((ask) => `- [${ask.id}] ${ask.state} · Q: ${ask.question}${ask.answer !== null ? `\n  A: ${ask.answer} (source: ${ask.source ?? 'none'}; by ${ask.byDeveloper ? 'the developer' : 'the head dev'})` : ''}${ask.fallbackReason ? ` (${ask.fallbackReason})` : ''}`)
+          .join('\n')}`;
+  const parts = [`Plan "${input.planTitle}" [${input.planId}] · item [${item.id}]${item.key ? ` ${item.key}` : ''} ${item.title}`, facts.join('\n'), todoPart, asks];
+  if (input.lastMessage !== null) parts.push(`Its agent's last message:\n${input.lastMessage.trim()}`);
+  const text = parts.join('\n\n');
+  return text.length > PLAN_ITEM_DETAIL_MAX ? `${text.slice(0, PLAN_ITEM_DETAIL_MAX)}\n\n[Cut at ${PLAN_ITEM_DETAIL_MAX.toLocaleString('en-US')} of ${text.length.toLocaleString('en-US')} characters: the rest is on the plan's page in Switchboard.]` : text;
+}
 
 /** D115: an item's description in the ask is cut to this many characters (the agent reads the rest with todo_get). */
 export const PICK_REPOS_DESCRIPTION_MAX = 600;

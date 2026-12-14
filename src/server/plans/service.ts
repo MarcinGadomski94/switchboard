@@ -72,6 +72,9 @@ import {
   type PlanBackgroundWait,
   type PlanAccounts,
   readPlanAccounts,
+  type PlanAgentExtras,
+  type PlanArtifactRef,
+  planItemDetailText,
 } from '../../core/plans.ts';
 import { PlansDb } from './db.ts';
 import { PlanHeadDevs } from './head-dev.ts';
@@ -799,6 +802,8 @@ export class PlanService {
     await this.#prune();
     for (const plan of await repo.list()) await this.#syncSpans(repo, plan);
     for (const plan of await repo.list({ states: ['running', 'paused'] })) {
+      // D197: what the steps are in already is not told to the head dev again after a restart.
+      this.#headDevs.primeStepEvents((await this.#view(plan)).items);
       for (const item of await repo.items(plan.id)) {
         if (item.state !== 'running' || item.runSessionId === null) continue;
         this.#runs.set(item.runSessionId, { itemId: item.id, status: (await this.#store.sessions.get(item.runSessionId))?.status ?? null });
@@ -1096,8 +1101,12 @@ export class PlanService {
    * agent's session ("<title> (another agent) <what>"), published with the plan. The source's own
    * changes add nothing (as before).
    */
-  /** An agent's name as activity lines show it (its title, else its name); `null` for an unknown session. */
-  async agentName(sessionId: string): Promise<string | null> {
+  /**
+   * An agent's name as activity lines show it (its title, else its name); `null` for an unknown
+   * session. D197: plan `planId`'s head dev is "the head dev".
+   */
+  async agentName(sessionId: string, planId?: string): Promise<string | null> {
+    if (planId !== undefined && this.#headDevs.isHeadDev(sessionId, planId)) return 'the head dev';
     const session = await this.#store.sessions.get(sessionId);
     return session ? (session.title ?? session.name) : null;
   }
@@ -1105,10 +1114,96 @@ export class PlanService {
   async noteAgentEdit(sessionId: string, planId: string, what: string): Promise<void> {
     const plan = await this.#repo().get(planId);
     if (!plan || plan.sourceSessionId === sessionId) return;
+    // D197: the plan's head dev's changes are its own lines ("Head dev changed PROJ-1 (plan)").
+    if (this.#headDevs.isHeadDev(sessionId, planId)) {
+      await this.#repo().addActivity(planId, { kind: 'head-dev', text: `Head dev ${what}` }, PLAN_ACTIVITY_MAX);
+      await this.#publish(planId);
+      return;
+    }
     const session = await this.#store.sessions.get(sessionId);
     const who = session ? (session.title ?? session.name) : 'another session';
     await this.#repo().addActivity(planId, { kind: 'agent-edit', text: `${who} (another agent) ${what}` }, PLAN_ACTIVITY_MAX);
     await this.#publish(planId);
+  }
+
+  // ── D197: what any agent reads of a plan, and messages to its steps ─────
+
+  /** D197: the sessions of plan `plan` whose artifacts it shares: its own, its head dev's and its items' run sessions, with whose they are. */
+  async #planSessions(plan: PlanRecord): Promise<Map<string, string>> {
+    const out = new Map<string, string>([[plan.sourceSessionId, 'plan']]);
+    const head = this.#db?.headDevs.get(plan.id)?.sessionId ?? null;
+    if (head !== null) out.set(head, 'head dev');
+    for (const item of await this.#repo().items(plan.id)) if (item.runSessionId !== null) out.set(item.runSessionId, `step ${item.key ?? item.title}`);
+    return out;
+  }
+
+  /** D197: the agent's `plan_status` extras: the interview record and the artifacts of the plan's sessions. */
+  async agentExtras(planId: string): Promise<PlanAgentExtras> {
+    const plan = await this.#plan(planId);
+    const artifacts: PlanArtifactRef[] = [];
+    for (const [sessionId, owner] of await this.#planSessions(plan)) {
+      for (const record of await this.#store.artifacts.list({ sessionId })) artifacts.push({ id: record.id, title: record.title, kind: record.kind, sessionId, owner });
+    }
+    return { interview: this.#headDevs.interviewOf(planId), artifacts };
+  }
+
+  /** D197 · `plan_get_artifact`: the session of artifact `artifactId` when it is one of plan `planId`'s sessions' (else 404). */
+  async artifactSession(planId: string, artifactId: string): Promise<string> {
+    const plan = await this.#plan(planId);
+    const record = await this.#store.artifacts.get(artifactId.trim().replace(/^\[|\]$/g, ''));
+    if (!record || record.sessionId === null || !(await this.#planSessions(plan)).has(record.sessionId)) {
+      throw new PlanError(404, 'not-found', `no artifact ${artifactId} in the sessions of plan ${planId} (plan_status lists them)`);
+    }
+    return record.sessionId;
+  }
+
+  /** D197 · `plan_get_item`: item `ref` (an id or a key) of plan `planId` in full, from any session. */
+  async itemDetail(planId: string, ref: string): Promise<{ readonly text: string }> {
+    const itemId = await this.resolveItem(planId, ref);
+    const view = await this.get(planId);
+    const item = view.items.find((candidate) => candidate.id === itemId);
+    if (!item) throw new PlanError(404, 'not-found', `no item ${ref} in plan ${planId}`);
+    const todo = await this.#store.todos.get(item.todoId);
+    const keyOf = new Map(view.items.map((candidate) => [candidate.id, candidate.key ?? candidate.id]));
+    const session = item.runSessionId ? await this.#store.sessions.get(item.runSessionId) : null;
+    const worktrees = session ? (await this.#store.worktrees.list({ sessionId: session.id })).map((record) => `${record.repo}: ${record.path}`) : [];
+    // Its run is over (done, failed, D120 stopped, waiting for the developer, or its session closed): its agent's last word.
+    const ended = item.storedState === 'done' || item.storedState === 'failed' || item.state === 'stopped' || item.state === 'needs-you' || session?.closedAt != null;
+    const lastMessage = ended && item.runSessionId ? await this.#lastAgentMessage(item.runSessionId) : null;
+    return {
+      text: planItemDetailText({
+        planId: view.id,
+        planTitle: view.title,
+        item,
+        after: item.dependsOn.map((id) => keyOf.get(id) ?? id),
+        todo: todo ? { title: todo.title, description: todo.description, plan: todo.plan, priority: todo.priority, estimateMinutes: todo.estimateMinutes, state: todo.state } : null,
+        worktrees,
+        asks: (view.headDevLog ?? []).filter((entry) => entry.itemId === item.id),
+        lastMessage,
+      }),
+    };
+  }
+
+  /**
+   * D197 · `plan_message_step`: sends `body.message` to item `ref`'s run session (queued when it is
+   * busy, as every message Plans sends); refused when it has none or it is closed. The plan's
+   * activity names the sender ("the head dev" for its head dev).
+   */
+  async messageStep(sessionId: string, planId: string, ref: string, body: unknown): Promise<{ readonly step: string; readonly sessionId: string }> {
+    const plan = await this.#plan(planId);
+    const item = await this.#item(planId, await this.resolveItem(planId, ref));
+    const message = isRecord(body) && typeof body['message'] === 'string' ? body['message'].trim() : '';
+    if (message === '') throw invalid('message', 'give message: the text for the step\'s agent');
+    if (message.length > PLAN_RUN_MESSAGE_MAX) throw invalid('message', `the message is ${message.length} characters; at most ${PLAN_RUN_MESSAGE_MAX}`);
+    const label = itemLabel(item);
+    const run = item.runSessionId ? await this.#store.sessions.get(item.runSessionId) : null;
+    if (!run) throw new PlanError(409, 'no-session', `${label} has no run session (it has not started)`);
+    if (run.closedAt !== null) throw new PlanError(409, 'closed', `${label}'s run session is closed`);
+    const who = (await this.agentName(sessionId, planId)) ?? 'an agent';
+    await this.#env.send(run.id, `Message from ${who} of the plan "${plan.title}" [${plan.id}] about your step ${label}:\n\n${message}`);
+    await this.#repo().addActivity(planId, { kind: who === 'the head dev' ? 'head-dev' : 'agent-edit', text: `${who === 'the head dev' ? 'Head dev' : who} messaged ${label}` }, PLAN_ACTIVITY_MAX);
+    await this.#publish(planId);
+    return { step: label, sessionId: run.id };
   }
 
   async #plan(planId: string): Promise<PlanRecord> {
@@ -1282,7 +1377,7 @@ export class PlanService {
   /** D195: plan_record_interview (the interview record made after the plan, e.g. a Jira import's). */
   async recordInterview(sessionId: string, planId: string, body: unknown): Promise<Plan> {
     await this.#plan(planId);
-    const who = (await this.agentName(sessionId)) ?? 'an agent';
+    const who = (await this.agentName(sessionId, planId)) ?? 'an agent';
     await this.#headDevs.recordInterview(sessionId, planId, body, who);
     return this.get(planId);
   }
@@ -1555,7 +1650,9 @@ export class PlanService {
    * `PUT /api/plans/{id}/items/{itemId}`: `key` and `solutions` (before it starts), `hold` (until it
    * is merged); D129: its todo's `title`, `description` (`''` / `null` removes it) and
    * `estimateMinutes` (`null` removes it), also only before it starts, edited as `by` through the
-   * todo service (its checks and refusals). Every check runs before anything is written.
+   * todo service (its checks and refusals). D197: `description` and `plan` (the handover) change
+   * while the item is not done, replaced or (`mode: 'append'`) added after a blank line. Every
+   * check runs before anything is written.
    */
   async updateItem(planId: string, itemId: string, body: unknown, by: 'developer' | 'agent' = 'developer'): Promise<Plan> {
     const plan = await this.#plan(planId);
@@ -1563,11 +1660,26 @@ export class PlanService {
     const input = isRecord(body) ? body : {};
     const patch: PlanItemPatch = {};
     const todoPatch: Record<string, unknown> = {};
-    for (const field of ['title', 'description', 'estimateMinutes'] as const) if (input[field] !== undefined) todoPatch[field] = input[field];
+    for (const field of ['title', 'estimateMinutes'] as const) if (input[field] !== undefined) todoPatch[field] = input[field];
+    // D197: the description and the handover plan change while the item is not done; `mode: 'append'` adds to them after a blank line.
+    const mode = input['mode'] ?? 'replace';
+    if (mode !== 'replace' && mode !== 'append') throw invalid('mode', 'mode is replace or append');
+    const texts: Record<string, unknown> = {};
+    for (const field of ['description', 'plan'] as const) if (input[field] !== undefined) texts[field] = input[field];
+    if (Object.keys(texts).length > 0) {
+      if (item.state === 'done') throw new PlanError(409, 'done', `the item's description and plan change only while it is not done (${itemLabel(item)} is done)`);
+      const todo = mode === 'append' ? await this.#store.todos.get(item.todoId) : null;
+      for (const [field, value] of Object.entries(texts)) {
+        if (mode === 'append' && typeof value !== 'string') throw invalid(field, `${field} is text`);
+        const current = todo ? ((field === 'plan' ? todo.plan : todo.description) ?? '').trim() : '';
+        todoPatch[field] = mode === 'append' && current !== '' ? `${current}\n\n${String(value).trim()}` : value;
+      }
+    }
     let solutions: string[] | null = null;
-    if (input['key'] !== undefined || input['solutions'] !== undefined || Object.keys(todoPatch).length > 0) {
+    const early = ['title', 'estimateMinutes'].some((field) => todoPatch[field] !== undefined);
+    if (input['key'] !== undefined || input['solutions'] !== undefined || early) {
       if (item.state !== 'pending') {
-        const what = Object.keys(todoPatch).length > 0 ? "the item's title, description and estimate" : 'the key and the solutions';
+        const what = early ? "the item's title and estimate" : 'the key and the solutions';
         throw new PlanError(409, 'started', `${what} change only before the item starts (${itemLabel(item)} is ${item.state})`);
       }
       if (input['key'] !== undefined) {
@@ -3250,7 +3362,15 @@ export class PlanService {
     const plan = await this.#repo().get(planId);
     if (plan) await this.#syncSpans(this.#repo(), plan);
     // D120: the "Stopped" Inbox items follow the items.
-    if (plan) await this.#syncStopped(plan, await this.#view(plan)).catch((error: unknown) => this.#onError(error));
+    // D197: and the head dev hears of each step event (done, stopped, failed, red checks, ready to merge) once.
+    if (plan) {
+      await this.#view(plan)
+        .then(async (view) => {
+          await this.#syncStopped(plan, view).catch((error: unknown) => this.#onError(error));
+          await this.#headDevs.stepEvents(plan, view.items);
+        })
+        .catch((error: unknown) => this.#onError(error));
+    }
     // D115 follow-ups: every item has its repositories (or the plan ended): the ask is settled and its Inbox item goes.
     if (plan) await this.#settleReposAsk(plan).catch((error: unknown) => this.#onError(error));
     this.#bus.publish('planChanged', { planId, state: plan?.state ?? null });

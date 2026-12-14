@@ -17,10 +17,13 @@ import {
   headDevRoute,
   headDevSeedMessage,
   headDevStatus,
+  headDevStepEventMessage,
+  headDevStepEvents,
   headDevTitle,
   interviewNotesText,
   readInterview,
 } from '../../core/plan-head-dev.ts';
+import type { PlanItem } from '../../core/plans.ts';
 import type { Store } from '../db/store.ts';
 import type { HubBus, HubMessage } from '../hub/bus.ts';
 import { inboxChangedPayload, isBatchWaiting, toQuestion } from '../inbox/wire.ts';
@@ -652,6 +655,39 @@ export class PlanHeadDevs {
       })),
       heldItems,
     };
+  }
+
+  /** D197: plan `planId`'s interview record (`null` = none). */
+  interviewOf(planId: string): PlanInterview | null {
+    return this.#host.db()?.headDevs.get(planId)?.interview ?? null;
+  }
+
+  // ── step events (D197) ────────────────────────────────────────────────
+
+  /** D197: the step events told (or primed) since start, by {@link HeadDevStepEvent.key}. */
+  readonly #told = new Set<string>();
+
+  /** D197: at activation, the events plan `planId`'s items are in already are never told (a restart tells nothing again). */
+  primeStepEvents(items: readonly PlanItem[]): void {
+    for (const event of headDevStepEvents(items)) this.#told.add(event.key);
+  }
+
+  /**
+   * D197 · after every change of plan `plan` (its view's `items`): each step event not told before
+   * (done, stopped, failed, red checks, ready to merge) is sent to its head dev, once, while the plan
+   * runs or is paused, its switch is on and its head dev session is open. An event seen while it
+   * cannot be told is not told later.
+   */
+  async stepEvents(plan: PlanRecord, items: readonly PlanItem[]): Promise<void> {
+    const fresh = headDevStepEvents(items).filter((event) => !this.#told.has(event.key));
+    if (fresh.length === 0) return;
+    for (const event of fresh) this.#told.add(event.key);
+    if (this.#closed || (plan.state !== 'running' && plan.state !== 'paused')) return;
+    const row = this.#host.db()?.headDevs.get(plan.id);
+    if (!row || !row.routing || row.sessionId === null) return;
+    const session = await this.#host.store.sessions.get(row.sessionId);
+    if (!session || session.closedAt !== null) return;
+    for (const event of fresh) await this.#host.env.send(row.sessionId, headDevStepEventMessage({ planId: plan.id, planTitle: plan.title, event })).catch((error: unknown) => this.#host.onError(error));
   }
 
   /** D137: the head dev sessions of plans that are not done or cancelled (the archive keeps them). */

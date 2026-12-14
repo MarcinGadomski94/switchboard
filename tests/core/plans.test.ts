@@ -167,7 +167,7 @@ describe('D99 · plan graph rules', () => {
   });
 
   it('the MCP tools: fifteen plan tools (D159 plan_list, 2026-11-23 plan_set_parallel, 2026-12-09 plan_pause / plan_resume, 2026-12-11 plan_set_notes), plan_start requires the merge mode and tells the agent to ask', () => {
-    expect(PLAN_TOOLS.map((tool) => tool.name)).toEqual(['plan_create', 'plan_add_item', 'plan_add_dependency', 'plan_status', 'plan_list', 'plan_start', 'plan_set_solutions', 'plan_update_item', 'plan_remove_item', 'plan_remove_dependency', 'plan_set_mode', 'plan_set_parallel', 'plan_pause', 'plan_resume', 'plan_set_notes', 'plan_answer_step', 'plan_record_interview']);
+    expect(PLAN_TOOLS.map((tool) => tool.name)).toEqual(['plan_create', 'plan_add_item', 'plan_add_dependency', 'plan_status', 'plan_list', 'plan_start', 'plan_set_solutions', 'plan_update_item', 'plan_remove_item', 'plan_remove_dependency', 'plan_set_mode', 'plan_set_parallel', 'plan_pause', 'plan_resume', 'plan_set_notes', 'plan_answer_step', 'plan_record_interview', 'plan_get_item', 'plan_get_artifact', 'plan_message_step']);
     const notes = PLAN_TOOLS.find((tool) => tool.name === 'plan_set_notes');
     expect(notes?.inputSchema['required']).toEqual(['plan_id', 'notes']);
     expect(notes?.description).toContain('items already running keep the brief they started with');
@@ -195,12 +195,12 @@ describe('D99 · plan graph rules', () => {
     const create = PLAN_TOOLS.find((tool) => tool.name === 'plan_create');
     expect(create?.inputSchema['required']).toEqual(['title']);
     expect(create?.description).toContain('Plans are for anything');
-    expect(PLAN_TOOLS.filter((tool) => tool.annotations.readOnlyHint).map((tool) => tool.name)).toEqual(['plan_status', 'plan_list']);
+    expect(PLAN_TOOLS.filter((tool) => tool.annotations.readOnlyHint).map((tool) => tool.name)).toEqual(['plan_status', 'plan_list', 'plan_get_item', 'plan_get_artifact']);
     // D129: items already in the plan; plan_add_item points there, plan_set_mode asks like plan_start.
     expect(PLAN_TOOLS.find((tool) => tool.name === 'plan_add_item')?.description).toContain('use plan_update_item; never add it again');
     const update = PLAN_TOOLS.find((tool) => tool.name === 'plan_update_item');
     expect(update?.inputSchema['required']).toEqual(['plan_id', 'item']);
-    expect(Object.keys(update?.inputSchema['properties'] as object)).toEqual(['plan_id', 'item', 'hold', 'title', 'description', 'estimate_minutes']);
+    expect(Object.keys(update?.inputSchema['properties'] as object)).toEqual(['plan_id', 'item', 'hold', 'title', 'description', 'plan', 'mode', 'estimate_minutes']);
     expect(PLAN_TOOLS.find((tool) => tool.name === 'plan_remove_dependency')?.inputSchema['required']).toEqual(['plan_id', 'from', 'to']);
     const setMode = PLAN_TOOLS.find((tool) => tool.name === 'plan_set_mode');
     expect(setMode?.inputSchema['required']).toEqual(['plan_id', 'merge_mode']);
