@@ -7,6 +7,7 @@ import { DEFAULT_USER_PROFILE_ID } from '../../core/user-profiles.ts';
 import type { Store } from '../db/store.ts';
 import type { HookedContinuer } from '../hooks/continue.ts';
 import type { HookService } from '../hooks/service.ts';
+import { type StopProcessOptions, stopProcess } from '../hooks/terminal-stop.ts';
 import type { HubBus } from '../hub/bus.ts';
 import { toSession } from '../sessions/wire.ts';
 import { type SessionSupervisor, SupervisorError } from '../supervisor/supervisor.ts';
@@ -34,6 +35,8 @@ export interface CliModeServiceOptions {
   readonly terminals: TerminalService;
   /** How long Back to chat mode waits for the CLI to exit after Ctrl-C (ms) before it closes the terminal. */
   readonly exitGraceMs?: number;
+  /** How the CLI's process is stopped when Ctrl-C does not end it (tests replace the signals). */
+  readonly stopOptions?: StopProcessOptions;
   readonly onError?: (error: unknown) => void;
 }
 
@@ -41,6 +44,10 @@ export interface CliModeServiceOptions {
 export const CLI_MODE_RESTART_LABEL = 'Back in chat mode: its CLI terminal ended with the Switchboard restart';
 /** The chat line when the CLI terminal could not start (the agent stays in chat mode). */
 export const CLI_MODE_FAILED_LABEL = 'Back in chat mode: the CLI could not start';
+/** The chat line when D72's continue could not resume it right away (the agent is back in chat mode, idle). */
+export const CLI_MODE_BACK_LABEL = 'Back in chat mode';
+/** How often Back to chat mode presses Ctrl-C while the CLI has not exited (ms). */
+const CTRL_C_EVERY_MS = 400;
 
 /**
  * D171 · the agent's CLI tab (`docs/terminals.md` → *CLI mode*): an agent switches between
@@ -156,15 +163,25 @@ export class CliModeService {
     }
   }
 
-  /** The CLI exits as the developer would end it (Ctrl-C twice), else its terminal is closed (the process tree killed). */
+  /**
+   * The CLI exits as the developer would end it (Ctrl-C), else its process is stopped (`stopProcess`: SIGTERM then
+   * SIGKILL; Windows: `taskkill /T`, then `/F`) and its terminal closed. Ctrl-C is repeated until the CLI exits: while
+   * it is idle the D48 waiter (its Stop hook) holds it, and the first Ctrl-C only cancels that hook, so two are not
+   * always its exit. The CLI's process is gone (or reported as not stoppable) before D72's continue runs.
+   */
   async #endTerminal(terminalId: string): Promise<void> {
     const { terminals } = this.#o;
     if (terminals.has(terminalId) && !terminals.exited(terminalId)) {
-      terminals.write(terminalId, '\x03');
-      await sleep(300);
-      terminals.write(terminalId, '\x03');
       const until = Date.now() + (this.#o.exitGraceMs ?? 5_000);
-      while (!terminals.exited(terminalId) && Date.now() < until) await sleep(100);
+      while (!terminals.exited(terminalId) && Date.now() < until) {
+        terminals.write(terminalId, '\x03');
+        const next = Math.min(until, Date.now() + CTRL_C_EVERY_MS);
+        while (!terminals.exited(terminalId) && Date.now() < next) await sleep(50);
+      }
+      const pid = terminals.pid(terminalId);
+      if (!terminals.exited(terminalId) && pid !== null) {
+        await stopProcess(pid, { graceMs: 3_000, ...this.#o.stopOptions }).catch((error: unknown) => this.#o.onError?.(error));
+      }
     }
     terminals.closeAny(terminalId);
   }
@@ -174,17 +191,22 @@ export class CliModeService {
     const record = await this.#o.store.sessions.get(sessionId);
     if (!record) throw new CliModeError(404, 'not-found', `no session ${sessionId}`);
     await this.#o.store.sessions.update(sessionId, { cliTerminalId: null });
-    const outcome = await this.#o.continuer.continue(sessionId, { confirmStopTerminal: true });
-    if (!outcome.ok) {
-      // The terminal was ours and is closed: when D72 cannot confirm it (the registry unreadable), the session still leaves CLI mode, idle.
-      if (outcome.body.error === 'terminal-unknown' || outcome.body.error === 'agents-unavailable') {
-        await this.#o.supervisor.restoreChatMode(sessionId, 'Back in chat mode');
-        await this.#o.hooks.released(sessionId, record.claudeSessionId);
-        return this.#session(sessionId);
-      }
-      throw new CliModeError(outcome.status, outcome.body.error, outcome.body.message);
+    let outcome: Awaited<ReturnType<HookedContinuer['continue']>>;
+    try {
+      outcome = await this.#o.continuer.continue(sessionId, { confirmStopTerminal: true });
+    } catch (error) {
+      this.#o.onError?.(error);
+      outcome = { ok: false, status: 500, body: { error: 'failed', message: error instanceof Error ? error.message : String(error) } };
     }
-    return outcome.session;
+    if (outcome.ok) return outcome.session;
+    if (outcome.body.error === 'not-found') throw new CliModeError(404, 'not-found', outcome.body.message);
+    // The terminal was ours and is closed (its process stopped): whatever D72 refused (the registry unreadable or
+    // still listing it, the folder gone, the spawn failed), the agent never stays hooked to a terminal that is gone,
+    // where its composer would only fill a mailbox nobody reads. It is back in chat mode, idle: the next message resumes it.
+    const why = outcome.body.error === 'terminal-unknown' || outcome.body.error === 'agents-unavailable' ? null : outcome.body.message.replace(/^Not continued: /, '');
+    await this.#o.supervisor.restoreChatMode(sessionId, why ? `${CLI_MODE_BACK_LABEL} (${why})` : CLI_MODE_BACK_LABEL);
+    await this.#o.hooks.released(sessionId, record.claudeSessionId);
+    return this.#session(sessionId);
   }
 
   /** The CLI-mode terminal of `sessionId` ended by itself (the CLI exited, the terminal was closed or swept): back to chat mode. */

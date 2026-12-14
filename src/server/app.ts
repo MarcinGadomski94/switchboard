@@ -72,7 +72,7 @@ import os from 'node:os';
 import { registerBackupRoutes } from './api/backup.ts';
 import { registerTerminalRoutes } from './api/terminals.ts';
 import { registerCliModeRoutes } from './api/cli-mode.ts';
-import { CliModeService } from './cli-mode/service.ts';
+import { CliModeService, type CliModeServiceOptions } from './cli-mode/service.ts';
 import { HookedContinuer } from './hooks/continue.ts';
 import { terminalIdleHours } from '../core/terminals.ts';
 import { TerminalService } from './terminals/service.ts';
@@ -255,6 +255,8 @@ export interface AppOptions {
   readonly backup?: Partial<Pick<BackupServiceOptions, 'restart' | 'restartsItself' | 'secrets' | 'kdf' | 'env' | 'home' | 'version'>>;
   /** D170: the terminals (tests pass their own, e.g. with a fake home or a short idle limit). */
   readonly terminals?: TerminalService;
+  /** D171: Back to chat mode's grace and process stop (tests: a short grace, signals that never reach a real process). */
+  readonly cliMode?: Pick<CliModeServiceOptions, 'exitGraceMs' | 'stopOptions'>;
   /** Fastify logger; off by default (tests). */
   readonly logger?: boolean;
   /**
@@ -967,6 +969,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     hooks,
     continuer: new HookedContinuer({ store: options.store, bus, hooks, supervisor }),
     terminals,
+    ...options.cliMode,
     onError: (error) => app.log.warn({ err: error }, 'switchboard cli mode'),
   });
   registerCliModeRoutes(app, cliMode);

@@ -1,11 +1,11 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, rename } from 'node:fs/promises';
 import path from 'node:path';
 import type { FastifyInstance, InjectOptions } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Session, SessionEvent } from '../../../src/core/api.ts';
 import { HOOK_MARKER } from '../../../src/core/hooks.ts';
 import { buildApp } from '../../../src/server/app.ts';
-import { CLI_MODE_RESTART_LABEL } from '../../../src/server/cli-mode/service.ts';
+import { CLI_MODE_BACK_LABEL, CLI_MODE_RESTART_LABEL } from '../../../src/server/cli-mode/service.ts';
 import { loadConfig } from '../../../src/server/config.ts';
 import { DEVICE_ALLOWED } from '../../../src/server/devices/local-only.ts';
 import { HOOK_MESSAGE_KIND } from '../../../src/server/hooks/service.ts';
@@ -36,6 +36,7 @@ interface FakePty {
   readonly env: Record<string, string>;
   readonly cwd: string;
   readonly writes: string[];
+  pid?: number;
   exited: boolean;
   exit(code?: number): void;
 }
@@ -44,6 +45,10 @@ let world: SupervisorWorld | undefined;
 let app: FastifyInstance | undefined;
 let token = '';
 let ptys: FakePty[] = [];
+/** How many Ctrl-Cs end the fake CLI (the real one idle: the first only cancels the D48 waiter hook). */
+let ctrlCToExit = 2;
+/** The process stops Back to chat mode asked for (pids), never a real process. */
+let stops: number[] = [];
 
 afterEach(async () => {
   await app?.close();
@@ -51,6 +56,8 @@ afterEach(async () => {
   app = undefined;
   world = undefined;
   ptys = [];
+  ctrlCToExit = 2;
+  stops = [];
 });
 
 const fakeSpawn: PtySpawner = (file, args, options) => {
@@ -70,8 +77,10 @@ const fakeSpawn: PtySpawner = (file, args, options) => {
     },
   };
   ptys.push(pty);
+  const pid = 40_000 + ptys.length;
+  pty.pid = pid;
   return {
-    pid: 40_000 + ptys.length,
+    pid,
     onData: () => ({ dispose: () => undefined }),
     onExit: (listener) => {
       exits.push(listener);
@@ -80,16 +89,30 @@ const fakeSpawn: PtySpawner = (file, args, options) => {
     write: (data) => {
       pty.writes.push(data);
       // The TUI's own exit: Ctrl-C twice.
-      if (data === '\x03' && ++ctrlC >= 2) setTimeout(() => pty.exit(0), 10);
+      if (data === '\x03' && ++ctrlC >= ctrlCToExit) setTimeout(() => pty.exit(0), 10);
     },
     resize: () => undefined,
     kill: () => pty.exit(1),
   };
 };
 
+/** Back to chat mode's process stop, on the fake terminals only: the signal ends the fake CLI. */
+const fakeStop = {
+  graceMs: 200,
+  alive: (pid: number) => ptys.some((pty) => pty.pid === pid && !pty.exited),
+  signal: (pid: number) => {
+    stops.push(pid);
+    ptys.find((pty) => pty.pid === pid)?.exit(143);
+  },
+  taskkill: async (pid: number) => {
+    stops.push(pid);
+    ptys.find((pty) => pty.pid === pid)?.exit(1);
+  },
+};
+
 async function startApp(w: SupervisorWorld): Promise<void> {
   const base = loadConfig({ env: { SWITCHBOARD_DATA_DIR: w.root }, platform: 'linux', home: w.root, cwd: w.root });
-  app = await buildApp({ config: { ...base, port: PORT }, token, store: w.store, webRoot: w.root, supervisor: w.supervisor, terminals: new TerminalService({ spawn: fakeSpawn }) });
+  app = await buildApp({ config: { ...base, port: PORT }, token, store: w.store, webRoot: w.root, supervisor: w.supervisor, terminals: new TerminalService({ spawn: fakeSpawn }), cliMode: { exitGraceMs: 1_500, stopOptions: fakeStop } });
   await app.ready();
 }
 
@@ -191,6 +214,61 @@ describe('D171 · the agent CLI tab', () => {
       return now.cliMode || now.hooked ? undefined : now;
     }, 'back in chat mode');
     expect(back).toMatchObject({ hooked: false, attached: true });
+  });
+
+  it('Back to chat mode when two Ctrl-Cs do not end the CLI (its waiter hook took the first): Ctrl-C again until it exits', async () => {
+    const w = await setup();
+    const started = await w.supervisor.start(newSession({ task: 'Say hi.' }), w.place);
+    await waitForStatus(w.store, started.id, ['done', 'idle']);
+    expect((await call('POST', `/api/sessions/${started.id}/cli-mode`, {})).statusCode).toBe(200);
+    ctrlCToExit = 3;
+    const back = await call('DELETE', `/api/sessions/${started.id}/cli-mode`);
+    expect(back.statusCode, back.body).toBe(200);
+    const pty = ptys[0] as FakePty;
+    expect(pty.writes.filter((data) => data === '\x03')).toHaveLength(3);
+    expect(stops).toEqual([]);
+    expect(back.json()).toMatchObject({ hooked: false, attached: true });
+    await until(async () => w.supervisor.isLive(started.id), 'the headless process again');
+  });
+
+  it('Back to chat mode when Ctrl-C never ends the CLI: its process is stopped before the conversation resumes headless', async () => {
+    const w = await setup();
+    const started = await w.supervisor.start(newSession({ task: 'Say hi.' }), w.place);
+    await waitForStatus(w.store, started.id, ['done', 'idle']);
+    expect((await call('POST', `/api/sessions/${started.id}/cli-mode`, {})).statusCode).toBe(200);
+    ctrlCToExit = Number.POSITIVE_INFINITY;
+    const back = await call('DELETE', `/api/sessions/${started.id}/cli-mode`);
+    expect(back.statusCode, back.body).toBe(200);
+    const pty = ptys[0] as FakePty;
+    expect(stops).toEqual([pty.pid]);
+    expect(pty.exited).toBe(true);
+    expect(back.json()).toMatchObject({ hooked: false, attached: true });
+    await until(async () => w.supervisor.isLive(started.id), 'the headless process again');
+  });
+
+  it('Back to chat mode when the continue is refused: never left hooked to a terminal that is gone; back in chat mode, idle, and a message runs headless', async () => {
+    const w = await setup();
+    const started = await w.supervisor.start(newSession({ task: 'Say hi.' }), w.place);
+    await waitForStatus(w.store, started.id, ['done', 'idle']);
+    expect((await call('POST', `/api/sessions/${started.id}/cli-mode`, {})).statusCode).toBe(200);
+    // The continue refuses (here: its folder is gone for a moment).
+    const moved = `${w.workspace}-away`;
+    await rename(w.workspace, moved);
+    let back: Awaited<ReturnType<typeof call>>;
+    try {
+      back = await call('DELETE', `/api/sessions/${started.id}/cli-mode`);
+    } finally {
+      await rename(moved, w.workspace);
+    }
+    expect(back.statusCode, back.body).toBe(200);
+    const after = back.json() as Session;
+    expect(after).toMatchObject({ hooked: false, attached: true });
+    expect(after.cliMode).toBeUndefined();
+    expect(lifecycles((await call('GET', `/api/sessions/${started.id}/events`)).json() as SessionEvent[]).some((label) => label.startsWith(`${CLI_MODE_BACK_LABEL} (`))).toBe(true);
+    // The composer reaches the agent again (no hook mailbox): the next message resumes it headless.
+    expect((await call('POST', `/api/sessions/${started.id}/messages`, { text: 'Carry on.' })).statusCode).toBe(202);
+    expect((await w.store.pendingMessages.pending(started.id)).filter((m) => m.kind === HOOK_MESSAGE_KIND)).toEqual([]);
+    await until(async () => w.supervisor.isLive(started.id), 'the headless process again');
   });
 
   it('a restart: an agent still in CLI mode comes back in chat mode (idle, no process), with a line in its chat', async () => {

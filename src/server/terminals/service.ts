@@ -426,6 +426,11 @@ export class TerminalService {
     }
   }
 
+  /** D171: the process id of terminal `id`'s program (any profile), `null` when it is not open. */
+  pid(id: string): number | null {
+    return this.#terminals.get(id)?.pty.pid ?? null;
+  }
+
   /** D171: whether terminal `id` is open (any profile). */
   has(id: string): boolean {
     return this.#terminals.has(id);
