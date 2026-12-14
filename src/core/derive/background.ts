@@ -63,7 +63,8 @@ export const BACKGROUND_QUIET_MS = 2 * 3600_000;
  * 2026-10-16: a command the agent leaves running rather than waits on: a dev server or a
  * watcher (`npm run dev`, `pnpm start`, `next dev`, `vite` (not `vite build`), `dotnet watch` / `dotnet run`,
  * `docker compose up` without `-d`, `tail -f`, `nodemon`, `uvicorn`, `python -m
- * http.server`, any `--watch` that is no GitHub wait). Such a task never keeps `run`.
+ * http.server`, any `--watch` that is no GitHub wait; 2026-12-14: `kubectl port-forward`,
+ * `kubectl|docker … logs -f`, an `ssh` tunnel, `ngrok`, `cloudflared`, `adb logcat`). Such a task never keeps `run`.
  */
 const LONG_RUNNING = new RegExp(
   [
@@ -78,6 +79,12 @@ const LONG_RUNNING = new RegExp(
     String.raw`\b(?:flask|rails)\s+(?:run|s|server)\b`,
     String.raw`\bwebpack(?:-dev-server|\s+serve)\b`,
     String.raw`--watch\b`,
+    // 2026-12-14: tunnels and log follows an agent opens to look at something (a port-forward to try a curl).
+    String.raw`\bkubectl\b[^\n;&|]*\bport-forward\b`,
+    String.raw`\b(?:kubectl|docker|podman|oc|stern)\b[^\n;&|]*\blogs?\b[^\n;&|]*(?:\s-f\b|--follow\b)`,
+    String.raw`\bssh\b[^\n;&|]*\s-[A-Za-z]*[NLRD]\b`,
+    String.raw`\b(?:ngrok|cloudflared)\b`,
+    String.raw`\badb\s+logcat\b`,
   ].join('|'),
 );
 

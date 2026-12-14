@@ -586,10 +586,10 @@ describe('waiting on background work (2026-10-16): which pending tasks keep the 
   const start = (fields: Partial<TaskStart> & { taskId: string }): TaskStart => ({ toolUseId: null, taskType: null, description: null, backgrounded: null, ...fields });
 
   it('isLongRunningCommand still names dev servers and watchers (D127 classifies processes with it)', () => {
-    for (const command of ['npm run dev', 'pnpm start', 'yarn dev', 'bun run serve', 'cd web && npm run dev -- --port 5173', 'next dev', 'vite', 'npx vite --host', 'dotnet watch run', 'dotnet run --project src/Api', 'docker compose up', 'tail -f /var/log/app.log', 'nodemon server.js', 'uvicorn app:app', 'python3 -m http.server 8000', 'npx jest --watch']) {
+    for (const command of ['npm run dev', 'pnpm start', 'yarn dev', 'bun run serve', 'cd web && npm run dev -- --port 5173', 'next dev', 'vite', 'npx vite --host', 'dotnet watch run', 'dotnet run --project src/Api', 'docker compose up', 'tail -f /var/log/app.log', 'nodemon server.js', 'uvicorn app:app', 'python3 -m http.server 8000', 'npx jest --watch', 'kubectl --context prod -n production port-forward svc/es 9200:9200', 'kubectl -n prod logs -f deploy/api', 'docker logs --follow web', 'ssh -N -L 5432:db:5432 bastion', 'ngrok http 3000', 'adb logcat']) {
       expect(isLongRunningCommand(command), command).toBe(true);
     }
-    for (const command of [PR_WATCH, 'gh run watch 42 --exit-status', 'gh run view 42 --exit-status', 'sleep 300; echo done', 'npm test', 'npm run build', 'npx vite build', 'dotnet build', 'docker compose up -d', 'npm run e2e']) {
+    for (const command of [PR_WATCH, 'gh run watch 42 --exit-status', 'gh run view 42 --exit-status', 'sleep 300; echo done', 'npm test', 'npm run build', 'npx vite build', 'dotnet build', 'docker compose up -d', 'npm run e2e', 'kubectl get pods -n production', 'kubectl logs deploy/api --tail 50', 'ssh bastion uptime']) {
       expect(isLongRunningCommand(command), command).toBe(false);
     }
   });
