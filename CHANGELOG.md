@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.5.31 (2026-12-14)
+
+### Projects
+- **The head dev sees the whole project:** it reads every step in full, from its own chat: the description, the handover plan, the questions the step asked with their answers, and the step's last message once it ends (`plan_get_item`). It also reads the project's artifacts (`plan_get_artifact`). `plan_status` now includes the interview, every answer recorded so far and the project's artifacts, and the head dev reloads them after a restart or compaction. Step briefs no longer point it at a todo it could not open.
+- **The head dev runs the project:** it may change steps (now including their handover plan, replaced or added to, also while a step runs), dependencies and notes, and add or remove steps; it tells you in its chat what it changed, and the project's activity shows it as "Head dev". It still never edits code, merges, or starts or stops steps.
+- **It can message a running step** (`plan_message_step`), for example after you change a decision. Running steps are not told automatically when the notes change.
+- **It hears how every step ends:** done, stopped, failed, red checks or ready to merge, once each, so it can check the result against the project's notes and your decisions and raise conflicts early. See `docs/plans.md`.
 ## 2.5.30 (2026-12-14)
 
 ### Agents
