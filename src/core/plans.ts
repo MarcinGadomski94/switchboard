@@ -12,7 +12,7 @@ import type { PrChecks, PrChecksState } from './ci.ts';
 import { todoFinishLine, todoHasPlan, type TodoToolDefinition } from './todos.ts';
 import type { BackgroundTask } from './api.ts';
 import { PLAN_INTERVIEW_ENTRIES_MAX, type PlanHeadDevEntry, type PlanHeadDevView } from './plan-head-dev.ts';
-import { BACKGROUND_SHELL_WAIT_MS, isLongRunningCommand, isShellTask } from './derive/background.ts';
+import { BACKGROUND_SHELL_WAIT_MS, isLeftRunning, isShellTask } from './derive/background.ts';
 
 // ── enumerations ──────────────────────────────────────────────────────────
 
@@ -716,14 +716,14 @@ export interface PlanBackgroundWait {
 /**
  * D160: the background command a run session waits on, from its main agent's pending background
  * tasks (`SessionActivity.background`): the oldest background shell or monitor that is not a dev
- * server or watcher ({@link isLongRunningCommand}). Subagents, workflows and wake-ups are left out:
+ * server or watcher, or (D196) a `Bash` not known to finish ({@link isLeftRunning}). Subagents, workflows and wake-ups are left out:
  * they keep the session `run` already. `null` when there is none.
  */
 export function planBackgroundWait(tasks: readonly Pick<BackgroundTask, 'kind' | 'summary' | 'startedAt' | 'waiting'>[]): PlanBackgroundWait | null {
   let oldest: PlanBackgroundWait | null = null;
   for (const task of tasks) {
     // D164: the tracker's own verdict when it gave one (it reads the full command), else the summary.
-    if (!isShellTask(task.kind) || task.waiting === false || (task.waiting === undefined && isLongRunningCommand(task.summary))) continue;
+    if (!isShellTask(task.kind) || task.waiting === false || (task.waiting === undefined && isLeftRunning(task.kind, task.summary))) continue;
     if (oldest === null || Date.parse(task.startedAt) < Date.parse(oldest.since)) oldest = { summary: task.summary, since: task.startedAt };
   }
   return oldest;

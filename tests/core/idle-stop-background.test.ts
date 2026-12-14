@@ -83,7 +83,7 @@ describe('the idle stop and a session’s own background commands', () => {
 
   it('a command still pending past the 2 h limit (hung) no longer holds the session', () => {
     const w = world();
-    w.start('t5', 'b-hung', 'node scripts/migrate.js');
+    w.start('t5', 'b-hung', 'npm run migrate');
     w.advance(BACKGROUND_SHELL_WAIT_MS - MINUTE);
     expect(sessionWorking('done', w.activity())).toBe(true);
     w.advance(2 * MINUTE);

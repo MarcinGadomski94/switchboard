@@ -366,17 +366,17 @@ describe('waiting on background work · real path (2026-10-16; D164: subagents, 
   /** The real case: a Team member's background PR-checks watch (no `]` allowed in the token). */
   const PR_WATCH = 'gh pr checks 42 --watch --interval 60 > /tmp/prstop.txt 2>&1';
 
-  it('D164: a background command keeps the session working until its 2 h limit (shortened here); then done, 1 background app, a note logged', async () => {
+  it('D164: a background build keeps the session working until its 2 h limit (shortened here); then done, 1 background app, a note logged', async () => {
     const warnings: string[] = [];
     world = await makeSupervisorWorld({ onWarn: (message) => warnings.push(message), backgroundShellWaitMs: 2_000 });
     const w = world;
     let id = '';
-    // 3600 s: it never ends within the test (the fake's longest): an unrecognised server, or a hung build.
-    const session = await w.supervisor.start(newSession({ task: 'Start the app. [fake:background 3600 PORT=4000 node server.js]' }), w.place);
+    // 3600 s: it never ends within the test (the fake's longest): a hung build.
+    const session = await w.supervisor.start(newSession({ task: 'Start the app. [fake:background 3600 npm run build]' }), w.place);
     id = session.id;
     await until(() => w.supervisor.activity(id)?.state === 'background');
     const activity = w.supervisor.activity(id);
-    expect(activity?.background).toMatchObject([{ kind: 'bash', github: false, waiting: true, summary: 'PORT=4000 node server.js' }]);
+    expect(activity?.background).toMatchObject([{ kind: 'bash', github: false, waiting: true, summary: 'npm run build' }]);
     expect(backgroundWait(activity)).toMatchObject({ kind: 'background' });
     expect(backgroundAppCount(activity)).toBe(0);
     // Working while it waits: the read status (REST / every view) is `run`.

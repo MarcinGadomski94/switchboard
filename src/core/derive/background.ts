@@ -97,6 +97,49 @@ export function isLongRunningCommand(command: string): boolean {
   return !GITHUB_WAIT.test(command) && LONG_RUNNING.test(command);
 }
 
+/**
+ * D196: a command known to finish on its own that the agent waits on: a GitHub wait, a build,
+ * a test run, an install, a package or deploy step, a rollout wait, `sleep`, an `until` / `while`
+ * poll. Only such a background `Bash` keeps the session working.
+ */
+const FINISHING = new RegExp(
+  [
+    String.raw`\bgh\s+(?:run|pr\s+checks|workflow)\b`,
+    String.raw`\b(?:npm|pnpm|yarn|bun)\s+(?:ci|install|i|add|test|t)\b`,
+    String.raw`\b(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?[\w:.-]*(?:build|test|lint|check|e2e|compile|package|pack|release|publish|deploy|migrate)[\w:.-]*`,
+    String.raw`\b(?:vitest|jest|pytest|tox|tsc|eslint|playwright|cypress)\b`,
+    String.raw`\bdotnet\s+(?:build|test|publish|restore|pack)\b`,
+    String.raw`\b(?:cargo|go|swift)\s+(?:build|test|install|check)\b`,
+    String.raw`\b(?:make|cmake|ninja|msbuild|xcodebuild|gradle|gradlew|mvn|mvnw)\b`,
+    String.raw`\b(?:pip3?|uv|poetry|bundle|composer)\s+(?:install|sync|add)\b`,
+    String.raw`\bdocker(?:-|\s+)(?:compose\s+)?(?:build|pull|push)\b`,
+    String.raw`\bkubectl\b[^\n;&|]*\b(?:rollout\s+status|wait)\b`,
+    String.raw`\b(?:helm|terraform|pulumi)\s+(?:install|upgrade|apply|up|plan)\b`,
+    String.raw`\badb\s+install\b`,
+    String.raw`\bgit\s+(?:clone|fetch|pull|push)\b`,
+    String.raw`\bsleep\s+\d`,
+    String.raw`\b(?:until|while)\b[^\n]*\bdo\b`,
+  ].join('|'),
+);
+
+/** D196: `true` when a command is known to finish on its own and is waited on ({@link FINISHING}). */
+export function isFinishingCommand(command: string): boolean {
+  return FINISHING.test(command);
+}
+
+/**
+ * D164 / D196: whether a background shell is left running (never keeps the session working):
+ * a dev server or watcher ({@link isLongRunningCommand}); and, since D196, a background `Bash`
+ * whose command is not known to finish ({@link isFinishingCommand}), such as a port-forward or
+ * a tool the list does not know. A `Monitor` is waited on unless it is a dev server or watcher
+ * (the agent asked to be woken by its events).
+ */
+export function isLeftRunning(kind: BackgroundTaskKind, command: string | null): boolean {
+  if (command === null) return kind === 'bash';
+  if (isLongRunningCommand(command)) return true;
+  return kind === 'bash' && !isFinishingCommand(command);
+}
+
 /** A command that waits for GitHub Actions (D30): `gh run …`, `gh pr checks …`, `gh workflow …`. */
 const GITHUB_WAIT = /\bgh\s+(?:run|pr\s+checks|workflow)\b/;
 
@@ -576,7 +619,7 @@ export class BackgroundTracker {
       ...(call.kind === 'wakeup' && typeof delay === 'number' ? { wakeAt: new Date(call.startedAt.getTime() + delay * 1000).toISOString() } : {}),
       github,
     };
-    this.#add(task, isShellTask(call.kind), isShellTask(call.kind) && command !== null && isLongRunningCommand(command));
+    this.#add(task, isShellTask(call.kind), isShellTask(call.kind) && isLeftRunning(call.kind, command));
     return true;
   }
 
@@ -703,7 +746,7 @@ export class BackgroundTracker {
     if (isSubagentTask(task)) return true;
     // D164: a background shell (a build, a device run, a GitHub wait) is waited on for a while; a dev server or watcher is left running.
     if (life?.shell ?? isShellTask(task.kind)) {
-      if (life?.leftRunning ?? isLongRunningCommand(task.summary)) return false;
+      if (life?.leftRunning ?? isLeftRunning(task.kind, task.summary)) return false;
       const started = life?.started ?? Date.parse(task.startedAt);
       return Number.isFinite(started) && now - started < this.#shellWaitMs;
     }
@@ -733,7 +776,7 @@ export class BackgroundTracker {
     }
     const task = taskFromStart(entry);
     const shell = isShellTask(task.kind, entry.taskType);
-    this.#add(task, shell, shell && isLongRunningCommand(entry.description ?? task.summary));
+    this.#add(task, shell, shell && isLeftRunning(task.kind, entry.description ?? null));
     return true;
   }
 

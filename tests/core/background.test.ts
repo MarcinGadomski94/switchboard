@@ -13,6 +13,8 @@ import {
   backgroundAppCount,
   backgroundAppsText,
   isLongRunningCommand,
+  isFinishingCommand,
+  isLeftRunning,
   isShellTask,
   isWaitTask,
   endsTask,
@@ -614,6 +616,30 @@ describe('waiting on background work (2026-10-16): which pending tasks keep the 
     expect(w.tracker.notified('bsleep', 't-bsleep')).toBe(true);
     expect(w.tracker.notified('a1', 'ta')).toBe(true);
     expect(waiting(w)).toEqual({ bdev: false, bwatch: false, bbuild: true, bpr: true, mon7: true });
+  });
+
+  it('D196: a background Bash whose command is not known to finish (a port-forward, a script) is left running at once; a monitor is still waited on', () => {
+    const w = world();
+    bash(w, 'bpf', 'kubectl --context prod -n production port-forward svc/es 9200:9200');
+    bash(w, 'bnode', 'PORT=4000 node server.js');
+    bash(w, 'bscript', './scripts/sync-data.sh');
+    bash(w, 'bpoll', 'until curl -sf localhost:9200; do sleep 5; done');
+    w.tracker.called('tm', 'Monitor', { command: 'node watch-queue.js', description: 'Queue' });
+    w.tracker.resulted('tm', { text: MONITOR_STARTED('mon8'), isError: false });
+    expect(waiting(w)).toEqual({ bpf: false, bnode: false, bscript: false, bpoll: true, mon8: true });
+    expect(w.tracker.waitCount()).toBe(2);
+  });
+
+  it('D196: isFinishingCommand names builds, tests, installs, waits and polls; isLeftRunning is its opposite for a Bash', () => {
+    for (const command of ['npm ci', 'pnpm install', 'npm test', 'npm run build', 'yarn build:prod', 'npm run test:e2e', 'npx vitest run', 'dotnet test', 'cargo build --release', 'make all', './gradlew assembleDebug', 'pip install -r requirements.txt', 'docker build -t x .', 'kubectl rollout status deploy/api', 'terraform apply -auto-approve', 'git push origin main', 'sleep 300; echo done', 'while ! curl -s x; do sleep 2; done', 'gh run watch 42']) {
+      expect(isFinishingCommand(command), command).toBe(true);
+      expect(isLeftRunning('bash', command), command).toBe(false);
+    }
+    for (const command of ['kubectl port-forward svc/x 80:80', 'node server.js', './run.sh', 'python app.py', 'npm run dev']) {
+      expect(isLeftRunning('bash', command), command).toBe(true);
+    }
+    expect(isLeftRunning('monitor', 'node watch-queue.js')).toBe(false);
+    expect(isLeftRunning('monitor', 'tail -f app.log')).toBe(true);
   });
 
   it('D164: a shell is waited on for 2 h after its start (signs of life do not extend it), then reads as left running', () => {
