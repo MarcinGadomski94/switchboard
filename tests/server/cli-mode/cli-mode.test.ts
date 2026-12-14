@@ -228,6 +228,9 @@ describe('D171 · the agent CLI tab', () => {
     expect(pty.writes.filter((data) => data === '\x03')).toHaveLength(3);
     expect(stops).toEqual([]);
     expect(back.json()).toMatchObject({ hooked: false, attached: true });
+    // Out of CLI mode and reachable: resumed headless already, or (when the continue was refused) the next message resumes it.
+    expect((await call('POST', `/api/sessions/${started.id}/messages`, { text: 'Carry on.' })).statusCode).toBe(202);
+    expect((await w.store.pendingMessages.pending(started.id)).filter((m) => m.kind === HOOK_MESSAGE_KIND)).toEqual([]);
     await until(async () => w.supervisor.isLive(started.id), 'the headless process again');
   });
 
@@ -243,6 +246,9 @@ describe('D171 · the agent CLI tab', () => {
     expect(stops).toEqual([pty.pid]);
     expect(pty.exited).toBe(true);
     expect(back.json()).toMatchObject({ hooked: false, attached: true });
+    // Out of CLI mode and reachable: resumed headless already, or (when the continue was refused) the next message resumes it.
+    expect((await call('POST', `/api/sessions/${started.id}/messages`, { text: 'Carry on.' })).statusCode).toBe(202);
+    expect((await w.store.pendingMessages.pending(started.id)).filter((m) => m.kind === HOOK_MESSAGE_KIND)).toEqual([]);
     await until(async () => w.supervisor.isLive(started.id), 'the headless process again');
   });
 
