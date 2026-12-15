@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ServiceLocation } from '../../../src/core/service-files.ts';
 import type { RunResult } from '../../../src/server/exec.ts';
-import { type HelperPlan, RestartError, detectRestartMode, helperSteps, restartIntoService, spawnHelper } from '../../../src/server/updates/restart.ts';
+import { type HelperPlan, RestartError, detectRestartMode, helperSteps, restartIntoService, spawnHelper, startHelperJob } from '../../../src/server/updates/restart.ts';
 import { fakeServiceCtlCommand } from '../../../tools/fake-servicectl/command.ts';
 import { makeTempDir, removeTempDir } from '../../helpers/net.ts';
 
@@ -142,6 +142,30 @@ describe('restartIntoService', () => {
   }
 });
 
+describe('macOS: the helper as its own launchd job (2026-12-15)', () => {
+  it('writes the one-off plist in the data folder and bootstraps it (after booting out the last one); false when launchd refuses', async () => {
+    const calls: string[][] = [];
+    const plan: HelperPlan = { pid: 77, steps: helperSteps(location('darwin'), ['launchctl'], 501), waitMs: 120_000, log: path.join(tmp, 'data', 'logs', 'update.log') };
+    const run = async (command: readonly string[], args: readonly string[]): Promise<RunResult> => {
+      calls.push([...command, ...args]);
+      return ok();
+    };
+    expect(await startHelperJob(plan, location('darwin'), { manager: ['launchctl'], uid: 501, env: {}, run })).toBe(true);
+    const plist = path.posix.join(location('darwin').dataDir, 'service', 'local.switchboard.relaunch.plist');
+    expect(calls).toEqual([
+      ['launchctl', 'bootout', 'gui/501/local.switchboard.relaunch'],
+      ['launchctl', 'bootstrap', 'gui/501', plist],
+    ]);
+    const text = await readFile(plist, 'utf8');
+    expect(text).toContain('<string>local.switchboard.relaunch</string>');
+    expect(text).toContain('<key>AbandonProcessGroup</key>');
+    // The plan is one argument, XML-escaped.
+    expect(text).toContain('&quot;pid&quot;:77');
+    const refused = async (command: readonly string[], args: readonly string[]): Promise<RunResult> => (args[0] === 'bootstrap' ? fail('Bootstrap failed: 5: Input/output error') : ok());
+    expect(await startHelperJob(plan, location('darwin'), { manager: ['launchctl'], uid: 501, env: {}, run: refused })).toBe(false);
+  });
+});
+
 describe('the helper (relaunch.ts)', () => {
   it('waits for the old process to exit, then runs the manager commands in order', async () => {
     const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 700)'], { stdio: 'ignore' });
@@ -166,6 +190,25 @@ describe('the helper (relaunch.ts)', () => {
     const calls = (await readFile(ctlLog, 'utf8')).trim().split('\n').map((line) => (JSON.parse(line) as { argv: string[] }).argv);
     expect(calls).toEqual([['bootout', 'gui/501/local.switchboard'], ['bootstrap', 'gui/501', '/x.plist']]);
     expect(Date.now()).toBeGreaterThan(exitAt);
+  });
+
+  it('an old process still running after the wait is stopped (SIGTERM), then the steps run', async () => {
+    const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60_000)'], { stdio: 'ignore' });
+    const pid = child.pid ?? 0;
+    const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
+    const ctlLog = path.join(tmp, 'ctl.log');
+    const log = path.join(tmp, 'update.log');
+    await spawnHelper({ pid, steps: [[...fakeServiceCtlCommand(), '/Run', '/TN', 'Switchboard']], waitMs: 500, log }, { env: { ...process.env, FAKE_SERVICECTL_LOG: ctlLog } });
+    await exited;
+    const deadline = Date.now() + 20_000;
+    let text = '';
+    while (Date.now() < deadline) {
+      text = await readFile(log, 'utf8').catch(() => '');
+      if (text.includes('relaunch: done')) break;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    expect(text).toContain(`process ${pid} is still running; stopping it`);
+    expect(text).toContain('relaunch: done');
   });
 
   it('retries the last step and gives up with a line in the log', async () => {

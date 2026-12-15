@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
-import { mkdir, open } from 'node:fs/promises';
+import { mkdir, open, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { LAUNCHD_LABEL, MANAGER_BIN, type ServiceLocation, SYSTEMD_UNIT, TASK_NAME, servicePaths } from '../../core/service-files.ts';
+import { LAUNCHD_LABEL, MANAGER_BIN, RELAUNCH_LABEL, type ServiceLocation, SYSTEMD_UNIT, TASK_NAME, relaunchPlist, servicePaths } from '../../core/service-files.ts';
 import type { RestartMode } from '../../core/updates.ts';
 import { type RunResult, failureText, runCommand, succeeded } from '../exec.ts';
 
@@ -15,7 +15,9 @@ import { type RunResult, failureText, runCommand, succeeded } from '../exec.ts';
  * - **macOS (launchd):** launchd keeps the definition it loaded, so a detached
  *   helper (its own session, so launchd's clean-up of the job's process group
  *   spares it) waits for this process to exit, then `launchctl bootout` +
- *   `launchctl bootstrap` of the rewritten plist (RunAtLoad starts it).
+ *   `launchctl bootstrap` of the rewritten plist (RunAtLoad starts it). 2026-12-15: the helper runs as
+ *   its own one-off launchd job ({@link startHelperJob}): as a process of Switchboard's job, launchd
+ *   refused its calls ("141: Reentrancy avoided") and killed it when the old process was slow to exit.
  * - **Linux (systemd):** `systemctl --user restart --no-block switchboard.service`
  *   (after the `daemon-reload` of the switch); systemd stops this process
  *   (SIGTERM: the normal shutdown) and starts the new unit. No helper: systemd
@@ -132,6 +134,24 @@ export async function spawnHelper(plan: HelperPlan, options: { readonly env: Nod
   }
 }
 
+/**
+ * macOS (2026-12-15): starts the helper as its own one-off launchd job (`local.switchboard.relaunch`,
+ * its plist in `<dataDir>/service`), so it is not part of Switchboard's job. `false` when launchd did
+ * not take it (the caller falls back to the detached helper).
+ */
+export async function startHelperJob(plan: HelperPlan, location: ServiceLocation, options: Pick<RestartEnvironment, 'manager' | 'uid' | 'run' | 'env'>): Promise<boolean> {
+  const domain = `gui/${options.uid ?? 0}`;
+  const folder = path.posix.join(location.dataDir, 'service');
+  const plist = path.posix.join(folder, `${RELAUNCH_LABEL}.plist`);
+  await mkdir(folder, { recursive: true });
+  await mkdir(path.dirname(plan.log), { recursive: true });
+  await writeFile(plist, relaunchPlist([process.execPath, HELPER_SCRIPT, JSON.stringify(plan)], plan.log));
+  const run = runner({ ...options, location, pid: 0, execArgv: [] });
+  // The last update's job is still loaded (it ran once and stayed): out with it first; failing is fine.
+  await run(options.manager, ['bootout', `${domain}/${RELAUNCH_LABEL}`]);
+  return succeeded(await run(options.manager, ['bootstrap', domain, plist]));
+}
+
 /** Options for {@link restartIntoService}. */
 export interface RestartOptions extends RestartEnvironment {
   /** Closes this Switchboard the normal way (like SIGTERM) and exits 0. */
@@ -163,7 +183,8 @@ export async function restartIntoService(options: RestartOptions): Promise<void>
   }
   const plan: HelperPlan = { pid: options.pid, steps: helperSteps(location, options.manager, options.uid), waitMs: HELPER_WAIT_MS, log: options.log };
   try {
-    await (options.spawn ?? ((p) => spawnHelper(p, { env: options.env })))(plan);
+    const started = options.spawn === undefined && location.platform === 'darwin' && (await startHelperJob(plan, location, options));
+    if (!started) await (options.spawn ?? ((p) => spawnHelper(p, { env: options.env })))(plan);
   } catch (error) {
     throw new RestartError(`could not start the restart helper: ${(error as Error).message}`);
   }

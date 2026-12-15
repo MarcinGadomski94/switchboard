@@ -4,7 +4,8 @@
  * package) with one JSON argument (`HelperPlan` in `restart.ts`). It waits
  * until the old Switchboard process has exited, then runs the service manager
  * commands in order (`launchctl bootout` + `bootstrap` on macOS, `schtasks /Run`
- * on Windows), each as an argv array with `shell: false`; the last one is
+ * on Windows), each as an argv array with `shell: false` (2026-12-15: an old process still running after
+ * the wait is stopped, SIGTERM then SIGKILL, instead of giving up); the last one is
  * retried a few times (the old instance may still be winding down in the
  * manager's view). Everything goes to the log file it inherited as stdout.
  */
@@ -26,6 +27,23 @@ function alive(pid: number): boolean {
     return true;
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+/** SIGTERM, then SIGKILL after 10 s; resolves once it is gone or 15 s passed. */
+async function stop(pid: number): Promise<void> {
+  const signal = (name: NodeJS.Signals): void => {
+    try {
+      process.kill(pid, name);
+    } catch {
+      // Gone already.
+    }
+  };
+  signal('SIGTERM');
+  const until = Date.now() + 15_000;
+  while (alive(pid) && Date.now() < until) {
+    if (Date.now() > until - 5_000) signal('SIGKILL');
+    await new Promise((resolve) => setTimeout(resolve, 200));
   }
 }
 
@@ -53,8 +71,14 @@ async function main(): Promise<void> {
   const deadline = Date.now() + (plan.waitMs || 120_000);
   while (alive(plan.pid)) {
     if (Date.now() > deadline) {
-      log(`process ${plan.pid} is still running; giving up (restart Switchboard yourself)`);
-      process.exit(1);
+      // 2026-12-15: an old process that hangs on its way out no longer leaves Switchboard down: it is stopped.
+      log(`process ${plan.pid} is still running; stopping it`);
+      await stop(plan.pid);
+      if (alive(plan.pid)) {
+        log(`process ${plan.pid} could not be stopped; giving up (restart Switchboard yourself)`);
+        process.exit(1);
+      }
+      break;
     }
     await sleep(200);
   }
