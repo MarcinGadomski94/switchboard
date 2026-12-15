@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.5.33 (2026-12-15)
+
+### Agents
+- **CLI mode works on Windows with the native Claude Code installer:** switching an agent to CLI mode failed with "could not start: File not found" when Claude Code was installed as `claude.exe` (the Windows terminal looks programs up without their `.exe`). Switchboard now starts the CLI by its full path. See `docs/terminals.md`.
+
+### Plugins
+- **No more "Turn on the plugin …?" in every open agent:** Claude Code asks each agent that was open when a plugin was installed whether to turn it on. For plugins you install everywhere from Settings › Plugins, Switchboard now answers "Turn it on" itself and notes it in the chat; any other question still comes to you. See `docs/plugins.md`.
+
 ## 2.5.32 (2026-12-15)
 
 ### Updates
