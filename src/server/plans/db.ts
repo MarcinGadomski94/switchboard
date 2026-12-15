@@ -239,6 +239,15 @@ CREATE TABLE plan_interview_skips (
 ) STRICT;
 `,
   ),
+  makeMigration(
+    9,
+    'plan_head_dev_rules',
+    `-- 2026-12-15 (docs/plans.md → The head dev (D195)): the head dev's rules live in its first message, so an update that changes them
+-- did not reach a head dev already running. rules = a hash of the rules its session was last given; NULL (every head dev before
+-- this migration) = never recorded: Switchboard sends the current rules once to the open head dev session and records them.
+ALTER TABLE plan_head_devs ADD COLUMN rules TEXT;
+`,
+  ),
 ];
 
 /** The Plans database: one connection and its repository. */

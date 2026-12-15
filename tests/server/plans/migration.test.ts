@@ -30,6 +30,7 @@ describe('D99 follow-up 2026-10-15 · plans.db migration 3', () => {
       [6, 'plans_accounts'],
       [7, 'plan_activity'],
       [8, 'plan_head_devs'],
+      [9, 'plan_head_dev_rules'],
     ]);
     // Applied migrations are checksummed (even their comments): never edit them, add a new one.
     expect(PLANS_MIGRATIONS[0]?.checksum).toBe('09299d9f83949d7041a0fa60b82d19adc56546746ffb7dc612c1e10ed8c75152');

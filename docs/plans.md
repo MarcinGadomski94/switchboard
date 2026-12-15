@@ -64,6 +64,8 @@ An ask answered elsewhere (the step went on, or the developer answered in the st
 
 Tests: `tests/server/plans/head-dev.test.ts` (*D197 · …*), `tests/core/plan-head-dev.test.ts` (*D197 · step events …*).
 
+**New rules reach a running head dev (2026-12-15).** The head dev's rules are in its first message, so an update that changes them (D197 rule 5 and 6) did not reach a head dev already running: it kept "Do not change the plan" and did not know to reload the plan. `plan_head_devs.rules` (plans.db migration 9) records a hash of the rules its session was given (`headDevInstruction`); when Switchboard starts and the hash differs (every head dev from before this change), the open head dev session gets one message: the current rules, which replace those in its first message, and to reload the plan (`plan_status`, `plan_get_item`). A head dev started afterwards has its rules recorded at once. Tests: `tests/server/plans/head-dev.test.ts` (*a head dev already running gets new rules*).
+
 Tests: `tests/core/plan-head-dev.test.ts` (the rules), `tests/server/plans/head-dev.test.ts` (routing, answers, the head dev asking the developer and relaying to two steps, a needs-you stop, a permission prompt not routed, the switch, the timeout, a dead head dev, older plans), `tests/web/v2-head-dev.test.ts` (the card and the log).
 
 ## The interview before a plan (D195)

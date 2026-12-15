@@ -145,6 +145,18 @@ export function headDevInstruction(input: { readonly planId: string; readonly pl
   ].join('\n');
 }
 
+/**
+ * 2026-12-15: the message an open head dev session gets when Switchboard's head dev rules changed since its
+ * first message (an update): the current rules replace the ones it was given, and it reloads the plan.
+ */
+export function headDevRulesUpdateMessage(input: { readonly planId: string; readonly planTitle: string }): string {
+  return [
+    'Switchboard was updated and your rules as head dev changed. These replace the rules in your first message, and your tools may have changed too (use them as they are listed now):',
+    headDevInstruction(input),
+    `Now reload the plan: plan_status with plan_id ${input.planId}, then plan_get_item for the items you need. No reply to the developer is needed unless something changed for them.`,
+  ].join('\n\n');
+}
+
 /** One item of the plan as the head dev's first message lists it. */
 export interface HeadDevSeedItem {
   readonly label: string;

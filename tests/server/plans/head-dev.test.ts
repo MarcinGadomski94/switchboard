@@ -571,6 +571,38 @@ describe('D195 · plans that existed before the update', () => {
   });
 });
 
+describe('2026-12-15 · a head dev already running gets new rules', () => {
+  it('a head dev started before its rules were recorded gets the current rules once after a restart; a new head dev and a second restart get none', async () => {
+    const r = await setup();
+    const { planId, headDev } = await runningPlan(r);
+    const rulesSent = (): number => r.sent.filter((entry) => entry.sessionId === headDev && entry.text.startsWith('Switchboard was updated and your rules as head dev changed')).length;
+    // A head dev started now has its rules recorded: no update message.
+    expect(rulesSent()).toBe(0);
+    // As before this change: no rules recorded for it.
+    await r.plans.close();
+    const db = await PlansDb.open(r.dir, () => new Date().toISOString(), PLANS_MIGRATIONS);
+    db.headDevs.update(planId, { rules: null });
+    db.close();
+    const restart = async (): Promise<void> => {
+      const todos = new TodoService({ store: r.store, bus: r.bus });
+      const again = new PlanService({ dataDir: r.dir, store: r.store, bus: r.bus, todos, git: new QuietGit(), merger: NO_MERGE, env: r.env, pollMs: 3_600_000, onError: (error) => r.errors.push(error) });
+      extraServices.push(again);
+      await again.start();
+      await again.headDevsIdle();
+      await again.close();
+    };
+    await restart();
+    expect(rulesSent()).toBe(1);
+    const message = r.sent.find((entry) => entry.sessionId === headDev && entry.text.startsWith('Switchboard was updated'))?.text ?? '';
+    expect(message).toContain("You are responsible for the plan's delivery");
+    expect(message).toContain(`plan_status with plan_id ${planId}`);
+    await restart();
+    expect(rulesSent()).toBe(1);
+    expect(r.headDevStarts).toHaveLength(1);
+    expect(r.errors).toEqual([]);
+  });
+});
+
 describe('D197 · what the head dev reads, edits and hears', () => {
   const LONG_PLAN = `Handover start. ${'Step detail. '.repeat(400)}Handover end.`;
 

@@ -1,7 +1,9 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { turnWaits } from '../../core/derive/turn-status.ts';
 import {
   HEAD_DEV_ANSWER_TIMEOUT_MS,
+  headDevInstruction,
+  headDevRulesUpdateMessage,
   INTERVIEW_REQUIRED_MESSAGE,
   type PlanHeadDevEntry,
   type PlanHeadDevView,
@@ -77,6 +79,11 @@ function over(plan: PlanRecord): boolean {
 function cut(text: string, max: number): string {
   const folded = text.replace(/\s+/g, ' ').trim();
   return folded.length > max ? `${folded.slice(0, max - 1).trimEnd()}…` : folded;
+}
+
+/** A short hash of the head dev's current rules for plan `planId` (a change in them sends them again). */
+function headDevRulesHash(planId: string, planTitle: string): string {
+  return createHash('sha256').update(headDevInstruction({ planId, planTitle })).digest('hex').slice(0, 16);
 }
 
 /**
@@ -158,7 +165,24 @@ export class PlanHeadDevs {
       // A plan without a row was made without D195 (it gets the catch-up interview).
       if (!db.headDevs.get(plan.id)) db.headDevs.ensure(plan.id, { catchUp: true });
       await this.ensureStarted(plan.id);
+      await this.#sendRules(plan);
     }
+  }
+
+  /**
+   * 2026-12-15: the head dev's rules are in its first message, so a Switchboard update that changes them
+   * would not reach a head dev already running: its open session gets the current rules once (recorded as `rules`).
+   */
+  async #sendRules(plan: PlanRecord): Promise<void> {
+    const db = this.#host.db();
+    const row = db?.headDevs.get(plan.id);
+    if (!db || !row || !row.routing || row.sessionId === null || this.#closed) return;
+    const rules = headDevRulesHash(plan.id, plan.title);
+    if (row.rules === rules) return;
+    const session = await this.#host.store.sessions.get(row.sessionId);
+    if (!session || session.closedAt !== null) return;
+    await this.#host.env.send(row.sessionId, headDevRulesUpdateMessage({ planId: plan.id, planTitle: plan.title }));
+    db.headDevs.update(plan.id, { rules });
   }
 
   /**
@@ -274,7 +298,7 @@ export class PlanHeadDevs {
       await this.#host.publish(planId);
       return;
     }
-    db.headDevs.update(planId, { sessionId: started.sessionId, startedAt: this.#host.clock.now().toISOString(), problem: null });
+    db.headDevs.update(planId, { sessionId: started.sessionId, startedAt: this.#host.clock.now().toISOString(), problem: null, rules: headDevRulesHash(plan.id, plan.title) });
     await this.#host.activity(planId, again ? 'Head dev started again (the last one was gone)' : row.catchUp ? 'Head dev started: it interviews you once about what the remaining steps need' : 'Head dev started');
     await this.#host.publish(planId);
   }

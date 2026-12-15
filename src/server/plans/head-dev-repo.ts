@@ -15,6 +15,8 @@ export interface HeadDevRecord {
   /** Why the last start failed, `null` = none. */
   readonly problem: string | null;
   readonly startedAt: string | null;
+  /** A hash of the rules its session was last given (`headDevRulesHash`), `null` = never recorded. */
+  readonly rules: string | null;
   readonly createdAt: string;
 }
 
@@ -76,6 +78,7 @@ function headDev(row: Row): HeadDevRecord {
     catchUp: Number(row['catch_up']) === 1,
     problem: text(row['problem']),
     startedAt: text(row['started_at']),
+    rules: text(row['rules']),
     createdAt: String(row['created_at']),
   };
 }
@@ -152,7 +155,7 @@ export class HeadDevRepository {
     return this.get(planId) as HeadDevRecord;
   }
 
-  update(planId: string, patch: { readonly sessionId?: string | null; readonly routing?: boolean; readonly interview?: PlanInterview | null; readonly problem?: string | null; readonly startedAt?: string | null; readonly catchUp?: boolean }): void {
+  update(planId: string, patch: { readonly sessionId?: string | null; readonly routing?: boolean; readonly interview?: PlanInterview | null; readonly problem?: string | null; readonly startedAt?: string | null; readonly catchUp?: boolean; readonly rules?: string | null }): void {
     const sets: string[] = [];
     const values: Array<string | number | null> = [];
     if (patch.sessionId !== undefined) (sets.push('session_id = ?'), values.push(patch.sessionId));
@@ -161,6 +164,7 @@ export class HeadDevRepository {
     if (patch.problem !== undefined) (sets.push('problem = ?'), values.push(patch.problem));
     if (patch.startedAt !== undefined) (sets.push('started_at = ?'), values.push(patch.startedAt));
     if (patch.catchUp !== undefined) (sets.push('catch_up = ?'), values.push(patch.catchUp ? 1 : 0));
+    if (patch.rules !== undefined) (sets.push('rules = ?'), values.push(patch.rules));
     if (sets.length === 0) return;
     this.#ctx.db.prepare(`UPDATE plan_head_devs SET ${sets.join(', ')} WHERE plan_id = ?`).run(...values, planId);
   }
