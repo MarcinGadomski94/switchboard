@@ -108,6 +108,8 @@ export class PlanHeadDevs {
   readonly #sweepMs: number;
   /** Question batches held for a head dev now (the Inbox leaves them out). */
   readonly #held = new Set<string>();
+  /** Asks the head dev is answering right now (the sweep leaves them alone). */
+  readonly #answering = new Set<string>();
   /** Starts in flight, per plan. */
   readonly #starting = new Map<string, Promise<void>>();
   #unsubscribe: (() => void) | null = null;
@@ -469,24 +471,30 @@ export class PlanHeadDevs {
     const source = typeof input['source'] === 'string' ? input['source'].trim() : '';
     if (source === '') throw new PlanError(422, 'invalid', 'give source: where the answer comes from (the plan notes, the interview, a ticket, the code, or the developer)', 'source');
     const fromDeveloper = input['fromDeveloper'] === true;
-    if (ask.kind === 'question') {
-      const found = await this.#host.store.questions.getBatchWithQuestions(ask.ref);
-      if (!found || !isBatchWaiting(found.batch)) {
-        db.headDevs.release(ask.id, 'closed', 'answered elsewhere');
-        this.#held.delete(ask.ref);
-        await this.#host.publish(planId);
-        throw new PlanError(409, 'not-held', `question ${id} of ${ask.label} was answered elsewhere or is gone`);
+    // 2026-12-15: the sweep skips this ask until it is stored as answered (it closed it as "answered elsewhere" mid-answer).
+    this.#answering.add(ask.id);
+    try {
+      if (ask.kind === 'question') {
+        const found = await this.#host.store.questions.getBatchWithQuestions(ask.ref);
+        if (!found || !isBatchWaiting(found.batch)) {
+          db.headDevs.release(ask.id, 'closed', 'answered elsewhere');
+          this.#held.delete(ask.ref);
+          await this.#host.publish(planId);
+          throw new PlanError(409, 'not-held', `question ${id} of ${ask.label} was answered elsewhere or is gone`);
+        }
+        const mapped = batchAnswers(found.questions.map((question) => ({ id: question.id, options: question.options, multiSelect: question.multiSelect })), answers);
+        if (!mapped.ok) throw new PlanError(422, 'invalid', mapped.problem, 'answers');
+        const answerQuestion = this.#host.env.answerQuestion;
+        if (!answerQuestion) throw new PlanError(503, 'unavailable', 'this Switchboard cannot answer a question for a step');
+        const refused = await answerQuestion(ask.ref, { answers: mapped.answers });
+        if (refused !== null) throw new PlanError(409, 'not-held', `the step's question could not be answered: ${refused}`);
+      } else {
+        await this.#host.env.send(ask.sessionId, headDevReplyText({ answer: answers.join('\n'), source, fromDeveloper }));
       }
-      const mapped = batchAnswers(found.questions.map((question) => ({ id: question.id, options: question.options, multiSelect: question.multiSelect })), answers);
-      if (!mapped.ok) throw new PlanError(422, 'invalid', mapped.problem, 'answers');
-      const answerQuestion = this.#host.env.answerQuestion;
-      if (!answerQuestion) throw new PlanError(503, 'unavailable', 'this Switchboard cannot answer a question for a step');
-      const refused = await answerQuestion(ask.ref, { answers: mapped.answers });
-      if (refused !== null) throw new PlanError(409, 'not-held', `the step's question could not be answered: ${refused}`);
-    } else {
-      await this.#host.env.send(ask.sessionId, headDevReplyText({ answer: answers.join('\n'), source, fromDeveloper }));
+      db.headDevs.answer(ask.id, { answer: answers.join('\n'), source, byDeveloper: fromDeveloper });
+    } finally {
+      this.#answering.delete(ask.id);
     }
-    db.headDevs.answer(ask.id, { answer: answers.join('\n'), source, byDeveloper: fromDeveloper });
     this.#held.delete(ask.ref);
     let notes = true;
     try {
@@ -574,6 +582,7 @@ export class PlanHeadDevs {
     if (!db || this.#closed) return;
     const now = this.#host.clock.now().getTime();
     for (const ask of db.headDevs.held()) {
+      if (this.#answering.has(ask.id)) continue;
       const plan = await db.plans.get(ask.planId);
       if (!plan) {
         db.headDevs.release(ask.id, 'closed', 'the plan is gone');
@@ -617,7 +626,8 @@ export class PlanHeadDevs {
   }
 
   async #close(ask: HeadDevAskRecord, reason: string): Promise<void> {
-    if (!this.#db().headDevs.release(ask.id, 'closed', reason)) return;
+    // Being answered: the answer settles it (the sweep may have read it as held just before).
+    if (this.#answering.has(ask.id) || !this.#db().headDevs.release(ask.id, 'closed', reason)) return;
     this.#held.delete(ask.ref);
     await this.#host.publish(ask.planId);
   }
