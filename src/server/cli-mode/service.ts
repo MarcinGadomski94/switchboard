@@ -10,6 +10,7 @@ import type { HookService } from '../hooks/service.ts';
 import { type StopProcessOptions, stopProcess } from '../hooks/terminal-stop.ts';
 import type { HubBus } from '../hub/bus.ts';
 import { toSession } from '../sessions/wire.ts';
+import { resolveExecutable } from '../system/probe.ts';
 import { type SessionSupervisor, SupervisorError } from '../supervisor/supervisor.ts';
 import { TerminalError, type TerminalService } from '../terminals/service.ts';
 
@@ -116,7 +117,9 @@ export class CliModeService {
       throw error;
     }
     this.#o.hooks.adopted(record.claudeSessionId);
-    const [file, ...prefix] = launch.command;
+    const [bare, ...prefix] = launch.command;
+    // 2026-12-15: the Windows terminal looks a program up without PATHEXT (`claude` → "File not found" with only claude.exe): give it the full path.
+    const file = process.platform === 'win32' && bare !== undefined ? ((await resolveExecutable(bare, { ...process.env, ...launch.env }, launch.cwd)) ?? bare) : bare;
     let terminalId: string;
     try {
       // The terminal's environment as D170's (no SWITCHBOARD_* internals), plus the agent's own: its account, its marker (D127).

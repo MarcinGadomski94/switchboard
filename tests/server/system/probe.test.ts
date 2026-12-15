@@ -279,4 +279,15 @@ describe('parseCliVersion / resolveExecutable', () => {
     expect(await resolveExecutable('not-there-at-all', env)).toBeNull();
     expect(await resolveExecutable(file, env)).toBe(file);
   });
+
+  it.runIf(process.platform === 'win32')('Windows: a PATHEXT name before the bare one (npm leaves an extensionless shell script next to claude.cmd); claude.exe alone is found', async () => {
+    const bin = path.join(tmp, 'winbin');
+    await mkdir(bin);
+    await writeFile(path.join(bin, 'tool'), '#!/bin/sh\n');
+    await writeFile(path.join(bin, 'tool.cmd'), '@echo off\n');
+    await writeFile(path.join(bin, 'solo.exe'), '');
+    const env = { PATH: bin, PATHEXT: '.COM;.EXE;.BAT;.CMD' };
+    expect((await resolveExecutable('tool', env))?.toLowerCase()).toBe(path.join(bin, 'tool.cmd').toLowerCase());
+    expect((await resolveExecutable('solo', env))?.toLowerCase()).toBe(path.join(bin, 'solo.exe').toLowerCase());
+  });
 });

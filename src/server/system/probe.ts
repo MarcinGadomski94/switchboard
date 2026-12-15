@@ -98,7 +98,8 @@ export function parseCliVersion(stdout: string): string | null {
  */
 export async function resolveExecutable(command: string, env: NodeJS.ProcessEnv = process.env, cwd = process.cwd()): Promise<string | null> {
   const isWindows = process.platform === 'win32';
-  const exts = isWindows ? ['', ...(env['PATHEXT'] ?? '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean)] : [''];
+  // 2026-12-15: on Windows the PATHEXT names first, the bare name last (npm's extensionless `claude` is a shell script Windows cannot run).
+  const exts = isWindows ? [...(env['PATHEXT'] ?? '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean), ''] : [''];
   const candidates: string[] = [];
   if (command.includes('/') || (isWindows && command.includes('\\'))) {
     for (const ext of exts) candidates.push(path.resolve(cwd, command + ext));
