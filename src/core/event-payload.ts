@@ -287,6 +287,8 @@ export type LifecycleAction =
   | 'instruction-updated'
   /** D106: Switchboard refused a tool a chat's agent asked to use (the line "Refused in a chat: <tool> …"; `message` = the tool). */
   | 'chat-refused'
+  /** 2026-12-15: Claude Code asked to turn on a plugin Switchboard keeps installed everywhere (D194) and Switchboard said yes (the line "Turned on the plugin <id>"; `message` = the id). */
+  | 'plugin-turned-on'
   /** D106: the chat's folders to look at changed and its process restarted (`--resume`, no message) to read them. */
   | 'look-at-updated'
   /** 2026-10-16: the process was restarted (`--resume`, no message) so its CLI lists a Switchboard tool an ask needs (the chat's divider "Switchboard tools updated"; `docs/mcp.md`). */

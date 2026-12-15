@@ -17,6 +17,7 @@ import {
   pluginProgress,
   readPluginList,
   readPluginsMessage,
+  sharedPluginTurnOn,
 } from '../../src/core/plugins.ts';
 
 /** D194 (`docs/plugins.md`): the pure parts of plugins everywhere. */
@@ -197,5 +198,26 @@ describe('progress: installed on N of M accounts', () => {
       ['Lab', 'failed'],
       ['Spare', 'needs-approval'],
     ]);
+  });
+});
+
+describe("2026-12-15 · Claude Code's \"Turn on the plugin\" question for a plugin on the list", () => {
+  const ask = (id: string, source = 'mod_hot_reload') => ({
+    questions: [{ question: `Turn on the plugin ${id}?\n\nIt was installed while this session was open. This reloads your plugins, as /reload-plugins does.`, header: 'Plugins', options: [{ label: 'Not now', description: '' }, { label: 'Turn it on', description: '' }], multiSelect: false }],
+    metadata: { source },
+  });
+
+  it('answers "Turn it on" for a plugin on the list; anything else goes to the developer', () => {
+    const shared = list(entry());
+    const yes = sharedPluginTurnOn(ask('ponytail@ponytail'), shared);
+    expect(yes?.id).toBe('ponytail@ponytail');
+    const question = ask('ponytail@ponytail').questions[0]?.question as string;
+    expect(yes?.updatedInput['answers']).toEqual({ [question]: 'Turn it on' });
+    expect(yes?.updatedInput['questions']).toEqual(ask('ponytail@ponytail').questions);
+    expect(sharedPluginTurnOn(ask('other@market'), shared)).toBeNull();
+    expect(sharedPluginTurnOn(ask('ponytail@ponytail'), list(entry({ removed: true })))).toBeNull();
+    expect(sharedPluginTurnOn(ask('ponytail@ponytail', 'agent'), shared)).toBeNull();
+    expect(sharedPluginTurnOn({ questions: [{ question: 'Which color?', options: [{ label: 'Red' }] }] }, shared)).toBeNull();
+    expect(sharedPluginTurnOn(null, shared)).toBeNull();
   });
 });

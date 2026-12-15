@@ -107,3 +107,7 @@ The fake CLI's `plugin` / `plugin marketplace` (`tools/fake-claude/plugins.ts`, 
 ## Later
 
 Codex and OpenCode plugins (the list already carries `cli`); updating installed plugins to a newer version (`claude plugin update`); setting a plugin's options from Switchboard; removing marketplaces no list plugin uses.
+
+## "Turn on the plugin …?" in open agents (2026-12-15)
+
+Claude Code asks every session that was open when a plugin was installed: *Turn on the plugin `<id>`? It was installed while this session was open.* (an `AskUserQuestion` with `metadata.source` `mod_hot_reload`). For a plugin on the list (not removed), the developer already chose to have it everywhere, so the supervisor answers **Turn it on** itself (`sharedPluginTurnOn` in `src/core/plugins.ts`) and the chat shows *Turned on the plugin `<id>` (installed everywhere from Settings › Plugins)*. Any other plugin's question, and every other question, still goes to the developer. Tests: `tests/core/plugins.test.ts`.

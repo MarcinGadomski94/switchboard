@@ -154,6 +154,31 @@ export function readSharedPlugin(value: unknown): SharedPlugin | null {
 }
 
 /** The stored / received list read defensively (invalid entries dropped, keys rebuilt). */
+/** Claude Code's question when a plugin was installed while the session was open (`metadata.source` `mod_hot_reload`). */
+const HOT_RELOAD_QUESTION = /^Turn on the plugin (\S+)\?/;
+
+/**
+ * 2026-12-15 (`docs/plugins.md`): Claude Code asks each session that was open when a plugin was installed
+ * "Turn on the plugin <id>?". For a plugin on Switchboard's list (D194: the developer chose to have it
+ * everywhere) Switchboard answers "Turn it on" itself: the AskUserQuestion's `updatedInput` and the plugin id.
+ * `null` for any other question (it goes to the developer as usual).
+ */
+export function sharedPluginTurnOn(input: unknown, list: PluginList): { readonly updatedInput: Record<string, unknown>; readonly id: string } | null {
+  const record = rec(input);
+  if (rec(record?.['metadata'])?.['source'] !== 'mod_hot_reload') return null;
+  const questions = Array.isArray(record?.['questions']) ? (record['questions'] as unknown[]) : [];
+  const question = questions.length === 1 ? rec(questions[0]) : null;
+  const text = typeof question?.['question'] === 'string' ? question['question'] : '';
+  const id = HOT_RELOAD_QUESTION.exec(text)?.[1];
+  if (!id) return null;
+  const entry = list.entries[pluginKey('claude', id)];
+  if (!entry || entry.removed) return null;
+  const options = Array.isArray(question?.['options']) ? (question['options'] as unknown[]) : [];
+  const yes = options.map((option) => rec(option)?.['label']).find((label): label is string => typeof label === 'string' && /^turn it on$/i.test(label));
+  if (!yes) return null;
+  return { updatedInput: { ...record, answers: { [text]: yes } }, id };
+}
+
 export function readPluginList(value: unknown): PluginList {
   const entries: Record<string, SharedPlugin> = {};
   for (const raw of Object.values(rec(rec(value)?.['entries']) ?? {})) {

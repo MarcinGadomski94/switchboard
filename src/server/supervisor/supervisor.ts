@@ -69,6 +69,7 @@ import { INSTRUCTION_UPDATED_DIVIDER, type InstructionReloadOutcome } from '../.
 import { withSolutions } from '../../core/session-solutions.ts';
 import { TOOLS_UPDATED_DIVIDER } from '../../core/todos.ts';
 import { AGENT_BUILD_ENV, SESSION_MARKER_ENV } from '../../core/processes.ts';
+import { PLUGIN_LIST_KEY, readPluginList, sharedPluginTurnOn } from '../../core/plugins.ts';
 import { AgentToolsRegistry } from '../todos/agent-tools.ts';
 import { McpSignInNeeds } from '../mcp/sign-in-needs.ts';
 
@@ -3824,6 +3825,15 @@ export class SessionSupervisor {
       live.proc.write(controlSuccessLine(message.requestId, { behavior: 'allow', updatedInput: message.input }));
       return;
     }
+    // 2026-12-15: Claude Code's "Turn on the plugin <id>?" for a plugin Switchboard keeps installed everywhere (D194): answered yes here.
+    if (message.kind === 'can-use-tool' && message.toolName === 'AskUserQuestion') {
+      const turnOn = sharedPluginTurnOn(message.input, readPluginList(await this.#store.settings.get(PLUGIN_LIST_KEY).catch(() => null)));
+      if (turnOn) {
+        live.proc.write(controlSuccessLine(message.requestId, { behavior: 'allow', updatedInput: turnOn.updatedInput }));
+        await live.recorder.recordLifecycle('text', `Turned on the plugin ${turnOn.id} (installed everywhere from Settings › Plugins)`, { type: 'lifecycle', action: 'plugin-turned-on', message: turnOn.id });
+        return;
+      }
+    }
     if (message.kind === 'can-use-tool' && message.toolName !== 'AskUserQuestion' && live.chat) {
       live.proc.write(controlSuccessLine(message.requestId, { behavior: 'deny', message: chatRefusal(message.toolName) }));
       await live.recorder.recordLifecycle('text', chatRefusedLabel(message.toolName), { type: 'lifecycle', action: 'chat-refused', message: message.toolName });
@@ -4187,6 +4197,7 @@ const LIFECYCLE_LABELS: Record<LifecycleAction, string> = {
   'continued-in': 'Continued in a fresh session',
   'instruction-updated': INSTRUCTION_UPDATED_DIVIDER,
   'chat-refused': 'Refused in a chat',
+  'plugin-turned-on': 'Turned on a plugin',
   'look-at-updated': LOOK_AT_UPDATED_DIVIDER,
   'tools-updated': TOOLS_UPDATED_DIVIDER,
   'processes-stopped': 'Stopped processes the session left running',
