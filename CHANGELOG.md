@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.5.32 (2026-12-15)
+
+### Updates
+- **The Mac comes back after an update without a restart:** after an update Switchboard could stay down until you restarted the Mac. When the old version was slow to close, macOS refused the restart ("Reentrancy avoided") and stopped the helper that does it; and an old version that did not close within 2 minutes made the helper give up. The helper now runs on its own, apart from Switchboard, and stops an old version that hangs. This takes effect from the update after this one: updating to 2.5.32 still uses the old helper, so if Switchboard does not come back, start it once with `launchctl kickstart gui/$(id -u)/local.switchboard || launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.switchboard.plist`. See `docs/updates.md`.
+
+### Projects
+- **Head devs that were already running get the new rules:** a head dev's rules are in its first message, so after 2.5.31 a head dev started earlier still had "do not change the plan" and did not know about its new tools. After this update each running head dev gets the current rules once, with a reminder to reload the project (`plan_status`, `plan_get_item`).
+- **The head dev's answers are logged right:** an answer could show in the project's "Questions answered" log (and in `plan_get_item`) as "closed (answered elsewhere)" when Switchboard's check of waiting questions ran at the same moment. The step always got the answer.
 ## 2.5.31 (2026-12-14)
 
 ### Projects
