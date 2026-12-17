@@ -75,6 +75,7 @@ import {
   type PlanAgentExtras,
   type PlanArtifactRef,
   planItemDetailText,
+  plainFolderTargetRefusal,
 } from '../../core/plans.ts';
 import { PlansDb } from './db.ts';
 import { PlanHeadDevs } from './head-dev.ts';
@@ -154,7 +155,7 @@ export interface PlanEnvironment {
    * `names` (a workspace's solutions; `null` = the session's own), or the one repo of a repo
    * folder. Throws {@link PlanError} (404 no session, 409 no folder, 422 an unknown repo).
    */
-  repos(sourceSessionId: string, names: readonly string[] | null): Promise<{ readonly kind: 'workspace' | 'repo' | 'plain'; readonly repos: readonly PlanRepoRef[] }>;
+  repos(sourceSessionId: string, names: readonly string[] | null): Promise<{ readonly kind: 'workspace' | 'repo' | 'plain'; readonly repos: readonly PlanRepoRef[]; /** A plain folder: its path and the git repos inside it (for the refusal). */ readonly root?: string; readonly inside?: readonly string[] }>;
   /**
    * D115: the solutions of the source session's workspace an item may work in (`writable`, the
    * Repositories picker's list: read-only ones left out) and the read-only ones (refused by name);
@@ -1401,7 +1402,7 @@ export class PlanService {
     const resolved = await this.#env.repos(sourceSessionId, names);
     // A target branch needs a repository; a plan without one (no merge step) may run in any folder.
     // D115: a workspace without repos is fine: the plan's agent picks each item's repositories (plan_set_solutions).
-    if (targetBranch !== null && resolved.kind === 'plain') throw new PlanError(409, 'not-a-repo', "the session's folder is not a git repository: a target branch needs one (leave the target out for a plan without a merge step)");
+    if (targetBranch !== null && resolved.kind === 'plain') throw new PlanError(409, 'not-a-repo', plainFolderTargetRefusal(resolved.root ?? null, resolved.inside ?? []));
     const answers = checkAnswers(input['answers'], { workType: source.workType, mode: source.mode, phase: source.phase, coordination: source.coordination, notes: null });
     const accounts = input['accounts'] === undefined || input['accounts'] === null ? null : await this.#checkAccounts(input['accounts']);
     const created = await this.#repo().create({
@@ -1531,7 +1532,7 @@ export class PlanService {
       if (input['repos'] !== undefined || (target !== null && plan.repos.length === 0)) {
         const resolved = await this.#env.repos(plan.sourceSessionId, input['repos'] !== undefined ? checkNames(input['repos'], 'repos') : null);
         // D115: a workspace without repos picks them per item.
-        if (target !== null && resolved.kind === 'plain') throw new PlanError(409, 'not-a-repo', 'a target branch needs a git repository: the session uses none');
+        if (target !== null && resolved.kind === 'plain') throw new PlanError(409, 'not-a-repo', plainFolderTargetRefusal(resolved.root ?? null, resolved.inside ?? []));
         patch['repos'] = resolved.repos.map((repo) => repo.name);
       }
     }

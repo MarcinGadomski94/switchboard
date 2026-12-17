@@ -52,6 +52,17 @@ export function hasMergeStep(mode: PlanMergeMode | null): boolean {
 /** What `targetBranch` says "no target branch" with (the MCP tools; the REST API also takes `null` or an empty value). */
 export const PLAN_NO_TARGET = 'none';
 
+/**
+ * Why a plan with a target branch is refused in a plain folder (no `AGENTS.md`, not a git
+ * repository), saying what to do, so the agent asks the developer instead of guessing:
+ * `root` the folder (`null` unknown), `inside` the git repositories found in it.
+ */
+export function plainFolderTargetRefusal(root: string | null, inside: readonly string[]): string {
+  const where = root ?? "the session's folder";
+  const repos = inside.length > 0 ? ` Git repositories inside it: ${inside.join(', ')}.` : '';
+  return `${where} has no AGENTS.md and is not a git repository (a plain folder), so a plan there cannot merge into a target branch.${repos} Ask the developer to add a router AGENTS.md at ${where} (Switchboard then treats it as a workspace at once; name the repos in plan_create's repos) or to start the plan from a session in the repository's own folder. A plan without a merge step (leave the target out) works in any folder.`;
+}
+
 /** A plan's state: `draft` (being built) → `running` ↔ `paused` → `done` | `cancelled`. */
 export const PLAN_STATES = ['draft', 'running', 'paused', 'done', 'cancelled'] as const;
 /** One of {@link PLAN_STATES}. */
@@ -156,7 +167,7 @@ export const PLAN_TITLE_MAX = 120;
 /** A plan's notes (rules every step's agent gets): a technical ceiling like a step's brief (2026-12-09, was 4,000). */
 export const PLAN_NOTES_MAX = 1_000_000;
 /** The most items one plan holds. */
-export const PLAN_ITEMS_MAX = 100;
+export const PLAN_ITEMS_MAX = 1_000;
 
 /**
  * Branches agents merge into only with the developer's acknowledgement (D99 safeguard; D99

@@ -50,8 +50,8 @@ export const JIRA_TRANSITION_NAME_MAX = 60;
 /** The most activity entries kept per plan (oldest dropped). */
 export const JIRA_ACTIVITY_MAX = 200;
 
-/** The most child issues read from one epic (the plan's own limit is lower; the preview says when it cuts). */
-export const JIRA_IMPORT_MAX = 100;
+/** The most child issues read from one epic (the plan holds as many items; the preview says when it cuts). */
+export const JIRA_IMPORT_MAX = 1_000;
 
 // ── preview ───────────────────────────────────────────────────────────────
 

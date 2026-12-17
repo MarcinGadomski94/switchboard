@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { Folder, FolderCheck } from '../../core/api.ts';
 import { type FolderRecord, folderContains, folderVisible } from '../db/repos/folders.ts';
 import type { Store } from '../db/store.ts';
-import { expandHome, inspectFolder } from './inspect.ts';
+import { currentFolderKind, expandHome, inspectFolder } from './inspect.ts';
 import { type FolderRef, folderRefOf } from './ref.ts';
 
 /**
@@ -283,7 +283,7 @@ export class FolderService {
    * The folder a new session (or a schedule) starts in: `id` = a saved folder,
    * omitted = the default. The folder must still be a folder on disk; its
    * canonical path is taken now (and stored when it moved). The kind is the one
-   * it was saved with.
+   * it was saved with, except a `plain` one is checked again (it may have become a workspace or a repo).
    * @throws {FolderError} `not-found` (unknown id), `no-folder`, `folder-missing`.
    */
   async resolveForSession(id?: string | null): Promise<FolderRef> {
@@ -298,7 +298,16 @@ export class FolderService {
     if (root !== record.canonicalPath && !(await this.#store.folders.getByCanonicalPathAny(root))) {
       await this.#store.folders.update(record.id, { canonicalPath: root });
     }
-    return { id: record.id, path: record.path, root, kind: record.kind };
+    // A plain folder that got an AGENTS.md (or a `git init`) since it was saved becomes that now (no remove and add again).
+    let kind = record.kind;
+    if (kind === 'plain') {
+      const now = await currentFolderKind(root);
+      if (now !== null && now !== 'plain') {
+        kind = now;
+        await this.#store.folders.update(record.id, { kind });
+      }
+    }
+    return { id: record.id, path: record.path, root, kind };
   }
 
   /**
