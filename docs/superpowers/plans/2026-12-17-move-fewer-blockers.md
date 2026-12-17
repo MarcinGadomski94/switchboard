@@ -60,7 +60,7 @@
 - Modify: `src/server/takeover/runner.ts` (`TakeoverRequest.includeRepos`, `preview`, `start`, remove `excludedProblem`)
 - Modify: `src/server/api/takeover.ts:86` (parse `includeRepos`, 422 `includeRepos must be a list of repo paths`)
 - Modify: `src/server/team/service.ts` `moveTargetOf` (same field, passed through)
-- Test: `tests/server/takeover/` — new `tests/server/takeover/fewer-blockers.test.ts` using the existing two-process helpers of the takeover tests (copy the setup of `tests/server/takeover/flow.test.ts` or its nearest sibling)
+- Test: `tests/server/takeover/` — new `tests/server/takeover/fewer-blockers.test.ts` using the existing two-process helpers of the takeover tests (copy the setup of `tests/server/takeover/remote-check-flow.test.ts`, which already makes a remote unreachable from the target, and `complete-move.test.ts` for a workspace session with several repos)
 
 **Interfaces:**
 - Consumes: Task 1's `readOnlyExclusions`, `blockedExclusions`, `leftOutProblem`, `includeReposOf`, `AutoExcluded`.
