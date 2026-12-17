@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.5.34 (2026-12-17)
+
+### Moving agents
+- **Fewer blockers when you move an agent:** a workspace agent's move now ticks only the repos it edited. Repos it only read files in or ran commands in are listed unticked ("Only read here — tick to carry"), so a workspace it looked at by mistake no longer comes along. A repo the other computer can't take (its remote unreachable from there, a folder or worktree in the way, a branch that went its own way, uncommitted changes there) no longer stops the whole move: it is left out with the reason ("Can't carry: …") and the rest moves. Tick it again to see its blocker and the usual "Stash them" / "Overwrite them" choices. Agents started in a single repo or worktree behave as before. The classic theme lists what is left out and why. See `docs/peers.md` (D198).
+
+### Projects
+- **Plans with up to 1,000 steps:** a plan holds up to 1,000 steps (was 100), a Jira epic import reads up to 1,000 tickets (was 100), and an agent's to-do list holds up to 2,000 items (was 200) so such a plan fits.
+- **A folder that gets an AGENTS.md is a workspace at once:** a saved plain folder is checked again when an agent or a plan uses it, so adding a router `AGENTS.md` takes effect without removing and adding the folder again. A plan with a target branch refused in a plain folder now names the git repositories inside it and says what to do (add an `AGENTS.md`, or plan from the repository's own folder), instead of only "not a git repository". See `docs/folders.md`.
+
 ## 2.5.33 (2026-12-15)
 
 ### Agents
