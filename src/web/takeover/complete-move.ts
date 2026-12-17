@@ -100,6 +100,8 @@ export function withRepoCarried(choice: MoveChoice, path: string, on: boolean, p
     const key = rows.find((repo) => repo.path === path)?.key;
     return withDefaultOut(choice, [path, ...rows.filter((repo) => repo.key === key && repo.path !== path && defaultOut.has(repo.path)).map((repo) => repo.path)], on);
   }
+  // Ticking back a row the developer left out explicitly also keeps it from the defaults, so a blocked one shows its blocker at once (one click).
+  if (on && (choice.excludeRepos ?? []).includes(path)) return withDefaultOut(choice, [path], true);
   const out = new Set(choice.excludeRepos ?? []);
   if (on) out.delete(path);
   else out.add(path);
@@ -565,7 +567,9 @@ export function withOutsideMode(choice: MoveChoice, key: string, mode: OutsideMo
   const { outsideCarry: _carry, ...plain } = base;
   const withCarry: TargetPlacement = { ...plain, roots: [...base.roots], ...(Object.keys(carry).length > 0 ? { outsideCarry: carry } : {}) };
   const placement = mode === 'leave' ? withCarry : withRepoMode(withCarry, key, mode);
-  return paths.length > 0 ? withDefaultOut({ ...start, placement }, paths, mode !== 'leave') : { ...start, placement };
+  // Using again a repo the developer left out explicitly also keeps it from the defaults (one click, its blocker shows).
+  const reused = mode === 'leave' ? [] : rows.filter((entry) => (choice.excludeRepos ?? []).includes(entry) && !paths.includes(entry));
+  return withDefaultOut({ ...start, placement }, [...paths, ...reused], mode !== 'leave');
 }
 
 /** D152 follow-up: the outside repo's clone folder from a parent folder on the target and a name (shown before Move), or why not yet. */

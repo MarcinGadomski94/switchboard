@@ -256,8 +256,8 @@ export function RepoTable({
       {repoRows(preview).map((row) => (
         <RepoRowView key={row.key} row={row} sourceName={sourceName} targetName={targetName} clonePath={clonePaths[row.key]} onClonePath={onClonePath} onCloneDone={onCloneDone} onPick={onPick} />
       ))}
-      {leftOutLines(preview).map((line) => (
-        <div key={line} className="sb-takeover-note" data-testid="takeover-left-out">
+      {leftOutLines(preview).map((line, index) => (
+        <div key={index} className="sb-takeover-note" data-testid="takeover-left-out">
           {line}
         </div>
       ))}

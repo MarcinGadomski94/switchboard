@@ -109,7 +109,8 @@ describe('D152 · the move dialog', () => {
     const leftOut = withRepoCarried(EMPTY_CHOICE, '/Users/dev/Acme/docs-repo', false);
     expect(choiceBody(leftOut)).toEqual({ excludeRepos: ['/Users/dev/Acme/docs-repo'] });
     expect(carryRows(p, leftOut).find((row) => row.name === 'docs')).toMatchObject({ carried: false, key: null });
-    expect(withRepoCarried(leftOut, '/Users/dev/Acme/docs-repo', true)).toEqual(EMPTY_CHOICE);
+    // D198: ticked back after an explicit untick, it is also kept from the defaults (harmless when nothing blocks it).
+    expect(withRepoCarried(leftOut, '/Users/dev/Acme/docs-repo', true)).toEqual({ ...EMPTY_CHOICE, includeRepos: ['/Users/dev/Acme/docs-repo'] });
     expect(worksInLine(p)).toBe('web-front (/Users/dev/Acme/microfrontends/web-front; edited · read) · api (/Users/dev/Acme/microservices/api; commands · read) · docs (/Users/dev/Acme/docs-repo; read)');
   });
 
