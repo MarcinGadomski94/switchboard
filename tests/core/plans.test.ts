@@ -20,6 +20,7 @@ import {
   stoppedExcerpt,
   stoppedSince,
   topologicalOrder,
+  plainFolderTargetRefusal,
 } from '../../src/core/plans.ts';
 import { AGENT_MCP_INSTRUCTIONS } from '../../src/core/todos.ts';
 
@@ -290,5 +291,16 @@ describe('D99 · plan graph rules', () => {
       expect(long).toHaveLength(300);
       expect(long.endsWith('…')).toBe(true);
     });
+  });
+});
+
+describe('plainFolderTargetRefusal', () => {
+  it('names the folder and the repos inside it and says what to do', () => {
+    const text = plainFolderTargetRefusal('D:\code\lead', ['microfrontends/platform']);
+    expect(text).toContain('D:\code\lead has no AGENTS.md');
+    expect(text).toContain('Git repositories inside it: microfrontends/platform.');
+    expect(text).toContain('add a router AGENTS.md at D:\code\lead');
+    expect(text).toContain('leave the target out');
+    expect(plainFolderTargetRefusal(null, [])).not.toContain('Git repositories inside it');
   });
 });

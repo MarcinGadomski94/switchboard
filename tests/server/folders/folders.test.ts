@@ -7,7 +7,7 @@ import { REPO_WORKTREE_NOTE_HEADER, SESSION_START_HEADER } from '../../../src/co
 import { buildApp } from '../../../src/server/app.ts';
 import { loadConfig } from '../../../src/server/config.ts';
 import type { Store } from '../../../src/server/db/store.ts';
-import { expandHome, inspectFolder } from '../../../src/server/folders/inspect.ts';
+import { expandHome, gitReposBelow, inspectFolder } from '../../../src/server/folders/inspect.ts';
 import { FOLDER_LABEL_MAX, FolderError, FolderService, normalizeFolderLabel } from '../../../src/server/folders/service.ts';
 import { generateToken } from '../../../src/server/token.ts';
 import { seedFolder } from '../../helpers/folders.ts';
@@ -173,6 +173,33 @@ describe('FolderService (D14)', () => {
     const back = (await folders.add(ws)).folder;
     expect(back.id).not.toBe(saved.id);
     expect(await s.sessions.get(session.id)).toMatchObject({ folderId: back.id });
+  });
+
+  it('resolve for a session: a plain folder that got an AGENTS.md since it was saved is a workspace now (stored), no remove and add again', async () => {
+    const { root, store: s } = await tempStore();
+    const plain = path.join(root, 'plain');
+    await mkdir(path.join(plain, 'apps', 'web', '.git'), { recursive: true });
+    const folders = new FolderService({ store: s });
+    const saved = (await folders.add(plain)).folder;
+    expect(saved.kind).toBe('plain');
+    expect((await folders.resolveForSession(saved.id)).kind).toBe('plain');
+    await writeFile(path.join(plain, 'AGENTS.md'), '# Router\n');
+    expect((await folders.resolveForSession(saved.id)).kind).toBe('workspace');
+    expect(await s.folders.get(saved.id)).toMatchObject({ kind: 'workspace' });
+  });
+
+  it('gitReposBelow: the main checkouts inside a plain folder, never into a checkout, a dot folder, node_modules or a linked worktree', async () => {
+    const { root } = await tempStore();
+    const base = path.join(root, 'lead');
+    await mkdir(path.join(base, 'microfrontends', 'platform', '.git'), { recursive: true });
+    await mkdir(path.join(base, 'microfrontends', 'platform', 'nested', '.git'), { recursive: true });
+    await mkdir(path.join(base, 'microfrontends', 'platform-wt-x'), { recursive: true });
+    await writeFile(path.join(base, 'microfrontends', 'platform-wt-x', '.git'), 'gitdir: elsewhere\n');
+    await mkdir(path.join(base, '.planning', 'copy', '.git'), { recursive: true });
+    await mkdir(path.join(base, 'node_modules', 'pkg', '.git'), { recursive: true });
+    await mkdir(path.join(base, 'tools', '.git'), { recursive: true });
+    expect((await gitReposBelow(base)).sort()).toEqual(['microfrontends/platform', 'tools']);
+    expect(await gitReposBelow(base, 1)).toEqual(['tools']);
   });
 
   it('resolve: a view takes an id, a saved path or a session folder path (no disk access); a new session needs the folder on disk', async () => {

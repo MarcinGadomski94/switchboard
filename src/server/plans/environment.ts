@@ -3,6 +3,7 @@ import type { CliProviderId } from '../../core/cli-providers.ts';
 import { planBackgroundWait } from '../../core/plans.ts';
 import type { AccountService } from '../accounts/service.ts';
 import { repoSolutionName } from '../folders/ref.ts';
+import { gitReposBelow } from '../folders/inspect.ts';
 import { FolderError } from '../folders/service.ts';
 import type { SystemItemService } from '../inbox/system-items.ts';
 import { modelRulesOf } from '../settings/settings.ts';
@@ -80,7 +81,7 @@ export function planEnvironment(deps: PlanEnvironmentDeps): PlanEnvironment {
         throw error;
       }
       if (folder.kind === 'repo') return { kind: 'repo' as const, repos: [{ name: repoSolutionName(folder), repoPath: folder.root }] };
-      if (folder.kind !== 'workspace') return { kind: 'plain' as const, repos: [] };
+      if (folder.kind !== 'workspace') return { kind: 'plain' as const, repos: [], root: folder.root, inside: await gitReposBelow(folder.root) };
       const out: PlanRepoRef[] = [];
       for (const name of names ?? source.solutions) {
         try {

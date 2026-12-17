@@ -102,7 +102,7 @@ Tables: `plans` (title, source session, target / base branch, repos, merge mode,
 
 ## A plan
 
-- Made from a session (`sourceSessionId`) whose folder is a git repository (a repo folder, or a workspace's solution repos); with a target branch a plain folder is refused (409 `not-a-repo`); a plan without a target may come from any folder.
+- Made from a session (`sourceSessionId`) whose folder is a git repository (a repo folder, or a workspace's solution repos); with a target branch a plain folder is refused (409 `not-a-repo`; fix 2026-12-17: the text names the folder and the git repos inside it (`gitReposBelow`, 3 levels, at most 20) and says to ask the developer for a router `AGENTS.md` there, which takes effect at once (`docs/folders.md` → *Becoming a workspace or a repo later*), or to plan from the repo's own folder: `plainFolderTargetRefusal`); a plan without a target may come from any folder.
 - **Target branch** optional and any branch (D99 follow-up 2026-10-15; it may equal the base); missing, `null`, empty or `none` = no target. **Base branch** default `dev`. **Repos**: a workspace's solution names (default the session's); a repo folder's one repo. D115: a workspace without any (a session without solutions) makes a plan whose repositories its agent picks per item (*Repositories picked by the plan's agent* below).
 - **Max concurrency** 1–16 (default 3); **usage threshold** 1–100 % (default 85).
 - **Start answers** (`answers`: work type, mode, phase, coordination, notes) default to the source session's; a workspace item's run is a Full start with them (D76-workspace); `notes` are added to every item's brief.

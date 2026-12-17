@@ -1,4 +1,4 @@
-import { lstat, readFile, realpath, stat } from 'node:fs/promises';
+import { lstat, readdir, readFile, realpath, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { FolderCheck, FolderProblem } from '../../core/api.ts';
@@ -37,6 +37,56 @@ async function gitFile(dir: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/**
+ * A saved folder's kind as it is now, cheaply (no workspace scan): `repo` (a git main
+ * checkout), `workspace` (an `AGENTS.md` there), `plain` (neither), `null` when it cannot
+ * be one (a linked worktree / submodule). Used to notice a plain folder that got an
+ * `AGENTS.md` (or a `git init`) after it was saved.
+ */
+export async function currentFolderKind(folder: string): Promise<'repo' | 'workspace' | 'plain' | null> {
+  if (await isMainCheckout(folder)) return 'repo';
+  if (await gitFile(folder)) return null;
+  try {
+    return (await stat(path.join(folder, ROUTER_FILE))).isFile() ? 'workspace' : 'plain';
+  } catch {
+    return 'plain';
+  }
+}
+
+/** Folders never walked when looking for git repositories inside a plain folder. */
+const SKIPPED_DIRS = new Set(['node_modules', 'bin', 'obj', 'dist', 'build']);
+
+/**
+ * The git main checkouts inside `root` (names relative to it, `/`-separated), breadth first,
+ * at most `depth` levels down and `max` results; never into a checkout, a dot folder, a
+ * linked worktree or a symlink. Read-only.
+ */
+export async function gitReposBelow(root: string, depth = 3, max = 20): Promise<string[]> {
+  const found: string[] = [];
+  let level: string[] = [''];
+  for (let d = 0; d < depth && level.length > 0 && found.length < max; d++) {
+    const next: string[] = [];
+    for (const rel of level) {
+      let entries;
+      try {
+        entries = await readdir(path.join(root, rel), { withFileTypes: true });
+      } catch {
+        continue;
+      }
+      for (const entry of entries) {
+        if (!entry.isDirectory() || entry.name.startsWith('.') || SKIPPED_DIRS.has(entry.name)) continue;
+        const child = rel === '' ? entry.name : `${rel}/${entry.name}`;
+        const full = path.join(root, child);
+        if (await isMainCheckout(full)) {
+          if (found.length < max) found.push(child);
+        } else if (!(await gitFile(full))) next.push(child);
+      }
+    }
+    level = next;
+  }
+  return found;
 }
 
 function refused(folder: string, canonicalPath: string | null, exists: boolean, problem: FolderProblem): FolderCheck {
