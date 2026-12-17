@@ -108,7 +108,7 @@ export function MovePlanPanel({
         <FolderPicker machine={machine} machineName={targetName} placement={placement} remembered={preview.remembered} onChange={setPlacement} />
       )}
       {ws.show && ((preview.source.repos ?? []).some((repo) => repo.outside !== true) || (preview.source.leftOut ?? []).length > 0 || (preview.source.skippedWorktrees ?? []).length > 0) ? <CarrySection preview={preview} choice={choice} onChange={onChange} /> : null}
-      {outside.length > 0 ? <OutsideSection rows={outside} targetWorkspace={targetWorkspaceOf(preview)} machine={machine} sourceName={sourceName} targetName={targetName} choice={choice} onChange={onChange} /> : null}
+      {outside.length > 0 ? <OutsideSection rows={outside} preview={preview} targetWorkspace={targetWorkspaceOf(preview)} machine={machine} sourceName={sourceName} targetName={targetName} choice={choice} onChange={onChange} /> : null}
       {stashRows(preview, choice).length > 0 ? <StashSection preview={preview} choice={choice} targetName={targetName} onChange={onChange} /> : null}
       {overwriteRows(preview, choice).length > 0 ? <OverwriteSection preview={preview} choice={choice} targetName={targetName} onChange={onChange} /> : null}
       <div className="v2-mv-repos" data-testid="v2-move-repos">
@@ -519,6 +519,7 @@ function CarrySection({ preview, choice, onChange }: { readonly preview: Takeove
  */
 function OutsideSection({
   rows,
+  preview,
   targetWorkspace,
   machine,
   sourceName,
@@ -527,6 +528,7 @@ function OutsideSection({
   onChange,
 }: {
   readonly rows: readonly OutsideRow[];
+  readonly preview: TakeoverPreview;
   readonly targetWorkspace: string | null;
   readonly machine: string | null;
   readonly sourceName: string;
@@ -546,7 +548,7 @@ function OutsideSection({
       <p className="v2-muted v2-mv-small">Repos the agent works in outside its workspace folder. A carried one keeps working there after the move: the agent gets its folder on {targetName} as an extra folder.</p>
       <ul className="v2-mp-filelist">
         {rows.map((row) => (
-          <OutsideRowView key={row.key} row={row} targetWorkspace={targetWorkspace} machine={machine} sourceName={sourceName} targetName={targetName} choice={choice} onChange={onChange} />
+          <OutsideRowView key={row.key} row={row} preview={preview} targetWorkspace={targetWorkspace} machine={machine} sourceName={sourceName} targetName={targetName} choice={choice} onChange={onChange} />
         ))}
       </ul>
     </div>
@@ -555,6 +557,7 @@ function OutsideSection({
 
 function OutsideRowView({
   row,
+  preview,
   targetWorkspace,
   machine,
   sourceName,
@@ -563,6 +566,7 @@ function OutsideRowView({
   onChange,
 }: {
   readonly row: OutsideRow;
+  readonly preview: TakeoverPreview;
   readonly targetWorkspace: string | null;
   readonly machine: string | null;
   readonly sourceName: string;
@@ -581,8 +585,8 @@ function OutsideRowView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [start.parent]);
   const asked = outsideClonePath(parent, name);
-  const setMode = (mode: OutsideMode): void => onChange(withOutsideMode(choice, row.key, mode, targetWorkspace));
-  const useClonePath = (value: string): void => onChange({ ...withOutsideMode(choice, row.key, 'clone', targetWorkspace), clonePaths: { ...choice.clonePaths, [row.key]: value } });
+  const setMode = (mode: OutsideMode): void => onChange(withOutsideMode(choice, row.key, mode, targetWorkspace, preview));
+  const useClonePath = (value: string): void => onChange({ ...withOutsideMode(choice, row.key, 'clone', targetWorkspace, preview), clonePaths: { ...choice.clonePaths, [row.key]: value } });
   return (
     <li className="v2-mv-repo" data-testid="v2-move-outside-repo" data-key={row.key} data-name={row.name} data-mode={row.mode} data-default={row.defaultCarry ? 'carry' : 'leave'} data-action={row.action ?? 'left-out'}>
       <div className="v2-row v2-mv-repo-head">
@@ -595,6 +599,11 @@ function OutsideRowView({
       <p className="v2-muted v2-mv-small" data-testid="v2-move-outside-default">
         {row.defaultText}
       </p>
+      {row.note !== null ? (
+        <p className="v2-muted v2-mv-small" data-testid="v2-move-outside-note">
+          {row.note}
+        </p>
+      ) : null}
       <Segmented
         label={`${row.name} on ${targetName}`}
         size="s"

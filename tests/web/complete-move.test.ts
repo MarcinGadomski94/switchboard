@@ -149,8 +149,18 @@ describe('D152 · the move dialog', () => {
     const next = { ...p, autoExcluded: p.autoExcluded?.filter((entry) => entry.kind === 'read-only') } as TakeoverPreview;
     const unticked = withRepoCarried(ticked, '/a/api', false, next);
     expect(unticked.includeRepos).toBeUndefined();
-    expect(unticked.excludeRepos).toEqual(['/a/api', '/a/api-wt']);
-    expect(carryRows(next, unticked).find((row) => row.path === '/a/api')).toMatchObject({ carried: false, note: null });
+    expect(unticked.excludeRepos).toBeUndefined();
+    expect(carryRows(next, unticked).filter((row) => row.name === 'api').map((row) => row.carried)).toEqual([false, false]);
+    // One tick brings it back, also before the next preview names it again.
+    for (const shown of [next, p]) {
+      const again = withRepoCarried(unticked, '/a/api', true, shown);
+      expect(again.includeRepos).toEqual(['/a/api', '/a/api-wt']);
+      expect(again.excludeRepos).toBeUndefined();
+      expect(carryRows(shown, again).filter((row) => row.name === 'api').map((row) => row.carried)).toEqual([true, true]);
+    }
+    // The next preview keeps it remembered while it still leaves it out; once the target no longer does, it is carried.
+    expect(choiceAfterPreview(unticked, p).leftOutByDefault).toEqual(['/a/api', '/a/api-wt']);
+    expect(choiceAfterPreview(unticked, next).leftOutByDefault).toBeUndefined();
     // A plain carried row is left out alone.
     expect(withRepoCarried(EMPTY_CHOICE, '/a/web', false, p)).toEqual({ ...EMPTY_CHOICE, excludeRepos: ['/a/web'] });
   });
@@ -229,6 +239,25 @@ describe('D152 follow-up · Outside the workspace', () => {
     expect(withOutsideMode(EMPTY_CHOICE, 'notes', 'clone', 'D:\\code\\ws').placement).toEqual({ roots: ['D:\\code\\ws'], outsideCarry: { notes: true }, repoModes: { notes: 'clone' } });
     // A placement that only says which outside repos travel is kept (not dropped as "no folders").
     expect(withNewWorkspace({ roots: [], outsideCarry: { notes: true } }, null)).toEqual({ roots: [], outsideCarry: { notes: true } });
+  });
+});
+
+describe('D198 · a blocked outside repo', () => {
+  it('shows why it is left out and carries it anyway with includeRepos when the developer picks use or clone', () => {
+    const base = preview({ repos: [{ key: 'tool-repo', name: 'tool-repo', remoteKey: 'example.com/acme/tool', path: '/Users/dev/Personal/tool-repo' }] });
+    const p = {
+      ...base,
+      source: { ...base.source, repos: base.source.repos.map((repo) => ({ ...repo, outside: true, carry: true, evidence: ['edited'] })) },
+      autoExcluded: [{ path: '/Users/dev/Personal/tool-repo', reason: 'the remote cannot be reached', kind: 'blocked' }],
+    } as unknown as TakeoverPreview;
+    expect(outsideRows(p, EMPTY_CHOICE).map((row) => [row.mode, row.note])).toEqual([['leave', "Can't carry: the remote cannot be reached"]]);
+    const used = withOutsideMode(EMPTY_CHOICE, 'tool-repo', 'use', null, p);
+    expect(choiceBody(used)).toEqual({ placement: { roots: [], outsideCarry: { 'tool-repo': true } }, includeRepos: ['/Users/dev/Personal/tool-repo'] });
+    expect(outsideRows(p, used).map((row) => [row.mode, row.note])).toEqual([['use', null]]);
+    const left = withOutsideMode(used, 'tool-repo', 'leave', null, p);
+    expect(left.includeRepos).toBeUndefined();
+    expect(left.excludeRepos).toBeUndefined();
+    expect(outsideRows(p, left)[0]?.mode).toBe('leave');
   });
 });
 
