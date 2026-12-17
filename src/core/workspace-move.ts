@@ -444,6 +444,14 @@ export function excludeReposOf(value: unknown): string[] | undefined | null {
   return [...new Set(value as string[])];
 }
 
+/**
+ * D198: the repos the developer ticked back on although the move would leave them out
+ * by default (`includeRepos`: their source paths); same contract and caps as {@link excludeReposOf}.
+ */
+export function includeReposOf(value: unknown): string[] | undefined | null {
+  return excludeReposOf(value);
+}
+
 /** A {@link WorkspaceFileChoice} from a request body; `undefined` when absent, `null` when malformed. */
 export function workspaceChoiceOf(value: unknown): WorkspaceFileChoice | undefined | null {
   if (value === undefined || value === null) return undefined;

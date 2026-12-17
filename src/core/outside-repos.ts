@@ -1,3 +1,4 @@
+import type { AutoExcluded, RepoResolution, SourceRepo } from './takeover.ts';
 import { joinTargetPath, targetBaseName, targetParent } from './workspace-move.ts';
 
 /**
@@ -100,6 +101,41 @@ export function effectiveExclusions(repos: readonly ExclusionRepo[], exclude: re
     } else out.add(repo.path);
   }
   return [...out];
+}
+
+/**
+ * D198: the repos a move leaves out because the session only read files or ran
+ * commands there (`found` `read` / `commands` without `edited` evidence). Outside
+ * repos have their own default ({@link carriedByDefault}); a path in `include` was ticked back on.
+ */
+export function readOnlyExclusions(repos: readonly SourceRepo[], include: readonly string[] | undefined): AutoExcluded[] {
+  const out: AutoExcluded[] = [];
+  for (const repo of repos) {
+    if (repo.outside === true || include?.includes(repo.path)) continue;
+    if (repo.found !== 'read' && repo.found !== 'commands') continue;
+    if (repo.evidence?.includes('edited')) continue;
+    out.push({ path: repo.path, reason: repo.found === 'read' ? 'only read here' : 'only ran commands here', kind: 'read-only' });
+  }
+  return out;
+}
+
+/** D198: every source row (main checkout and worktrees) of a repo the target blocked, unless the developer ticked it back on (`include`). */
+export function blockedExclusions(repos: readonly SourceRepo[], resolutions: readonly RepoResolution[], include: readonly string[] | undefined): AutoExcluded[] {
+  const out: AutoExcluded[] = [];
+  for (const resolution of resolutions) {
+    if (resolution.action !== 'blocked') continue;
+    for (const repo of repos) {
+      if (repo.key === resolution.key && !include?.includes(repo.path)) out.push({ path: repo.path, reason: resolution.reason ?? resolution.summary, kind: 'blocked' });
+    }
+  }
+  return out;
+}
+
+/** D198: the blocker when every repo is left out, naming the blocked ones and why (a path's last segment is its name). */
+export function leftOutProblem(sourceRepoCount: number, carriedCount: number, auto: readonly AutoExcluded[]): string[] {
+  if (sourceRepoCount === 0 || carriedCount !== 0) return [];
+  const blocked = auto.filter((entry) => entry.kind === 'blocked').map((entry) => `${segments(entry.path).pop() ?? entry.path}: ${entry.reason}`);
+  return [`every repo is left out: tick at least one to carry${blocked.length > 0 ? ` (${blocked.join('; ')})` : ''}`];
 }
 
 /**

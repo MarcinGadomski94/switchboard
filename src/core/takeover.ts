@@ -580,6 +580,15 @@ export function placementToRemember(placement: TargetPlacement, createdRoot: str
   };
 }
 
+/** D198: a repo the move leaves out on its own: it was only read / run commands in (`read-only`), or the target cannot take it (`blocked`). */
+export interface AutoExcluded {
+  /** The repo's source path. */
+  readonly path: string;
+  /** Why, in the dialog's words. */
+  readonly reason: string;
+  readonly kind: 'read-only' | 'blocked';
+}
+
 /** The preview the dialog shows: both sides' view before anything changes. */
 export interface TakeoverPreview {
   readonly source: SourceInspect;
@@ -599,6 +608,8 @@ export interface TakeoverPreview {
    * target's plan, and are not carried. Absent from an older Switchboard.
    */
   readonly excluded?: readonly string[];
+  /** D198: the repos left out on their own (read-only, or blocked on the target), each ticked back on with `includeRepos`. Absent from an older Switchboard. */
+  readonly autoExcluded?: readonly AutoExcluded[];
   /** D158: a **conversation only** preview (the repos are used as they are on the target; the source's work stays there). */
   readonly conversationOnly?: boolean;
 }

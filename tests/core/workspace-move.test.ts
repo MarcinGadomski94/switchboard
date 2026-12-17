@@ -26,6 +26,7 @@ import {
   worksInEvidenceLabel,
   worksInSourceLabel,
   excludeReposOf,
+  includeReposOf,
 } from '../../src/core/workspace-move.ts';
 
 /** D152 (`docs/peers.md` → *A complete move (D152)*): the pure part, Windows targets included. */
@@ -154,5 +155,13 @@ describe('D152: the placement and what is remembered', () => {
     const member = (name: string, state: 'moved' | 'failed' | 'not-moved') => ({ memberId: name, name, machineId: 'x', state, blockers: [], note: null });
     expect(crewMoveSummary({ state: 'failed', members: [member('Dev', 'moved'), member('Tester', 'failed'), member('Writer', 'not-moved')] }, 'PC')).toBe('Tester could not move; moved: Dev (they stay on PC); not moved: Writer.');
     expect(crewMoveSummary({ state: 'done', members: [member('Dev', 'moved')] }, 'PC')).toBe('Moved Dev to PC.');
+  });
+});
+
+describe('includeReposOf', () => {
+  it('reads the repos the developer ticked back on', () => {
+    expect(includeReposOf(['a', 'a'])).toEqual(['a']);
+    expect(includeReposOf(undefined)).toBeUndefined();
+    expect(includeReposOf(3)).toBeNull();
   });
 });

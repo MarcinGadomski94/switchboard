@@ -7,7 +7,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import { solutionOfPath } from '../../src/core/history.ts';
-import { carriedByDefault, effectiveExclusions, isAgentFolderTop, isHiddenSolutionName, isOutsideRoot, outsideCarried, outsideCloneSuggestion } from '../../src/core/outside-repos.ts';
+import type { RepoResolution, SourceRepo } from '../../src/core/takeover.ts';
+import { blockedExclusions, carriedByDefault, effectiveExclusions, leftOutProblem, readOnlyExclusions, isAgentFolderTop, isHiddenSolutionName, isOutsideRoot, outsideCarried, outsideCloneSuggestion } from '../../src/core/outside-repos.ts';
 import { withSolutions, writtenSolution } from '../../src/core/session-solutions.ts';
 import { commandWorkPaths, evidencePaths } from '../../src/core/works-in-evidence.ts';
 import { placementOf, placementToRemember } from '../../src/core/takeover.ts';
@@ -96,5 +97,44 @@ describe('repos outside the workspace root', () => {
       { path: '/x/tool-repo', kind: 'commands', workedIn: true },
       { path: '/x/notes/README.md', kind: 'commands' },
     ]);
+  });
+});
+
+describe('default and blocked exclusions (D198)', () => {
+  const repo = (path: string, extra: Partial<SourceRepo> & { outside?: boolean } = {}): SourceRepo => ({ key: 'api', path, ...extra }) as unknown as SourceRepo;
+  const resolution = (key: string, action: string, reason: string | null = null): RepoResolution => ({ key, action, reason, summary: 'sum' }) as unknown as RepoResolution;
+
+  it('readOnlyExclusions leaves out repos only read in or only run commands in', () => {
+    const repos = [
+      repo('/r', { found: 'read' }),
+      repo('/c', { found: 'commands' }),
+      repo('/e', { found: 'edited' }),
+      repo('/w', { found: 'worktree' }),
+      repo('/x', { found: 'read', evidence: ['edited', 'read'] }),
+      repo('/old'),
+      repo('/inc', { found: 'read' }),
+      repo('/out', { found: 'read', outside: true }),
+    ];
+    expect(readOnlyExclusions(repos, ['/inc'])).toEqual([
+      { path: '/r', reason: 'only read here', kind: 'read-only' },
+      { path: '/c', reason: 'only ran commands here', kind: 'read-only' },
+    ]);
+  });
+
+  it('blockedExclusions names every source row of a blocked repo unless included', () => {
+    const repos = [repo('/main'), repo('/wt'), repo('/other', { key: 'web' })];
+    const blocked = [resolution('api', 'blocked', "PC can't reach api's remote")];
+    expect(blockedExclusions(repos, blocked, undefined).map((entry) => entry.path)).toEqual(['/main', '/wt']);
+    expect(blockedExclusions(repos, blocked, ['/wt'])).toEqual([{ path: '/main', reason: "PC can't reach api's remote", kind: 'blocked' }]);
+    expect(blockedExclusions(repos, [resolution('api', 'use'), resolution('api', 'clone')], undefined)).toEqual([]);
+  });
+
+  it('leftOutProblem explains an empty carry and names the blocked repos', () => {
+    const auto = [{ path: '/x/api', reason: "can't reach api's remote", kind: 'blocked' as const }];
+    const [line] = leftOutProblem(2, 0, auto);
+    expect(line).toContain('every repo is left out');
+    expect(line).toContain("api: can't reach api's remote");
+    expect(leftOutProblem(2, 1, auto)).toEqual([]);
+    expect(leftOutProblem(0, 0, [])).toEqual([]);
   });
 });
