@@ -105,13 +105,14 @@ export function effectiveExclusions(repos: readonly ExclusionRepo[], exclude: re
 
 /**
  * D198: the repos a move leaves out because the session only read files or ran
- * commands there (`found` `read` / `commands` without `edited` evidence). Outside
+ * commands there (`found` `read` / `commands` without `edited` evidence; never a worktree row). Outside
  * repos have their own default ({@link carriedByDefault}); a path in `include` was ticked back on.
  */
 export function readOnlyExclusions(repos: readonly SourceRepo[], include: readonly string[] | undefined): AutoExcluded[] {
   const out: AutoExcluded[] = [];
   for (const repo of repos) {
-    if (repo.outside === true || include?.includes(repo.path)) continue;
+    // A worktree row is evidence of work there: never left out by default.
+    if (repo.outside === true || repo.kind === 'worktree' || include?.includes(repo.path)) continue;
     if (repo.found !== 'read' && repo.found !== 'commands') continue;
     if (repo.evidence?.includes('edited')) continue;
     out.push({ path: repo.path, reason: repo.found === 'read' ? 'only read here' : 'only ran commands here', kind: 'read-only' });

@@ -114,6 +114,8 @@ describe('default and blocked exclusions (D198)', () => {
       repo('/old'),
       repo('/inc', { found: 'read' }),
       repo('/out', { found: 'read', outside: true }),
+      // The spec: worktree evidence stays ticked, also when the agent only read there.
+      repo('/wtr', { found: 'read', kind: 'worktree' }),
     ];
     expect(readOnlyExclusions(repos, ['/inc'])).toEqual([
       { path: '/r', reason: 'only read here', kind: 'read-only' },

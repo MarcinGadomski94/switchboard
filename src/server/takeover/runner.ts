@@ -781,18 +781,21 @@ export function withoutExcluded(source: SourceInspect, exclude: readonly string[
  * `excludeRepos`, outside repos by their default or choice (D152 follow-up), repos the
  * agent only read, and repos the target blocks (the plan is then made once more
  * without them; a repo that re-plan blocks stays a blocker). `includeRepos` ticks a
- * repo back on, never over an explicit `excludeRepos`.
+ * repo back on, never over an explicit `excludeRepos`. The repo the agent runs in
+ * (`placement.runIn`) is never left out by default: its own blocker stays a blocker.
  */
 async function planCarried(target: TakeoverEndpoint, source: SourceInspect, request: TakeoverRequest, placement: TargetPlacement | null | undefined, opId?: string): Promise<{ readonly leavingOut: string[]; readonly carried: SourceInspect; readonly plan: TargetPlan; readonly auto: AutoExcluded[] }> {
   const include = request.includeRepos;
-  const readOnly = readOnlyExclusions(source.repos, include);
+  const runIn = placement?.runIn?.repo;
+  const kept = runIn ? [...(include ?? []), runIn] : include;
+  const readOnly = readOnlyExclusions(source.repos, kept);
   const out = new Set([...effectiveExclusions(source.repos, request.excludeRepos, placement?.outsideCarry), ...readOnly.map((entry) => entry.path)]);
   for (const repoPath of include ?? []) if (!request.excludeRepos?.includes(repoPath)) out.delete(repoPath);
   const planOf = async (carried: SourceInspect): Promise<TargetPlan> =>
     (await target.plan({ source: carried, ...(request.clonePaths ? { clonePaths: request.clonePaths } : {}), ...(placement ? { placement } : {}), ...stashOf(request), ...(opId ? { opId } : {}) })).result;
   let carried = withoutExcluded(source, [...out]);
   let plan = await planOf(carried);
-  const blocked = blockedExclusions(carried.repos, plan.repos, include);
+  const blocked = blockedExclusions(carried.repos, plan.repos, kept);
   if (blocked.length > 0) {
     for (const entry of blocked) out.add(entry.path);
     carried = withoutExcluded(source, [...out]);

@@ -134,4 +134,30 @@ describe('D198: fewer blockers in a move', () => {
     expect(run.error?.message).toContain('every repo is left out');
     expect((await world.a.call('GET', `/api/sessions/${session.id}`)).body as Session).toMatchObject({ movedTo: null });
   });
+
+  it('the repo the agent runs in is never left out: only read, it is carried; blocked, its own blocker stays', async () => {
+    const session = await startWorkspaceSession(world.a, world.folders.a.workspace as string, 'ws-run-in', ['front']);
+    const read = JSON.stringify({ file_path: path.join(world.paths.a.back, 'README.md') });
+    const sent = await world.a.call('POST', `/api/sessions/${session.id}/messages`, { text: `Look. [fake:tool Read ${read}]` });
+    expect(sent.status, JSON.stringify(sent.body)).toBeLessThan(300);
+    await settle(world.a, session.id);
+    await waitFor('back to count', async () => {
+      const now = (await world.a.call('GET', `/api/sessions/${session.id}/works-in`)).body as SessionWorksIn;
+      return now.repos.some((repo) => repo.name === 'back') ? now : null;
+    }, 30_000);
+    const base = { sessionId: session.id, targetMachine: world.bId, placement: { roots: [world.paths.b.workspace], runIn: { repo: world.paths.a.back } } };
+
+    const readOnly = await preview(base);
+    expect(readOnly.autoExcluded).toEqual([]);
+    expect(readOnly.target.repos.map((repo) => repo.name).sort()).toEqual(['back', 'front']);
+
+    await breakRemote('back');
+    const blocked = await preview(base);
+    expect(blocked.ok).toBe(false);
+    expect(blocked.autoExcluded).toEqual([]);
+    expect(blocked.blockers.some((line) => line.includes("can't reach back's remote")), JSON.stringify(blocked.blockers)).toBe(true);
+    const run = await runOn(base);
+    expect(run).toMatchObject({ state: 'failed', error: { step: 'checks' } });
+    expect(run.error?.message).toContain("can't reach back's remote");
+  });
 });

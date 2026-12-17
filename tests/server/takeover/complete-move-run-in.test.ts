@@ -127,8 +127,7 @@ describe('D157 + D152 run-in: a diverged checkout of the outside repo the agent 
 
     // "Use a folder there" for gamma (the default), gamma is where it runs, the mac's workspace chosen as before.
     const placement = { roots: [world2.paths.b.workspace], runIn: { repo: gamma }, outsideCarry: { gamma: true } };
-    // D198: ticked, so the diverged repo is a blocker to confirm rather than left out.
-    const base = { sessionId: session.id, targetMachine: world2.bId, placement, includeRepos: [gamma] };
+    const base = { sessionId: session.id, targetMachine: world2.bId, placement };
     const blocked = (await world2.a.call('POST', '/api/takeover/preview', base)).body as TakeoverPreview;
     expect(blocked.ok).toBe(false);
     expect(blocked.blockers.join('\n')).toContain('Overwrite them on mac-laptop (keep a backup branch)');
