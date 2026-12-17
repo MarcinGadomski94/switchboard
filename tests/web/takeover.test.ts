@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Session, SessionEvent } from '../../src/core/api.ts';
 import type { RepoResolution, TakeoverPreview, TakeoverRun } from '../../src/core/takeover.ts';
 import { TAKEOVER_STEPS, TAKEOVER_STEP_LABELS } from '../../src/core/takeover.ts';
-import { canStart, clonePathsOf, dialogTitle, directionOf, moveLabel, offersTakeover, repoRows, runHeadline, stepMark, withRepoPath, withRoot, withoutRoot, workLine } from '../../src/web/takeover/takeover.ts';
+import { canStart, clonePathsOf, dialogTitle, directionOf, leftOutLines, moveLabel, offersTakeover, repoRows, runHeadline, stepMark, withRepoPath, withRoot, withoutRoot, workLine } from '../../src/web/takeover/takeover.ts';
 import { chatItems } from '../../src/web/views/session/chat.ts';
 
 /** D65 (web): who offers a take-over, the dialog's labels and Start rule, how a run reads, and the chat's two dividers. */
@@ -163,5 +163,20 @@ describe('D110 (web): the target folders and the repo table', () => {
     expect(withRepoPath({ roots: [], repoPaths: { app: '/x/app' } }, 'app', '')).toBeNull();
     // Only the explicit pick keeps a placement with no folders alive: removing the last folder keeps the picks.
     expect(withoutRoot({ roots: ['/a'], repoPaths: { app: '/x' } }, '/a')).toEqual({ roots: [], repoPaths: { app: '/x' } });
+  });
+});
+
+describe('D198 · the classic dialogs list the repos left out by default', () => {
+  it('names each with why (only read, or what blocks it); none without autoExcluded', () => {
+    const p = {
+      ...preview(),
+      source: { ...preview().source, repos: [{ key: 'api', name: 'api', path: '/a/api' }, { key: 'docs', name: 'docs', path: '/a/docs' }] },
+      autoExcluded: [
+        { path: '/a/docs', reason: 'only read here', kind: 'read-only' },
+        { path: '/a/api', reason: "can't reach api's remote", kind: 'blocked' },
+      ],
+    } as unknown as TakeoverPreview;
+    expect(leftOutLines(p)).toEqual(['Left out: docs — Only read here', "Left out: api — Can't carry: can't reach api's remote"]);
+    expect(leftOutLines(preview())).toEqual([]);
   });
 });

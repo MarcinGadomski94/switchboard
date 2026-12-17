@@ -238,6 +238,8 @@ interface RunState {
   overwrites: MoveOverwrite[];
   /** D156: the source's clean-up after the move (`null`: not asked for, or not yet). */
   sourceCleanup: SourceCleanupReport | null;
+  /** D198: the repos the move left out by default (only read, or blocked on the target). */
+  auto: AutoExcluded[];
   /** D154: who started it and between which machines (the moves list). */
   meta: TakeoverRunMeta;
 }
@@ -369,6 +371,7 @@ export class TakeoverRunner {
       stashes: [],
       overwrites: [],
       sourceCleanup: null,
+      auto: [],
       meta: { request, sourceMachineId: ends.source.machineId ?? selfId, targetMachineId: ends.target.machineId ?? selfId, rawSessionId: ends.rawSessionId, title: null, startedAt: new Date().toISOString(), endedAt: null },
     };
     this.#runs.set(run.id, run);
@@ -465,6 +468,7 @@ export class TakeoverRunner {
       } else {
         const planned = await planCarried(target, inspected, request, request.placement, opId);
         ({ leavingOut, carried: sourceInfo, plan } = planned);
+        run.auto = planned.auto;
         leftOut = leftOutProblem(inspected.repos.length, sourceInfo.repos.length, planned.auto);
       }
       const blockers = asIs ? [...conversationOnlyBlockers(sourceInfo), ...plan.blockers] : [...sourceInfo.blockers, ...plan.blockers, ...leftOut];
@@ -698,6 +702,8 @@ export class TakeoverRunner {
       ...(failedAt !== null ? { failedAt, reason: moveLogReason(run.error?.message ?? 'failed'), rolledBack: run.rolledBack } : {}),
       ...(run.rollbackNotes.length > 0 ? { rollbackNotes: run.rollbackNotes.map(moveLogReason) } : {}),
       leftovers: run.leftovers.map((entry) => `${entry.repoPath} ${entry.branch}`),
+      // D198: known only after the plan, so here rather than on the start line.
+      ...(run.auto.length > 0 ? { autoExcluded: run.auto.length, blocked: run.auto.filter((entry) => entry.kind === 'blocked').length } : {}),
       ...(run.stashes.length > 0 ? { stashes: run.stashes.map((stash) => stash.path) } : {}),
       ...(run.overwrites.length > 0 ? { overwrites: run.overwrites.map((entry) => moveLogReason(overwriteNote(entry))) } : {}),
       ...(run.result ? { session: run.result.sessionId } : {}),
@@ -783,19 +789,22 @@ export function withoutExcluded(source: SourceInspect, exclude: readonly string[
  * without them; a repo that re-plan blocks stays a blocker). `includeRepos` ticks a
  * repo back on, never over an explicit `excludeRepos`. The repo the agent runs in
  * (`placement.runIn`) is never left out by default: its own blocker stays a blocker.
+ * The read-only and blocked defaults apply to workspace agents only (the ones with a
+ * carry list to tick a repo back); a repo or worktree agent keeps its repo and choices.
  */
 async function planCarried(target: TakeoverEndpoint, source: SourceInspect, request: TakeoverRequest, placement: TargetPlacement | null | undefined, opId?: string): Promise<{ readonly leavingOut: string[]; readonly carried: SourceInspect; readonly plan: TargetPlan; readonly auto: AutoExcluded[] }> {
   const include = request.includeRepos;
   const runIn = placement?.runIn?.repo;
   const kept = runIn ? [...(include ?? []), runIn] : include;
-  const readOnly = readOnlyExclusions(source.repos, kept);
+  const workspace = source.folder?.kind === 'workspace';
+  const readOnly = workspace ? readOnlyExclusions(source.repos, kept) : [];
   const out = new Set([...effectiveExclusions(source.repos, request.excludeRepos, placement?.outsideCarry), ...readOnly.map((entry) => entry.path)]);
   for (const repoPath of include ?? []) if (!request.excludeRepos?.includes(repoPath)) out.delete(repoPath);
   const planOf = async (carried: SourceInspect): Promise<TargetPlan> =>
     (await target.plan({ source: carried, ...(request.clonePaths ? { clonePaths: request.clonePaths } : {}), ...(placement ? { placement } : {}), ...stashOf(request), ...(opId ? { opId } : {}) })).result;
   let carried = withoutExcluded(source, [...out]);
   let plan = await planOf(carried);
-  const blocked = blockedExclusions(carried.repos, plan.repos, kept);
+  const blocked = workspace ? blockedExclusions(carried.repos, plan.repos, kept) : [];
   if (blocked.length > 0) {
     for (const entry of blocked) out.add(entry.path);
     carried = withoutExcluded(source, [...out]);

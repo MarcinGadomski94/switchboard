@@ -78,6 +78,10 @@ describe('D198: fewer blockers in a move', () => {
     expect(run.state).toBe('done');
     expect(await readFile(path.join(world.paths.b.front, 'front-work.txt'), 'utf8')).toBe('work in front\n');
     expect(await stat(path.join(world.paths.b.back, 'back-work.txt')).catch(() => null)).toBeNull();
+    // The move log's outcome line counts what was left out by default.
+    const outcome = await waitFor('the outcome in the move log', async () =>
+      world.a.server.output().split('\n').filter((line) => line.startsWith('{') && line.includes('"msg":"move: ') && line.includes(run.id) && line.includes('"step":"outcome"'))[0] ?? null);
+    expect(JSON.parse(outcome)).toMatchObject({ autoExcluded: 1, blocked: 1 });
     // The next tests start from clean checkouts.
     await world.git(world.paths.b.front, 'clean', '-fdq');
     await world.git(world.paths.a.back, 'clean', '-fdq');

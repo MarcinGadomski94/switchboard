@@ -163,6 +163,18 @@ export interface RepoRow {
   readonly cloneTo: string | null;
 }
 
+/**
+ * D198: the classic dialogs' "Left out" list (no override there: the v2 dialog's carry
+ * list ticks a repo back): each repo the move leaves out by default, with why.
+ */
+export function leftOutLines(preview: TakeoverPreview): string[] {
+  return (preview.autoExcluded ?? []).map((entry) => {
+    const name = preview.source.repos?.find((repo) => repo.path === entry.path)?.name ?? entry.path;
+    const why = entry.kind === 'blocked' ? `Can't carry: ${entry.reason}` : `${entry.reason.charAt(0).toUpperCase()}${entry.reason.slice(1)}`;
+    return `Left out: ${name} — ${why}`;
+  });
+}
+
 /** The table's rows: the plan's resolutions, with the verification when target folders were chosen. */
 export function repoRows(preview: TakeoverPreview): RepoRow[] {
   const checks = preview.target.verification?.repos ?? null;

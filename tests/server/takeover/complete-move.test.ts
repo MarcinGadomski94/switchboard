@@ -241,7 +241,7 @@ describe('D152: which repos an agent works in, from its history', () => {
     expect(unticked.target.repos).toEqual([]);
     expect(unticked.excluded).toEqual([front]);
     expect(unticked.autoExcluded).toEqual([{ path: front, reason: 'only ran commands here', kind: 'read-only' }]);
-    expect(unticked.blockers).toContain('every repo is left out: tick at least one to carry');
+    expect(unticked.blockers).toContain('every repo is left out: tick at least one to carry, or move only the conversation (Conversation only)');
     // … ticked, the plan includes it …
     const planned = await preview({ sessionId: session.id, targetMachine: world.bId, placement: null, includeRepos: [front] });
     expect(planned.target.repos.map((repo) => repo.name)).toEqual(['front']);
@@ -250,7 +250,7 @@ describe('D152: which repos an agent works in, from its history', () => {
     const left = await preview({ sessionId: session.id, targetMachine: world.bId, placement: null, includeRepos: [front], excludeRepos: [repos[0]?.path] });
     expect(left.target.repos).toEqual([]);
     expect(left.excluded).toEqual([repos[0]?.path]);
-    expect(left.blockers).toContain('every repo is left out: tick at least one to carry');
+    expect(left.blockers).toContain('every repo is left out: tick at least one to carry, or move only the conversation (Conversation only)');
     const bad = await world.a.call('POST', '/api/takeover/preview', { sessionId: session.id, targetMachine: world.bId, excludeRepos: 'front' });
     expect(bad.status).toBe(422);
   });

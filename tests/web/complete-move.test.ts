@@ -20,6 +20,7 @@ import {
   withOverwrite,
   withRepoCarried,
   withRepoMode,
+  withStash,
   workspaceView,
   worksInLine,
 } from '../../src/web/takeover/complete-move.ts';
@@ -145,12 +146,17 @@ describe('D152 · the move dialog', () => {
       [true, null],
       [true, null],
     ]);
-    // The next preview no longer names it (ticked); unticking leaves both rows out again.
-    const next = { ...p, autoExcluded: p.autoExcluded?.filter((entry) => entry.kind === 'read-only') } as TakeoverPreview;
-    const unticked = withRepoCarried(ticked, '/a/api', false, next);
+    // Unticked before the next preview: back to the default (both rows left out again).
+    const unticked = withRepoCarried(ticked, '/a/api', false, p);
     expect(unticked.includeRepos).toBeUndefined();
     expect(unticked.excludeRepos).toBeUndefined();
-    expect(carryRows(next, unticked).filter((row) => row.name === 'api').map((row) => row.carried)).toEqual([false, false]);
+    expect(carryRows(p, unticked).filter((row) => row.name === 'api').map((row) => row.carried)).toEqual([false, false]);
+    // The next preview no longer names it (ticked): unticking it is the developer's choice (excludeRepos), for that row alone.
+    const next = { ...p, autoExcluded: p.autoExcluded?.filter((entry) => entry.kind === 'read-only') } as TakeoverPreview;
+    const chosen = withRepoCarried(ticked, '/a/api', false, next);
+    expect(chosen.excludeRepos).toEqual(['/a/api']);
+    expect(chosen.includeRepos).toEqual(['/a/api-wt']);
+    expect(carryRows(next, chosen).filter((row) => row.name === 'api').map((row) => row.carried)).toEqual([false, true]);
     // One tick brings it back, also before the next preview names it again.
     for (const shown of [next, p]) {
       const again = withRepoCarried(unticked, '/a/api', true, shown);
@@ -163,6 +169,27 @@ describe('D152 · the move dialog', () => {
     expect(choiceAfterPreview(unticked, next).leftOutByDefault).toBeUndefined();
     // A plain carried row is left out alone.
     expect(withRepoCarried(EMPTY_CHOICE, '/a/web', false, p)).toEqual({ ...EMPTY_CHOICE, excludeRepos: ['/a/web'] });
+  });
+
+  it('D198: blocked, ticked, stash confirmed, no longer blocked, unticked: excludeRepos has it, so the stash never runs on it', () => {
+    const repos = [
+      { key: 'web', name: 'web-front', remoteKey: 'example.com/acme/web', path: '/a/web', found: 'edited', evidence: ['edited'] },
+      { key: 'api', name: 'api', remoteKey: 'example.com/acme/api', path: '/a/api', found: 'edited', evidence: ['edited'] },
+    ];
+    const base = preview({ repos });
+    const blocked = {
+      ...base,
+      target: { ...base.target, repos: [{ key: 'web', name: 'web-front' }] },
+      autoExcluded: [{ path: '/a/api', reason: 'has uncommitted changes on the target', kind: 'blocked' }],
+    } as unknown as TakeoverPreview;
+    const ticked = withRepoCarried(EMPTY_CHOICE, '/a/api', true, blocked);
+    const stashed = withStash(ticked, 'C:\code\api', true);
+    const clear = { ...blocked, target: { ...blocked.target, repos: repos.map((repo) => ({ key: repo.key, name: repo.name })) }, autoExcluded: [] } as unknown as TakeoverPreview;
+    const after = choiceAfterPreview(stashed, clear);
+    const unticked = withRepoCarried(after, '/a/api', false, clear);
+    expect(choiceBody(unticked)).toMatchObject({ excludeRepos: ['/a/api'] });
+    expect(choiceBody(unticked).includeRepos).toBeUndefined();
+    expect(carryRows(clear, unticked).find((row) => row.path === '/a/api')?.carried).toBe(false);
   });
 
   it('switches a repo between use and clone', () => {
@@ -254,15 +281,24 @@ describe('D198 · a blocked outside repo', () => {
     const used = withOutsideMode(EMPTY_CHOICE, 'tool-repo', 'use', null, p);
     expect(choiceBody(used)).toEqual({ placement: { roots: [], outsideCarry: { 'tool-repo': true } }, includeRepos: ['/Users/dev/Personal/tool-repo'] });
     expect(outsideRows(p, used).map((row) => [row.mode, row.note])).toEqual([['use', null]]);
-    // The preview after "use" no longer names it (carried anyway); leaving it goes back to the default.
+    // Left before the next preview: back to the default.
+    const early = withOutsideMode(used, 'tool-repo', 'leave', null, p);
+    expect(early.includeRepos).toBeUndefined();
+    expect(early.excludeRepos).toBeUndefined();
+    expect(early.placement?.outsideCarry).toBeUndefined();
+    // The preview after "use" no longer names it (carried anyway): leaving it is the developer's choice (excludeRepos).
     const carriedPreview = { ...p, autoExcluded: [] } as TakeoverPreview;
     const left = withOutsideMode(used, 'tool-repo', 'leave', null, carriedPreview);
     expect(left.includeRepos).toBeUndefined();
-    expect(left.excludeRepos).toBeUndefined();
-    expect(left.placement?.outsideCarry).toBeUndefined();
+    expect(left.excludeRepos).toEqual(['/Users/dev/Personal/tool-repo']);
+    expect(left.placement?.outsideCarry).toEqual({ 'tool-repo': false });
     expect(outsideRows(carriedPreview, left)[0]?.mode).toBe('leave');
-    // The server's next answer names it again; one "use" carries it.
-    const afterLeave = choiceAfterPreview(left, { ...p, placement: left.placement } as TakeoverPreview);
+    // "use" again undoes it.
+    const reused = withOutsideMode(left, 'tool-repo', 'use', null, carriedPreview);
+    expect(reused.excludeRepos).toBeUndefined();
+    expect(outsideRows(carriedPreview, reused)[0]?.mode).toBe('use');
+    // Back to the default, the server's next answer names it again; one "use" carries it.
+    const afterLeave = choiceAfterPreview(early, { ...p, placement: early.placement } as TakeoverPreview);
     const back = withOutsideMode(afterLeave, 'tool-repo', 'use', null, p);
     expect(back.includeRepos).toEqual(['/Users/dev/Personal/tool-repo']);
     expect(back.leftOutByDefault).toBeUndefined();

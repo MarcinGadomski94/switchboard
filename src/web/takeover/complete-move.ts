@@ -87,11 +87,14 @@ export function withoutConversationOnly(choice: MoveChoice): MoveChoice {
 /**
  * D152 follow-up 2026-11-05: the choice with the repo at source `path` carried (`on`) or left out.
  * D198: a repo the defaults leave out ({@link defaultOutPaths}) is ticked back on with
- * `includeRepos` and unticked back to the default (never `excludeRepos`); such a repo's
- * rows (its main checkout and worktrees, one plan key) are ticked and unticked together.
+ * `includeRepos` and unticked back to the default; such a repo's rows (its main checkout
+ * and worktrees, one plan key) are ticked and unticked together. Unticking a ticked repo
+ * the preview no longer leaves out writes `excludeRepos` for that row alone, like any
+ * carried row ({@link explicitOut}).
  */
 export function withRepoCarried(choice: MoveChoice, path: string, on: boolean, preview?: TakeoverPreview): MoveChoice {
   const defaultOut = defaultOutPaths(choice, preview);
+  if (!on && explicitOut(choice, preview, [path]).length > 0) return withExcluded(choice, [path]);
   if (defaultOut.has(path)) {
     const rows = preview?.source.repos ?? [];
     const key = rows.find((repo) => repo.path === path)?.key;
@@ -107,6 +110,31 @@ export function withRepoCarried(choice: MoveChoice, path: string, on: boolean, p
 /** D198: the source paths the defaults leave out: named by the preview, remembered from an earlier one, or ticked back on. */
 function defaultOutPaths(choice: MoveChoice, preview: TakeoverPreview | undefined): Set<string> {
   return new Set([...(preview?.autoExcluded ?? []).map((entry) => entry.path), ...(choice.leftOutByDefault ?? []), ...(choice.includeRepos ?? [])]);
+}
+
+/**
+ * D198: of `paths`, the ticked ones (`includeRepos`) the preview no longer leaves out by
+ * default: unticking them is the developer's explicit choice (`excludeRepos`), so a stash,
+ * overwrite or checkout pick confirmed while they were ticked never runs on them.
+ */
+function explicitOut(choice: MoveChoice, preview: TakeoverPreview | undefined, paths: readonly string[]): string[] {
+  const named = new Set((preview?.autoExcluded ?? []).map((entry) => entry.path));
+  return paths.filter((entry) => (choice.includeRepos ?? []).includes(entry) && !named.has(entry));
+}
+
+/** D198: `paths` left out by the developer's choice (`excludeRepos`), no longer ticked back on. */
+function withExcluded(choice: MoveChoice, paths: readonly string[]): MoveChoice {
+  const included = (choice.includeRepos ?? []).filter((entry) => !paths.includes(entry));
+  const excluded = [...new Set([...(choice.excludeRepos ?? []), ...paths])];
+  const { includeRepos: _include, excludeRepos: _exclude, ...rest } = choice;
+  return { ...rest, excludeRepos: excluded, ...(included.length > 0 ? { includeRepos: included } : {}) };
+}
+
+/** D198: `choice` without `paths` in `excludeRepos`. */
+function withoutExcludedPaths(choice: MoveChoice, paths: readonly string[]): MoveChoice {
+  const excluded = (choice.excludeRepos ?? []).filter((entry) => !paths.includes(entry));
+  const { excludeRepos: _exclude, ...rest } = choice;
+  return excluded.length > 0 ? { ...rest, excludeRepos: excluded } : rest;
 }
 
 /** D198: `paths` (left out by default) ticked back on (`includeRepos`) or back to the default, remembered so the dialog shows it before the next preview. */
@@ -525,15 +553,19 @@ export function targetWorkspaceOf(preview: TakeoverPreview): string | null {
  */
 export function withOutsideMode(choice: MoveChoice, key: string, mode: OutsideMode, targetWorkspace: string | null = null, preview?: TakeoverPreview): MoveChoice {
   const defaultOut = defaultOutPaths(choice, preview);
-  const paths = (preview?.source.repos ?? []).filter((repo) => repo.outside === true && repo.key === key && defaultOut.has(repo.path)).map((repo) => repo.path);
-  const base = mode === 'leave' ? (choice.placement ?? { roots: [] }) : withTargetWorkspace(choice.placement, targetWorkspace);
+  const rows = (preview?.source.repos ?? []).filter((repo) => repo.outside === true && repo.key === key).map((repo) => repo.path);
+  // D198: leaving a ticked repo the preview no longer leaves out is explicit (written `false` and `excludeRepos`); using or cloning it undoes that.
+  const explicit = mode === 'leave' ? explicitOut(choice, preview, rows.filter((entry) => defaultOut.has(entry))) : [];
+  const paths = rows.filter((entry) => defaultOut.has(entry) && !explicit.includes(entry));
+  const start = explicit.length > 0 ? withExcluded(choice, explicit) : mode === 'leave' ? choice : withoutExcludedPaths(choice, rows);
+  const base = mode === 'leave' ? (start.placement ?? { roots: [] }) : withTargetWorkspace(start.placement, targetWorkspace);
   const carry: Record<string, boolean> = { ...(base.outsideCarry ?? {}), [key]: mode !== 'leave' };
   // D198: leaving a repo the defaults leave out goes back to the default (a written `false` would hide it from the next preview's reasons).
-  if (mode === 'leave' && paths.length > 0) delete carry[key];
+  if (mode === 'leave' && paths.length > 0 && explicit.length === 0) delete carry[key];
   const { outsideCarry: _carry, ...plain } = base;
   const withCarry: TargetPlacement = { ...plain, roots: [...base.roots], ...(Object.keys(carry).length > 0 ? { outsideCarry: carry } : {}) };
   const placement = mode === 'leave' ? withCarry : withRepoMode(withCarry, key, mode);
-  return paths.length > 0 ? withDefaultOut({ ...choice, placement }, paths, mode !== 'leave') : { ...choice, placement };
+  return paths.length > 0 ? withDefaultOut({ ...start, placement }, paths, mode !== 'leave') : { ...start, placement };
 }
 
 /** D152 follow-up: the outside repo's clone folder from a parent folder on the target and a name (shown before Move), or why not yet. */

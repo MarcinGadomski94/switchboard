@@ -136,7 +136,7 @@ export function blockedExclusions(repos: readonly SourceRepo[], resolutions: rea
 export function leftOutProblem(sourceRepoCount: number, carriedCount: number, auto: readonly AutoExcluded[]): string[] {
   if (sourceRepoCount === 0 || carriedCount !== 0) return [];
   const blocked = auto.filter((entry) => entry.kind === 'blocked').map((entry) => `${segments(entry.path).pop() ?? entry.path}: ${entry.reason}`);
-  return [`every repo is left out: tick at least one to carry${blocked.length > 0 ? ` (${blocked.join('; ')})` : ''}`];
+  return [`every repo is left out: tick at least one to carry, or move only the conversation (Conversation only)${blocked.length > 0 ? ` (${blocked.join('; ')})` : ''}`];
 }
 
 /**

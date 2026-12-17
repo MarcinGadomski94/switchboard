@@ -134,8 +134,8 @@ describe('default and blocked exclusions (D198)', () => {
   it('leftOutProblem explains an empty carry and names the blocked repos', () => {
     const auto = [{ path: '/x/api', reason: "can't reach api's remote", kind: 'blocked' as const }];
     const [line] = leftOutProblem(2, 0, auto);
-    expect(line).toContain('every repo is left out');
-    expect(line).toContain("api: can't reach api's remote");
+    expect(line).toBe("every repo is left out: tick at least one to carry, or move only the conversation (Conversation only) (api: can't reach api's remote)");
+    expect(leftOutProblem(1, 0, [])).toEqual(['every repo is left out: tick at least one to carry, or move only the conversation (Conversation only)']);
     expect(leftOutProblem(2, 1, auto)).toEqual([]);
     expect(leftOutProblem(0, 0, [])).toEqual([]);
   });

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ApiError, api } from '../api/client.ts';
 import { FolderBrowserList } from '../folders/FolderTag.tsx';
 import type { TakeoverPreview, TargetDirListing, TargetPlacement } from '../../core/takeover.ts';
-import { type RepoRow, repoRows, withRoot, withoutRoot } from './takeover.ts';
+import { type RepoRow, leftOutLines, repoRows, withRoot, withoutRoot } from './takeover.ts';
 import './takeover.css';
 
 /**
@@ -255,6 +255,11 @@ export function RepoTable({
     <div className="sb-takeover-repos" data-testid="takeover-repos">
       {repoRows(preview).map((row) => (
         <RepoRowView key={row.key} row={row} sourceName={sourceName} targetName={targetName} clonePath={clonePaths[row.key]} onClonePath={onClonePath} onCloneDone={onCloneDone} onPick={onPick} />
+      ))}
+      {leftOutLines(preview).map((line) => (
+        <div key={line} className="sb-takeover-note" data-testid="takeover-left-out">
+          {line}
+        </div>
       ))}
     </div>
   );
