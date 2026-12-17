@@ -167,7 +167,7 @@ export const PLAN_TITLE_MAX = 120;
 /** A plan's notes (rules every step's agent gets): a technical ceiling like a step's brief (2026-12-09, was 4,000). */
 export const PLAN_NOTES_MAX = 1_000_000;
 /** The most items one plan holds. */
-export const PLAN_ITEMS_MAX = 100;
+export const PLAN_ITEMS_MAX = 1_000;
 
 /**
  * Branches agents merge into only with the developer's acknowledgement (D99 safeguard; D99

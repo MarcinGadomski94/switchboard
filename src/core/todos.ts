@@ -50,7 +50,7 @@ export const TODO_NO_PLAN = 'No plan';
 export const TODO_ESTIMATE_MAX = 10_080;
 
 /** The most items one session keeps (open and done together): a runaway agent stops here. */
-export const TODO_MAX_PER_SESSION = 200;
+export const TODO_MAX_PER_SESSION = 2_000;
 
 /** The MCP server name every Switchboard-started session gets (its tools are `mcp__switchboard__todo_*` in Claude Code). */
 export const AGENT_MCP_SERVER = 'switchboard';

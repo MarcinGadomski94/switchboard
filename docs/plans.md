@@ -119,7 +119,7 @@ The plan's time left (`estimatedMinutesLeft`) is the agents' work as Switchboard
 
 ## Items and dependencies
 
-- An item is an existing todo of the source session (`todoId`), or a new todo added to its list (`todo: { title, description, plan, priority, estimateMinutes }`). A done todo cannot be planned. At most 100 items.
+- An item is an existing todo of the source session (`todoId`), or a new todo added to its list (`todo: { title, description, plan, priority, estimateMinutes }`). A done todo cannot be planned. At most 1,000 items (2026-12-17, was 100; a session keeps at most 2,000 todos, was 200).
 - Optional ticket **key** (`PROJ-123`): the run branch becomes `PROJ-123-<slug>` (else `todo/<slug>`, D76's form; `-2`, `-3`, … when taken).
 - **Hold** (agents-with-holds: the developer merges this one), **solutions** (a subset of the plan's repos; empty = all of them; D115: in a plan whose repositories are picked per item, the workspace's writable solutions it works in, and empty = not picked yet), **after** (ids or keys it runs after).
 - A dependency that would close a **cycle** is refused (409 `cycle`, naming the loop).
@@ -376,7 +376,7 @@ A plan can be made from a Jira epic: its child issues become the items, their "b
 
 1. **Import from Jira…** (the Plans page mounts `ImportJiraDialog`): paste an epic key (`PROJ-10`) or its link (`…/browse/PROJ-10`, `…?selectedIssue=PROJ-10`).
 2. **Preview** reads, and creates nothing:
-   - the epic (`GET /rest/api/3/issue/{key}`) and its children (`GET /rest/api/3/search/jql`, `parent = PROJ-10`, at most 100; more are reported as cut);
+   - the epic (`GET /rest/api/3/issue/{key}`) and its children (`GET /rest/api/3/search/jql`, `parent = PROJ-10`, at most 1,000 (2026-12-17, was 100); more are reported as cut);
    - per child: summary, description, acceptance criteria, components, status, assignee, original estimate. Acceptance criteria come from a custom field named "Acceptance criteria" (found through `GET /rest/api/3/field`, any case) or else from a description section with that heading (an ADF heading, or a line "Acceptance criteria:"; the section runs to the next heading of the same or a higher level);
    - **dependencies**: every `Blocks` link between two children ("PROJ-12 waits on PROJ-11"); both sides of a link are read and deduplicated; other link types are ignored. Jira's documented shape (2026-11-23; D117 had read it the other way round): with the type `{ name: "Blocks", inward: "is blocked by", outward: "blocks" }`, issue X whose Jira page says "X blocks Y" has `{ outwardIssue: Y }`, and Y ("Y is blocked by X") has `{ inwardIssue: X }`: both mean "Y waits on X". So on issue I, `outwardIssue: O` = O waits on I, and `inwardIssue: N` = I waits on N (`blocksLinks` in `src/core/plans-jira.ts`);
    - **outside links**: a `Blocks` link to an issue outside the epic is a note ("PROJ-15 waits on PROJ-99 (outside the epic)"), never a dependency;
