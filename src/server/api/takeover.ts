@@ -6,7 +6,7 @@ import { TakeoverGitError } from '../takeover/git.ts';
 import { TakeoverError } from '../takeover/service.ts';
 import { SourceCleanupError } from '../takeover/source-cleanup.ts';
 import { placementOf } from '../../core/takeover.ts';
-import { excludeReposOf, workspaceChoiceOf } from '../../core/workspace-move.ts';
+import { excludeReposOf, includeReposOf, workspaceChoiceOf } from '../../core/workspace-move.ts';
 import { stashTargetsOf } from '../../core/move-worktrees.ts';
 import { overwriteTargetsOf } from '../../core/move-overwrite.ts';
 import { cleanupSourceOf } from '../../core/source-cleanup.ts';
@@ -85,13 +85,16 @@ export async function registerTakeoverRoutes(app: FastifyInstance, context: ApiC
     if (workspaceFiles === null) return invalid(reply, 'workspaceFiles', 'workspaceFiles must be { copy: string[], confirmSecrets?: boolean }');
     const excludeRepos = excludeReposOf(body['excludeRepos']);
     if (excludeRepos === null) return invalid(reply, 'excludeRepos', 'excludeRepos must be a list of repo paths');
+    // D198: the repos ticked back on although the move would leave them out by default.
+    const includeRepos = includeReposOf(body['includeRepos']);
+    if (includeRepos === null) return invalid(reply, 'includeRepos', 'includeRepos must be a list of repo paths');
     const stashTargets = stashTargetsOf(body['stashTargets']);
     if (stashTargets === null) return invalid(reply, 'stashTargets', 'stashTargets must be a list of checkout paths on the target');
     const overwriteTargets = overwriteTargetsOf(body['overwriteTargets']);
     if (overwriteTargets === null) return invalid(reply, 'overwriteTargets', 'overwriteTargets must be a list of checkout paths on the target');
     // D110: `placement: null` = the target's saved folders (the remembered folders are not used).
     // D158: `conversationOnly: true` moves only the conversation (the repos are used as they are on the target).
-    return { sessionId, targetMachine, ...(body['conversationOnly'] === true ? { conversationOnly: true } : {}), ...(cleanupSourceOf(body['cleanupSource']) ? { cleanupSource: true } : {}), ...(excludeRepos && excludeRepos.length > 0 ? { excludeRepos } : {}), ...(stashTargets && stashTargets.length > 0 ? { stashTargets } : {}), ...(overwriteTargets && overwriteTargets.length > 0 ? { overwriteTargets } : {}), ...(clonePaths ? { clonePaths } : {}), ...(placement ? { placement } : {}), ...(body['placement'] === null ? { savedFolders: true } : {}), ...(workspaceFiles ? { workspaceFiles } : {}), confirmStopTerminal: body['confirmStopTerminal'] === true };
+    return { sessionId, targetMachine, ...(body['conversationOnly'] === true ? { conversationOnly: true } : {}), ...(cleanupSourceOf(body['cleanupSource']) ? { cleanupSource: true } : {}), ...(excludeRepos && excludeRepos.length > 0 ? { excludeRepos } : {}), ...(includeRepos && includeRepos.length > 0 ? { includeRepos } : {}), ...(stashTargets && stashTargets.length > 0 ? { stashTargets } : {}), ...(overwriteTargets && overwriteTargets.length > 0 ? { overwriteTargets } : {}), ...(clonePaths ? { clonePaths } : {}), ...(placement ? { placement } : {}), ...(body['placement'] === null ? { savedFolders: true } : {}), ...(workspaceFiles ? { workspaceFiles } : {}), confirmStopTerminal: body['confirmStopTerminal'] === true };
   };
 
   app.post('/api/takeover/preview', async (request, reply) => {

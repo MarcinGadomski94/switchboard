@@ -154,8 +154,12 @@ describe('D152 follow-up: a repo outside the workspace root', () => {
     // The mac has two checkouts of gamma now (its saved one, and the clone the test above made beside the workspace): the developer picks.
     const several = await preview({ sessionId: session.id, targetMachine: world.bId, placement: { roots: [world.paths.b.workspace] } });
     expect(gammaOf(several.source.repos)).toMatchObject({ outside: true, carry: true, found: 'commands' });
-    expect(several.blockers).toEqual(['gamma has 2 checkouts under the chosen folders: choose which one to use']);
-    expect(several.target.verification?.repos.find((repo) => repo.name === 'gamma')?.matches.map((match) => match.path)).toContain(world.paths.b.gamma);
+    // D198: left out with its reason; ticked again, the developer is asked to pick.
+    expect(several.blockers).toEqual([]);
+    expect(several.autoExcluded).toEqual([{ path: gamma, reason: 'gamma has 2 checkouts under the chosen folders: choose which one to use', kind: 'blocked' }]);
+    const ticked = await preview({ sessionId: session.id, targetMachine: world.bId, placement: { roots: [world.paths.b.workspace] }, includeRepos: [gamma] });
+    expect(ticked.blockers).toEqual(['gamma has 2 checkouts under the chosen folders: choose which one to use']);
+    expect(ticked.target.verification?.repos.find((repo) => repo.name === 'gamma')?.matches.map((match) => match.path)).toContain(world.paths.b.gamma);
     const base = { sessionId: session.id, targetMachine: world.bId, placement: { roots: [world.paths.b.workspace], repoPaths: { gamma: world.paths.b.gamma } } };
     const ready = await preview(base);
     expect(ready.blockers).toEqual([]);
@@ -177,13 +181,15 @@ describe('D152 follow-up: a repo outside the workspace root', () => {
     ]);
     await worksIn(session.id, (now) => now.repos.some((repo) => repo.name === 'gamma'));
     const roots = [world.paths.b.workspace];
-    const left = await preview({ sessionId: session.id, targetMachine: world.bId, placement: { roots } });
+    // D198: front only ran commands too: ticked, so the move has a repo to carry.
+    const includeRepos = [world.paths.a.front];
+    const left = await preview({ sessionId: session.id, targetMachine: world.bId, placement: { roots }, includeRepos });
     expect(gammaOf(left.source.repos)).toMatchObject({ outside: true, carry: false });
     expect(left.target.repos.map((repo) => repo.name)).toEqual(['front']);
     expect(left.excluded).toEqual([gamma]);
     expect(left.blockers).toEqual([]);
-    // Carried on the developer's say.
-    const carried = await preview({ sessionId: session.id, targetMachine: world.bId, placement: { roots, outsideCarry: { gamma: true } } });
+    // Carried on the developer's say (ticked too: the mac has two checkouts of gamma by now, which would leave it out).
+    const carried = await preview({ sessionId: session.id, targetMachine: world.bId, placement: { roots, outsideCarry: { gamma: true } }, includeRepos: [...includeRepos, gamma] });
     expect(carried.target.repos.map((repo) => repo.name).sort()).toEqual(['front', 'gamma']);
     expect(carried.excluded).toEqual([]);
     // An edited one left out.

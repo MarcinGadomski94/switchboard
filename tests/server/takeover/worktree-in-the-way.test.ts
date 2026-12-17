@@ -42,6 +42,15 @@ async function run(node: PeerNode, body: Record<string, unknown>): Promise<Takeo
   }, 90_000);
 }
 
+/** D198: the session's only repo is left out with `reason`, so the move has nothing to carry (one blocker, naming it). */
+function expectOnlyRepoLeftOut(preview: TakeoverPreview, reason: string): void {
+  expect(preview.ok).toBe(false);
+  expect(preview.autoExcluded).toEqual([expect.objectContaining({ reason, kind: 'blocked' })]);
+  expect(preview.blockers).toHaveLength(1);
+  expect(preview.blockers[0]).toMatch(/^every repo is left out: tick at least one to carry \(/);
+  expect(preview.blockers[0]).toContain(reason);
+}
+
 const leftoverText = (at: string): string =>
   `mac-laptop already has a folder at ${at} (not a git worktree; likely left over from an earlier move). Remove it there, or pick another target folder, then check again.`;
 
@@ -70,15 +79,13 @@ describe('a worktree folder in the way on the target', () => {
     const text = leftoverText(planned);
 
     const toB = (await w.b.call('POST', '/api/takeover/preview', { sessionId: remoteId(w.aId, session.id) })).body as TakeoverPreview;
-    expect(toB.ok).toBe(false);
-    expect(toB.blockers).toEqual([text]);
-    expect(toB.target.repos[0]).toMatchObject({ name: 'alpha', action: 'blocked', reason: text });
+    expectOnlyRepoLeftOut(toB, text);
     const fromA = (await w.a.call('POST', '/api/takeover/preview', { sessionId: session.id, targetMachine: w.bId })).body as TakeoverPreview;
-    expect(fromA.blockers).toEqual([text]);
+    expectOnlyRepoLeftOut(fromA, text);
     const check = await w.a.call('POST', `/api/team/members/${memberId}/move/check`, { targetMachineId: w.bId });
     expect(check.status, JSON.stringify(check.body)).toBe(200);
     expect(check.body).toMatchObject({ ok: false });
-    expect(check.body.blockers).toContain(text);
+    expect(check.body.blockers.join('\n')).toContain(text);
     const refused = await w.a.call('POST', `/api/team/members/${memberId}/move`, { targetMachineId: w.bId });
     expect(refused.status).toBe(409);
     expect(JSON.stringify(refused.body)).toContain(JSON.stringify(text).slice(1, -1));
@@ -105,7 +112,7 @@ describe('a worktree folder in the way on the target', () => {
     await writeFile(path.join(planned, 'half-restored.txt'), 'from an earlier attempt\n');
     const before = (await w.a.call('GET', `/api/sessions/${session.id}`)).body as Session;
     const preview = (await w.b.call('POST', '/api/takeover/preview', { sessionId: remoteId(w.aId, session.id) })).body as TakeoverPreview;
-    expect(preview.blockers).toEqual([leftoverText(planned)]);
+    expectOnlyRepoLeftOut(preview, leftoverText(planned));
     const failed = await run(w.b, { sessionId: remoteId(w.aId, session.id) });
     expect(failed).toMatchObject({ state: 'failed', error: { step: 'checks' } });
     await expectUntouched(w, session, before);
@@ -118,9 +125,7 @@ describe('a worktree folder in the way on the target', () => {
     const { session, planned } = await worktreeSession(w, 'live-one', 'TASK-0044-live-one');
     await w.git(w.paths.b.alpha, 'worktree', 'add', '-q', '-b', 'someone-else', planned, 'main');
     const preview = (await w.b.call('POST', '/api/takeover/preview', { sessionId: remoteId(w.aId, session.id) })).body as TakeoverPreview;
-    expect(preview.blockers).toEqual([
-      `mac-laptop already has a git worktree of alpha at ${planned} (on someone-else). Remove it there if it is not in use (git worktree remove), or pick another target folder, then check again.`,
-    ]);
+    expectOnlyRepoLeftOut(preview, `mac-laptop already has a git worktree of alpha at ${planned} (on someone-else). Remove it there if it is not in use (git worktree remove), or pick another target folder, then check again.`);
   }, 120_000);
 
   it('an empty leftover folder does not block: the restore removes it and the move succeeds', async () => {

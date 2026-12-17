@@ -80,7 +80,7 @@ import type { LoopService } from '../loops/owned.ts';
 import type { PeerService } from '../peers/service.ts';
 import { ModelChoiceError, type SessionSupervisor, SupervisorError } from '../supervisor/supervisor.ts';
 import { TAKEOVER_STEP_LABELS, type TakeoverPreview, type TargetPlacement, placementOf } from '../../core/takeover.ts';
-import { type WorkspaceFileChoice, excludeReposOf, sameTargetPath, workspaceChoiceOf } from '../../core/workspace-move.ts';
+import { type WorkspaceFileChoice, excludeReposOf, includeReposOf, sameTargetPath, workspaceChoiceOf } from '../../core/workspace-move.ts';
 import { stashTargetsOf } from '../../core/move-worktrees.ts';
 import { overwriteTargetsOf } from '../../core/move-overwrite.ts';
 import { cleanupSourceOf } from '../../core/source-cleanup.ts';
@@ -2754,11 +2754,11 @@ function crewMoveOf(body: Record<string, unknown>): { readonly id: string; reado
   return typeof id === 'string' && typeof name === 'string' && typeof run === 'string' ? { id: id.slice(0, 64), name: name.slice(0, 200), run: run.slice(0, 64) } : null;
 }
 
-function moveTargetOf(body: Record<string, unknown>): { placement?: TargetPlacement; savedFolders?: boolean; clonePaths?: Record<string, string>; workspaceFiles?: WorkspaceFileChoice; excludeRepos?: string[]; stashTargets?: string[]; overwriteTargets?: string[]; cleanupSource?: boolean; conversationOnly?: boolean } {
+function moveTargetOf(body: Record<string, unknown>): { placement?: TargetPlacement; savedFolders?: boolean; clonePaths?: Record<string, string>; workspaceFiles?: WorkspaceFileChoice; excludeRepos?: string[]; includeRepos?: string[]; stashTargets?: string[]; overwriteTargets?: string[]; cleanupSource?: boolean; conversationOnly?: boolean } {
   const placement = placementOf(body['placement']);
   if (placement === null) throw new TeamError(422, 'invalid', 'placement must be { roots: string[], repoPaths?, repoModes?, newWorkspace? }');
   // `placement: null` = the target's saved folders (not the remembered ones).
-  const out: { placement?: TargetPlacement; savedFolders?: boolean; clonePaths?: Record<string, string>; workspaceFiles?: WorkspaceFileChoice; excludeRepos?: string[]; stashTargets?: string[]; overwriteTargets?: string[]; cleanupSource?: boolean; conversationOnly?: boolean } = placement ? { placement } : body['placement'] === null ? { savedFolders: true } : {};
+  const out: { placement?: TargetPlacement; savedFolders?: boolean; clonePaths?: Record<string, string>; workspaceFiles?: WorkspaceFileChoice; excludeRepos?: string[]; includeRepos?: string[]; stashTargets?: string[]; overwriteTargets?: string[]; cleanupSource?: boolean; conversationOnly?: boolean } = placement ? { placement } : body['placement'] === null ? { savedFolders: true } : {};
   // D152: the workspace's own files to copy.
   const files = workspaceChoiceOf(body['workspaceFiles']);
   if (files === null) throw new TeamError(422, 'invalid', 'workspaceFiles must be { copy: string[], confirmSecrets?: boolean }');
@@ -2767,6 +2767,10 @@ function moveTargetOf(body: Record<string, unknown>): { placement?: TargetPlacem
   const excluded = excludeReposOf(body['excludeRepos']);
   if (excluded === null) throw new TeamError(422, 'invalid', 'excludeRepos must be a list of repo paths');
   if (excluded && excluded.length > 0) out.excludeRepos = excluded;
+  // D198: the repos ticked back on although the move would leave them out by default.
+  const included = includeReposOf(body['includeRepos']);
+  if (included === null) throw new TeamError(422, 'invalid', 'includeRepos must be a list of repo paths');
+  if (included && included.length > 0) out.includeRepos = included;
   // D153: the target checkouts whose uncommitted changes the developer confirmed stashing.
   const stash = stashTargetsOf(body['stashTargets']);
   if (stash === null) throw new TeamError(422, 'invalid', 'stashTargets must be a list of checkout paths');

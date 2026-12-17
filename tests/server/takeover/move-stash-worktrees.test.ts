@@ -81,7 +81,8 @@ describe('D153: a target checkout with uncommitted changes', () => {
       const now = (await world.a.call('GET', `/api/sessions/${session.id}/works-in`)).body as SessionWorksIn;
       return now.repos.some((repo) => repo.name === 'front-copy') ? now : null;
     }, 30_000);
-    const answer = await preview({ sessionId: session.id, targetMachine: world.bId });
+    // D198: both ticked (front-copy was only read; a dirty checkout would leave them out), so the stash is asked for.
+    const answer = await preview({ sessionId: session.id, targetMachine: world.bId, includeRepos: [world.paths.a.front, await realpath(copy)] });
     expect(answer.ok).toBe(false);
     const dirty = answer.blockers.filter((line) => line.includes('has uncommitted changes on the target'));
     expect(dirty).toHaveLength(1);
@@ -109,7 +110,8 @@ describe('D153: a target checkout with uncommitted changes', () => {
     await world.git(world.paths.a.back, 'add', 'pc-only.txt');
     await world.git(world.paths.a.back, 'commit', '-q', '-m', 'pc only');
     const session = await startWorkspaceSession(world.a, world.folders.a.workspace as string, 'ws-fails', ['front', 'back']);
-    const base = { sessionId: session.id, targetMachine: world.bId };
+    // D198: front ticked, so its dirty checkout on the mac is a blocker to confirm rather than left out.
+    const base = { sessionId: session.id, targetMachine: world.bId, includeRepos: [world.paths.a.front] };
     const blocked = await preview(base);
     expect(blocked.blockers.join('\n')).toContain('has uncommitted changes on the target');
     const confirmed = await preview({ ...base, stashTargets: [onMac] });
@@ -207,7 +209,9 @@ describe('D153: the agent own worktrees, grouped under their repo', () => {
     expect(inspected.result.blockers).toEqual([]);
 
     // The plan: the mac's front used, the live worktree at the same place next to it.
-    const plan = await preview({ sessionId: session.id, targetMachine: world.bId });
+    // D198: the agent only read in them: ticked to carry them.
+    const includeRepos = [front, wt('live')];
+    const plan = await preview({ sessionId: session.id, targetMachine: world.bId, includeRepos });
     expect(plan.blockers, JSON.stringify(plan.blockers)).toEqual([]);
     const liveOnMac = path.join(onMac, '.claude', 'worktrees', 'live');
     expect(plan.target.repos.map((repo) => [repo.action, repo.matchedPath, repo.worktreePath])).toEqual(
@@ -220,7 +224,7 @@ describe('D153: the agent own worktrees, grouped under their repo', () => {
     expect(plan.source.skippedWorktrees).toHaveLength(2);
 
     // The run: the live worktree is restored there on its branch; the skipped ones are not.
-    const run = await runOn({ sessionId: session.id, targetMachine: world.bId });
+    const run = await runOn({ sessionId: session.id, targetMachine: world.bId, includeRepos });
     expect(run.error, JSON.stringify(run)).toBeNull();
     expect(run.state).toBe('done');
     expect(await world.git(liveOnMac, 'branch', '--show-current')).toBe('feat/live');

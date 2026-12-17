@@ -56,7 +56,8 @@ async function runOn(body: Record<string, unknown>): Promise<TakeoverRun> {
 describe('D157: a target branch with commits the source does not have', () => {
   it('the preview lists the commits as a choice; blocked without the tick', async () => {
     const session = await startWorkspaceSession(world.a, world.folders.a.workspace as string, 'ws-preview', ['front']);
-    const base = { sessionId: session.id, targetMachine: world.bId };
+    // D198: ticked, so the diverged repo is a blocker to confirm rather than left out.
+    const base = { sessionId: session.id, targetMachine: world.bId, includeRepos: [world.paths.a.front] };
     expect((await world.a.call('POST', '/api/takeover/preview', { ...base, overwriteTargets: 'yes' })).status).toBe(422);
     const blocked = await preview(base);
     expect(blocked.ok).toBe(false);

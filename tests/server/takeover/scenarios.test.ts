@@ -253,8 +253,10 @@ describe('D65: a repo the target does not have is cloned', () => {
     const retyped = (await w.b.call('POST', '/api/takeover/preview', { sessionId: remoteId(w.aId, started.id), clonePaths: { gamma: typed } })).body as TakeoverPreview;
     expect(retyped.target.repos[0]).toMatchObject({ action: 'clone', cloneTo: typed });
     const exists = (await w.b.call('POST', '/api/takeover/preview', { sessionId: remoteId(w.aId, started.id), clonePaths: { gamma: w.paths.b.alpha } })).body as TakeoverPreview;
+    // D198: its only repo is left out with the reason, so nothing is left to carry.
     expect(exists.ok).toBe(false);
-    expect(exists.target.repos[0]?.action).toBe('blocked');
+    expect(exists.autoExcluded).toEqual([expect.objectContaining({ path: w.paths.a.gamma, kind: 'blocked' })]);
+    expect(exists.blockers.join(' ')).toContain('every repo is left out');
 
     const finished = await run(w.b, { sessionId: remoteId(w.aId, started.id), clonePaths: { gamma: typed } });
     expect(finished.error, JSON.stringify(finished)).toBeNull();

@@ -44,6 +44,13 @@ async function run(node: PeerNode, body: Record<string, unknown>): Promise<Takeo
   }, 90_000);
 }
 
+/** D198: the session's only repo is left out with `reason`, so the move has nothing to carry (one blocker, naming it). */
+function expectOnlyRepoLeftOut(preview: TakeoverPreview, reason: string): void {
+  expect(preview.ok).toBe(false);
+  expect(preview.autoExcluded).toEqual([expect.objectContaining({ reason, kind: 'blocked' })]);
+  expect(preview.blockers).toEqual([`every repo is left out: tick at least one to carry (alpha: ${reason})`]);
+}
+
 /** Both machines' alpha talk to the remote over ssh (the same repo: the keys match). */
 async function useSsh(w: TakeoverWorld, nodes: ReadonlyArray<'a' | 'b'>): Promise<void> {
   for (const node of nodes) await w.git(w.paths[node].alpha, 'remote', 'set-url', 'origin', SSH_URL);
@@ -65,15 +72,17 @@ describe.skipIf(process.platform === 'win32')("the target checks that its servic
       "mac-laptop can't reach alpha's remote (git@example.invalid:acme/alpha.git) from Switchboard's service: Permission denied (publickey). Its SSH key isn't available to the background service — switch this repo's origin to HTTPS (Git Credential Manager) or make the key usable without a prompt, then check again.";
     // The take-over to this machine (b), and the move from a: both ask b.
     const toB = (await w.b.call('POST', '/api/takeover/preview', { sessionId: remoteId(w.aId, session.id) })).body as TakeoverPreview;
-    expect(toB.ok).toBe(false);
-    expect(toB.blockers).toEqual([blocker]);
-    expect(toB.target.repos[0]).toMatchObject({ name: 'alpha', action: 'blocked', reason: blocker });
+    expectOnlyRepoLeftOut(toB, blocker);
+    // Ticked again, the repo's own blocker is back.
+    const ticked = (await w.b.call('POST', '/api/takeover/preview', { sessionId: remoteId(w.aId, session.id), includeRepos: [w.paths.a.alpha] })).body as TakeoverPreview;
+    expect(ticked.blockers).toEqual([blocker]);
+    expect(ticked.target.repos[0]).toMatchObject({ name: 'alpha', action: 'blocked', reason: blocker });
     const fromA = (await w.a.call('POST', '/api/takeover/preview', { sessionId: session.id, targetMachine: w.bId })).body as TakeoverPreview;
-    expect(fromA.blockers).toEqual([blocker]);
+    expectOnlyRepoLeftOut(fromA, blocker);
     const check = await w.a.call('POST', `/api/team/members/${memberId}/move/check`, { targetMachineId: w.bId });
     expect(check.status, JSON.stringify(check.body)).toBe(200);
     expect(check.body).toMatchObject({ ok: false });
-    expect(check.body.blockers).toContain(blocker);
+    expect(check.body.blockers.join('\n')).toContain(blocker);
     const refused = await w.a.call('POST', `/api/team/members/${memberId}/move`, { targetMachineId: w.bId });
     expect(refused.status).toBe(409);
 
@@ -106,10 +115,10 @@ describe.skipIf(process.platform === 'win32')("the target checks that its servic
     const session = await startRepoSession(w.a, w.folders.a.alpha as string, 'clone-me');
     await useSsh(w, ['a']);
     const preview = (await w.b.call('POST', '/api/takeover/preview', { sessionId: remoteId(w.aId, session.id) })).body as TakeoverPreview;
-    expect(preview.ok).toBe(false);
-    expect(preview.blockers).toEqual([
+    expectOnlyRepoLeftOut(
+      preview,
       "mac-laptop can't reach alpha's remote (git@example.invalid:acme/alpha.git) from Switchboard's service: Permission denied (publickey). Its SSH key isn't available to the background service — clone it here over HTTPS (Git Credential Manager) and choose that folder, or make the key usable without a prompt, then check again.",
-    ]);
+    );
     expect(await stat(path.join(path.dirname(w.paths.b.gamma), 'alpha')).catch(() => null)).toBeNull();
     expect((await ssh.calls()).every((call) => call.includes('-o BatchMode=yes'))).toBe(true);
   }, 120_000);

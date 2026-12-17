@@ -87,7 +87,8 @@ describe('D156: cleaning up the source after a move', () => {
 
     // The mac holds the restore: the capture is done, so a change now is one the move did not carry.
     expect((await world.b.call('POST', '/api/test/peers/hold-takeover', { route: 'target/apply' })).status).toBe(204);
-    const started = await world.a.call('POST', '/api/takeover', { sessionId: session.id, targetMachine: world.bId, cleanupSource: true });
+    // D198: the agent only read in them: ticked to carry them.
+    const started = await world.a.call('POST', '/api/takeover', { sessionId: session.id, targetMachine: world.bId, cleanupSource: true, includeRepos: [front, keep, drift] });
     expect(started.status, JSON.stringify(started.body)).toBe(202);
     const id = (started.body as TakeoverRun).id;
     await waitFor('the move to reach the restore', async () => (await runOf(id)).steps.find((step) => step.id === 'apply')?.status === 'running', 60_000);
@@ -133,7 +134,7 @@ describe('D156: cleaning up the source after a move', () => {
     const again = await pushedWorktree('again');
     const session = await agentIn('cleanup-later', [path.join(front, 'README.md'), path.join(again, 'again.txt')]);
     const transcript = transcriptOf(session);
-    const started = await world.a.call('POST', '/api/takeover', { sessionId: session.id, targetMachine: world.bId });
+    const started = await world.a.call('POST', '/api/takeover', { sessionId: session.id, targetMachine: world.bId, includeRepos: [front, again] });
     expect(started.status, JSON.stringify(started.body)).toBe(202);
     const run = await waitFor('the move to end', async () => {
       const now = await runOf((started.body as TakeoverRun).id);

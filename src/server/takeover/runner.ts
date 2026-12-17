@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { parseRemoteId, remoteId } from '../../core/peers.ts';
 import {
+  type AutoExcluded,
   type CapturedRepo,
   type ConversationFile,
   type Leftover,
@@ -24,7 +25,7 @@ import {
 import { type WorkspaceFileChoice, type WorkspaceFilesResult, fileChoiceProblem, filesToSend } from '../../core/workspace-move.ts';
 import type { MoveStash } from '../../core/move-worktrees.ts';
 import { type MoveOverwrite, overwriteNote } from '../../core/move-overwrite.ts';
-import { effectiveExclusions } from '../../core/outside-repos.ts';
+import { blockedExclusions, effectiveExclusions, leftOutProblem, readOnlyExclusions } from '../../core/outside-repos.ts';
 import type { SessionMove } from '../db/repos/sessions.ts';
 import type { PeerService } from '../peers/service.ts';
 import { MOVE_LOG_PREFIX, moveLogReason, moveOutcomeMessage } from '../../core/move-log.ts';
@@ -154,9 +155,16 @@ export interface TakeoverRequest {
   readonly workspaceFiles?: WorkspaceFileChoice;
   /**
    * D152 follow-up 2026-11-05: the source paths of repos the developer left out of
-   * the move (absent: every listed repo is carried, the default, read-only ones too).
+   * the move (absent: none; D198 still leaves out the repos it only read and the ones
+   * the target blocks, see {@link TakeoverRequest.includeRepos}).
    */
   readonly excludeRepos?: readonly string[];
+  /**
+   * D198: the source paths of repos the developer ticked back on although the move
+   * would leave them out by default (only read, or blocked on the target); absent =
+   * none. An `excludeRepos` entry wins over it.
+   */
+  readonly includeRepos?: readonly string[];
   /**
    * D153: the target checkouts whose uncommitted changes the developer confirmed
    * stashing ("Stash them on <PC>"); absent = none (a dirty checkout blocks).
@@ -318,10 +326,8 @@ export class TakeoverRunner {
       if (source.everyone === true && target.everyone !== true && !(await this.#mayMoveEveryoneToOlder())) blockers.push(OLDER_TARGET_MESSAGE);
       return { source, target, stopsTerminal: source.hooked, ok: blockers.length === 0, blockers, placement, remembered, excluded: [], conversationOnly: true };
     }
-    // D152 follow-up: a repo outside the workspace is left out by its default or the developer's choice (`placement.outsideCarry`).
-    const carried = withoutExcluded(source, effectiveExclusions(source.repos, request.excludeRepos, placement?.outsideCarry));
-    const target = (await ends.target.plan({ source: carried, ...(request.clonePaths ? { clonePaths: request.clonePaths } : {}), ...(placement ? { placement } : {}), ...stashOf(request) })).result;
-    const blockers = [...source.blockers, ...target.blockers, ...excludedProblem(source, carried)];
+    const { carried, plan: target, auto } = await planCarried(ends.target, source, request, placement);
+    const blockers = [...source.blockers, ...target.blockers, ...leftOutProblem(source.repos.length, carried.repos.length, auto)];
     // D152 follow-up (*Where it runs*): a target that did not honour the repo to run in (an older Switchboard) is refused up front.
     const runIn = runInProblem(placement, target);
     if (runIn !== null) blockers.push(runIn);
@@ -330,7 +336,7 @@ export class TakeoverRunner {
     const files = fileChoiceProblem(source.workspaceFiles, filesToSend(source.workspaceFiles, placement?.runIn ? undefined : request.workspaceFiles, target.workspaceFiles, createsRoot(target)));
     if (files !== null) blockers.push(files);
     const excluded = source.repos.filter((repo) => !carried.repos.includes(repo)).map((repo) => repo.path);
-    return { source, target, stopsTerminal: source.hooked, ok: blockers.length === 0, blockers, placement, remembered, excluded };
+    return { source, target, stopsTerminal: source.hooked, ok: blockers.length === 0, blockers, placement, remembered, excluded, autoExcluded: auto };
   }
 
   /** D110: the target machine's folder listing for the dialog's picker (`docs/peers.md` → *Target folders and verification*). */
@@ -449,14 +455,19 @@ export class TakeoverRunner {
       const inspected = (await source.inspect(ends.rawSessionId, opId)).result;
       // D158: only the conversation: nothing is left out, captured, cloned, stashed or overwritten; no workspace file is sent.
       const asIs = request.conversationOnly === true;
-      // D152 follow-up 2026-11-05: the repos the developer left out are neither planned nor captured.
-      const leavingOut = asIs ? [] : effectiveExclusions(inspected.repos, request.excludeRepos, request.placement?.outsideCarry);
-      sourceInfo = withoutExcluded(inspected, leavingOut);
       run.meta.title = inspected.title ?? inspected.name;
-      const leftOutProblem = asIs ? [] : excludedProblem(inspected, sourceInfo);
-      if (leftOutProblem.length > 0) throw new TakeoverError(409, 'blocked', leftOutProblem.join('; '));
-      plan = (await target.plan(asIs ? { source: sourceInfo, ...(request.placement ? { placement: request.placement } : {}), opId, conversationOnly: true } : { source: sourceInfo, ...(request.clonePaths ? { clonePaths: request.clonePaths } : {}), ...(request.placement ? { placement: request.placement } : {}), ...stashOf(request), opId })).result;
-      const blockers = asIs ? [...conversationOnlyBlockers(sourceInfo), ...plan.blockers] : [...sourceInfo.blockers, ...plan.blockers];
+      // D152 follow-up 2026-11-05 / D198: the repos left out (by choice, only read, blocked on the target) are neither planned nor captured.
+      let leavingOut: string[] = [];
+      let leftOut: string[] = [];
+      if (asIs) {
+        sourceInfo = inspected;
+        plan = (await target.plan({ source: sourceInfo, ...(request.placement ? { placement: request.placement } : {}), opId, conversationOnly: true })).result;
+      } else {
+        const planned = await planCarried(target, inspected, request, request.placement, opId);
+        ({ leavingOut, carried: sourceInfo, plan } = planned);
+        leftOut = leftOutProblem(inspected.repos.length, sourceInfo.repos.length, planned.auto);
+      }
+      const blockers = asIs ? [...conversationOnlyBlockers(sourceInfo), ...plan.blockers] : [...sourceInfo.blockers, ...plan.blockers, ...leftOut];
       const olderTarget = asIs ? conversationOnlyProblem(plan) : null;
       if (olderTarget !== null) blockers.push(olderTarget);
       const runInRefused = runInProblem(request.placement, plan);
@@ -765,7 +776,27 @@ export function withoutExcluded(source: SourceInspect, exclude: readonly string[
   return { ...source, repos: source.repos.filter((repo) => !out.has(repo.path)) };
 }
 
-/** D152 follow-up 2026-11-05: the blocker when every repo was left out (there is nothing to carry the work through). */
-function excludedProblem(source: SourceInspect, carried: SourceInspect): string[] {
-  return source.repos.length > 0 && carried.repos.length === 0 ? ['every repo is left out: tick at least one to carry'] : [];
+/**
+ * D198: what a move carries and the target's plan for it. Left out: the developer's
+ * `excludeRepos`, outside repos by their default or choice (D152 follow-up), repos the
+ * agent only read, and repos the target blocks (the plan is then made once more
+ * without them; a repo that re-plan blocks stays a blocker). `includeRepos` ticks a
+ * repo back on, never over an explicit `excludeRepos`.
+ */
+async function planCarried(target: TakeoverEndpoint, source: SourceInspect, request: TakeoverRequest, placement: TargetPlacement | null | undefined, opId?: string): Promise<{ readonly leavingOut: string[]; readonly carried: SourceInspect; readonly plan: TargetPlan; readonly auto: AutoExcluded[] }> {
+  const include = request.includeRepos;
+  const readOnly = readOnlyExclusions(source.repos, include);
+  const out = new Set([...effectiveExclusions(source.repos, request.excludeRepos, placement?.outsideCarry), ...readOnly.map((entry) => entry.path)]);
+  for (const repoPath of include ?? []) if (!request.excludeRepos?.includes(repoPath)) out.delete(repoPath);
+  const planOf = async (carried: SourceInspect): Promise<TargetPlan> =>
+    (await target.plan({ source: carried, ...(request.clonePaths ? { clonePaths: request.clonePaths } : {}), ...(placement ? { placement } : {}), ...stashOf(request), ...(opId ? { opId } : {}) })).result;
+  let carried = withoutExcluded(source, [...out]);
+  let plan = await planOf(carried);
+  const blocked = blockedExclusions(carried.repos, plan.repos, include);
+  if (blocked.length > 0) {
+    for (const entry of blocked) out.add(entry.path);
+    carried = withoutExcluded(source, [...out]);
+    plan = await planOf(carried);
+  }
+  return { leavingOut: [...out], carried, plan, auto: [...readOnly, ...blocked] };
 }

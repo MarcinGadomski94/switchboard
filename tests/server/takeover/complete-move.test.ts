@@ -215,7 +215,7 @@ describe('D152: which repos an agent works in, from its history', () => {
     await world.git(world.paths.a.back, 'clean', '-fdq');
   });
 
-  it('D152 follow-up 2026-11-05: a session that only read files and ran commands in one repo works in it; the move carries it unless it is left out', async () => {
+  it('D152 follow-up 2026-11-05 / D198: a session that only read files and ran commands in one repo works in it; the move leaves it out unless it is ticked', async () => {
     // No solution picked, nothing edited: the developer's real case.
     const session = await startWorkspaceSession(world.a, world.folders.a.workspace as string, 'ws-reader', []);
     await settle(world.a, session.id);
@@ -236,12 +236,18 @@ describe('D152: which repos an agent works in, from its history', () => {
     const inspected = await world.a.call('POST', '/api/takeover/source/inspect', { sessionId: session.id });
     const repos = (inspected.body as { result: { repos: Array<{ name: string; path: string; found?: string; evidence?: string[] }>; blockers: string[] } }).result.repos;
     expect(repos.map((repo) => [repo.name, repo.found, repo.evidence])).toEqual([['front', 'commands', ['commands', 'read']]]);
-    // The move's plan includes it (carried by default) …
-    const planned = await preview({ sessionId: session.id, targetMachine: world.bId, placement: null });
+    // D198: only read, so left out by default (and, as it is the only one, the move is blocked) …
+    const unticked = await preview({ sessionId: session.id, targetMachine: world.bId, placement: null });
+    expect(unticked.target.repos).toEqual([]);
+    expect(unticked.excluded).toEqual([front]);
+    expect(unticked.autoExcluded).toEqual([{ path: front, reason: 'only ran commands here', kind: 'read-only' }]);
+    expect(unticked.blockers).toContain('every repo is left out: tick at least one to carry');
+    // … ticked, the plan includes it …
+    const planned = await preview({ sessionId: session.id, targetMachine: world.bId, placement: null, includeRepos: [front] });
     expect(planned.target.repos.map((repo) => repo.name)).toEqual(['front']);
     expect(planned.excluded).toEqual([]);
-    // … and leaving it out takes it out of the plan (and, as it is the only one, blocks the move).
-    const left = await preview({ sessionId: session.id, targetMachine: world.bId, placement: null, excludeRepos: [repos[0]?.path] });
+    // … and leaving it out takes it out of the plan (an explicit exclusion wins over the tick).
+    const left = await preview({ sessionId: session.id, targetMachine: world.bId, placement: null, includeRepos: [front], excludeRepos: [repos[0]?.path] });
     expect(left.target.repos).toEqual([]);
     expect(left.excluded).toEqual([repos[0]?.path]);
     expect(left.blockers).toContain('every repo is left out: tick at least one to carry');
