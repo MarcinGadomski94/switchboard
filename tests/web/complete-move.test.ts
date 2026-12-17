@@ -112,6 +112,49 @@ describe('D152 · the move dialog', () => {
     expect(worksInLine(p)).toBe('web-front (/Users/dev/Acme/microfrontends/web-front; edited · read) · api (/Users/dev/Acme/microservices/api; commands · read) · docs (/Users/dev/Acme/docs-repo; read)');
   });
 
+  it('D198: a repo left out by default shows why and can be ticked again, with the other rows of the same repo', () => {
+    const repos = [
+      { key: 'web', name: 'web-front', remoteKey: 'example.com/acme/web', path: '/a/web', found: 'edited', evidence: ['edited'] },
+      { key: 'api', name: 'api', remoteKey: 'example.com/acme/api', path: '/a/api', found: 'edited', evidence: ['edited'] },
+      { key: 'api', name: 'api', remoteKey: 'example.com/acme/api', path: '/a/api-wt', found: 'edited', evidence: ['edited'], kind: 'worktree', mainPath: '/a/api' },
+      { key: 'docs', name: 'docs', remoteKey: 'example.com/acme/docs', path: '/a/docs', found: 'read', evidence: ['read'] },
+      { key: 'ops', name: 'ops', remoteKey: 'example.com/acme/ops', path: '/a/ops', found: 'commands', evidence: ['commands'] },
+    ];
+    const base = preview({ repos });
+    const p = {
+      ...base,
+      target: { ...base.target, repos: repos.map((repo) => ({ key: repo.key, name: repo.name })) },
+      autoExcluded: [
+        { path: '/a/api', reason: 'the remote cannot be reached', kind: 'blocked' },
+        { path: '/a/api-wt', reason: 'the remote cannot be reached', kind: 'blocked' },
+        { path: '/a/docs', reason: 'only read here', kind: 'read-only' },
+        { path: '/a/ops', reason: 'only ran commands here', kind: 'read-only' },
+      ],
+    } as unknown as TakeoverPreview;
+    expect(carryRows(p, EMPTY_CHOICE).map((row) => [row.path, row.carried, row.note])).toEqual([
+      ['/a/web', true, null],
+      ['/a/api', false, "Can't carry: the remote cannot be reached"],
+      ['/a/api-wt', false, "Can't carry: the remote cannot be reached"],
+      ['/a/docs', false, 'Only read here — tick to carry'],
+      ['/a/ops', false, 'Only ran commands here — tick to carry'],
+    ]);
+    const ticked = withRepoCarried(EMPTY_CHOICE, '/a/api', true, p);
+    expect(ticked.includeRepos).toEqual(['/a/api', '/a/api-wt']);
+    expect(choiceBody(ticked)).toEqual({ includeRepos: ['/a/api', '/a/api-wt'] });
+    expect(carryRows(p, ticked).filter((row) => row.key === 'api').map((row) => [row.carried, row.note])).toEqual([
+      [true, null],
+      [true, null],
+    ]);
+    // The next preview no longer names it (ticked); unticking leaves both rows out again.
+    const next = { ...p, autoExcluded: p.autoExcluded?.filter((entry) => entry.kind === 'read-only') } as TakeoverPreview;
+    const unticked = withRepoCarried(ticked, '/a/api', false, next);
+    expect(unticked.includeRepos).toBeUndefined();
+    expect(unticked.excludeRepos).toEqual(['/a/api', '/a/api-wt']);
+    expect(carryRows(next, unticked).find((row) => row.path === '/a/api')).toMatchObject({ carried: false, note: null });
+    // A plain carried row is left out alone.
+    expect(withRepoCarried(EMPTY_CHOICE, '/a/web', false, p)).toEqual({ ...EMPTY_CHOICE, excludeRepos: ['/a/web'] });
+  });
+
   it('switches a repo between use and clone', () => {
     const cloned = withRepoMode(null, 'web', 'clone');
     expect(cloned).toEqual({ roots: [], repoModes: { web: 'clone' } });

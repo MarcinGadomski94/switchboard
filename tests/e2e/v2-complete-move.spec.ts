@@ -126,7 +126,7 @@ test('Works in, the new workspace placed where the developer says, use or clone 
   expect(await w.git(path.join(newWs, 'back'), 'remote', 'get-url', 'origin')).toBe(w.remotes.back);
 });
 
-test('D152 follow-up 2026-11-05: an agent that only read files and ran commands in one repo shows it under Works in, and the Move dialog carries it', async ({ browser }) => {
+test('D152 follow-up 2026-11-05: an agent that only read files and ran commands in one repo shows it under Works in, and the Move dialog leaves it out until ticked', async ({ browser }) => {
   test.setTimeout(120_000);
   const w = (world = await takeoverWorld(tmp, { aRepos: { workspace: true }, bRepos: { gamma: true }, env: { ...V2_SERVER_ENV } }));
   // No solution picked, nothing edited: it read a file in `front` and ran a command there.
@@ -153,16 +153,18 @@ test('D152 follow-up 2026-11-05: an agent that only read files and ran commands 
   await page.getByTestId('v2-agent-menu-list').getByRole('menuitem', { name: 'Move to computer…' }).click();
   const dialog = page.getByTestId('v2-move-dialog');
   await expect(dialog.getByTestId('v2-move-works-in')).toContainText(`front (${front}; commands · read)`);
-  // Carried by default; unticking it leaves it out of the plan.
+  // D198: left out by default with the reason; ticking it carries it, unticking leaves it out again.
   const carried = dialog.locator('[data-testid="v2-move-carry-repo"][data-name="front"]');
+  await expect(carried).toHaveAttribute('data-carried', 'false');
+  await expect(carried.getByTestId('v2-move-carry-note')).toHaveText('Only ran commands here — tick to carry');
+  await carried.getByRole('checkbox').check();
   await expect(carried).toHaveAttribute('data-carried', 'true');
+  await expect(carried.getByTestId('v2-move-carry-note')).toHaveCount(0);
   await expect(dialog.locator('[data-testid="v2-move-repo"]')).toHaveCount(1);
   await carried.getByRole('checkbox').uncheck();
   await expect(carried).toHaveAttribute('data-carried', 'false');
   await expect(dialog.locator('[data-testid="v2-move-repo"]')).toHaveCount(0);
   await expect(dialog).toContainText('every repo is left out: tick at least one to carry');
-  await carried.getByRole('checkbox').check();
-  await expect(dialog.locator('[data-testid="v2-move-repo"]')).toHaveCount(1);
 });
 
 test('Move crew to computer: every teammate checked first (a blocker shown per teammate), then the crew moves one by one', async ({ browser }) => {

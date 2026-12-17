@@ -419,9 +419,10 @@ function FolderBrowser({ machine, start, onPick }: { readonly machine: string | 
 
 /**
  * D152 follow-up 2026-11-05: which of the repos the agent works in the move carries.
- * Every one is ticked by default, the ones it only read in or ran commands in too
- * (it will likely need them there); unticking one leaves it out (`excludeRepos`:
- * not captured, not planned on the target). A read-only one that cannot travel is
+ * D198: the ones it only read in or ran commands in, and the ones the target cannot
+ * take (with the reason), are unticked by default; ticking one carries it
+ * (`includeRepos`, a blocked one brings its blocker back); unticking one leaves it
+ * out (`excludeRepos`: not captured, not planned on the target). A read-only one that cannot travel is
  * listed as left out with the reason. D153: one entry per repo, its worktrees
  * nested under it; the agent's own worktrees the move skips (no remote branch,
  * merged) are listed with the reason, and a warning when their uncommitted
@@ -439,22 +440,27 @@ function CarrySection({ preview, choice, onChange }: { readonly preview: Takeove
         <span className="v2-mp-file v2-mp-carry" title={row.path}>
           <b>{label}</b>
           {why !== '' ? <span className="v2-muted v2-mp-why">{why}</span> : null}
+          {row.note !== null ? (
+            <span className="v2-muted v2-mp-why" data-testid="v2-move-carry-note">
+              {row.note}
+            </span>
+          ) : null}
           <span className="v2-grow v2-muted v2-mono v2-mp-file-target">{row.path}</span>
         </span>
       }
       checked={row.carried}
-      onChange={(event) => onChange(withRepoCarried(choice, row.path, event.target.checked))}
+      onChange={(event) => onChange(withRepoCarried(choice, row.path, event.target.checked, preview))}
     />
   );
   return (
-    <div className="v2-mp-files" data-testid="v2-move-carry">
+    <div className="v2-mp-files" data-testid="v2-move-carry" data-tour="move-carry">
       <div className="v2-row">
         <b className="v2-grow">Repos to carry</b>
         <span className="v2-muted v2-mv-small" data-testid="v2-move-carry-count">
           {count} of {all.length} carried
         </span>
       </div>
-      <p className="v2-muted v2-mv-small">Every repo the agent worked in is carried, the ones it only read or ran commands in too. Its own worktrees travel only when their branch is on the remote and not merged. Untick one to leave it out of the move.</p>
+      <p className="v2-muted v2-mv-small">Every repo the agent edited is carried. The ones it only read or ran commands in, and the ones the target can't take, are left out: tick one to carry it. Its own worktrees travel only when their branch is on the remote and not merged. Untick one to leave it out of the move.</p>
       <ul className="v2-mp-filelist">
         {groups.map((group) => (
           <li key={group.mainPath} data-testid="v2-move-carry-group" data-name={group.name} data-worktrees={group.worktrees.length} data-skipped={group.skipped.length}>

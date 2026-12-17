@@ -28,6 +28,8 @@ export interface MoveChoices {
   readonly clonePaths: Readonly<Record<string, string>>;
   readonly workspaceFiles: WorkspaceFileChoice | null;
   readonly excludeRepos: readonly string[];
+  /** D198: the repos ticked back on that the defaults leave out (absent = none, also in an older record). */
+  readonly includeRepos?: readonly string[];
   readonly stashTargets: readonly string[];
   /** D157: the target checkouts whose diverged branch the developer confirmed overwriting (absent = none). */
   readonly overwriteTargets?: readonly string[];
@@ -308,12 +310,13 @@ export function moveRetry(move: Pick<MoveRecord, 'kind' | 'source' | 'target' | 
 }
 
 /** The choices of a take-over request (what a record keeps for Try again). */
-export function choicesOf(request: { readonly placement?: TargetPlacement; readonly clonePaths?: Readonly<Record<string, string>>; readonly workspaceFiles?: WorkspaceFileChoice; readonly excludeRepos?: readonly string[]; readonly stashTargets?: readonly string[]; readonly overwriteTargets?: readonly string[]; readonly cleanupSource?: boolean; readonly conversationOnly?: boolean }): MoveChoices {
+export function choicesOf(request: { readonly placement?: TargetPlacement; readonly clonePaths?: Readonly<Record<string, string>>; readonly workspaceFiles?: WorkspaceFileChoice; readonly excludeRepos?: readonly string[]; readonly includeRepos?: readonly string[]; readonly stashTargets?: readonly string[]; readonly overwriteTargets?: readonly string[]; readonly cleanupSource?: boolean; readonly conversationOnly?: boolean }): MoveChoices {
   return {
     placement: request.placement ?? null,
     clonePaths: { ...(request.clonePaths ?? {}) },
     workspaceFiles: request.workspaceFiles ?? null,
     excludeRepos: [...(request.excludeRepos ?? [])],
+    ...(request.includeRepos && request.includeRepos.length > 0 ? { includeRepos: [...request.includeRepos] } : {}),
     stashTargets: [...(request.stashTargets ?? [])],
     ...(request.overwriteTargets && request.overwriteTargets.length > 0 ? { overwriteTargets: [...request.overwriteTargets] } : {}),
     ...(request.cleanupSource === true ? { cleanupSource: true } : {}),

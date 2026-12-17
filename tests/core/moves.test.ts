@@ -12,10 +12,12 @@ import {
   moveFailedTitle,
   moveFromPeer,
   moveOutcomeText,
+  choicesOf,
   moveRetry,
   prunedMoves,
   viewMove,
 } from '../../src/core/moves.ts';
+import { choiceOfRetry } from '../../src/web/takeover/retry-model.ts';
 import { TAKEOVER_STEPS, TAKEOVER_STEP_LABELS } from '../../src/core/takeover.ts';
 
 /** D154 · the moves list's pure rules (`src/core/moves.ts`): badges, Home's card, the item's texts, a peer's move, Try again. */
@@ -121,5 +123,15 @@ describe('the moves list (D154)', () => {
     const run = moveAsRun(move({ state: 'done', step: null, target: { id: PC, name: 'pc-office', sessionId: 's9' }, agentSessionId: `r~${PC}~s9` }), ['git push']);
     expect(run.result).toEqual({ sessionId: `r~${PC}~s9`, machineName: 'pc-office', machineId: PC, local: false });
     expect(run.log).toEqual(['git push']);
+  });
+});
+
+describe('D198 · Try again keeps the repos ticked back on', () => {
+  it('keeps includeRepos through the record and back into the dialog choice', () => {
+    const choices = choicesOf({ excludeRepos: ['/a/web'], includeRepos: ['/a/docs'] });
+    expect(choices.includeRepos).toEqual(['/a/docs']);
+    expect(choiceOfRetry(choices)).toMatchObject({ excludeRepos: ['/a/web'], includeRepos: ['/a/docs'] });
+    expect(choicesOf({})).not.toHaveProperty('includeRepos');
+    expect(choiceOfRetry(choicesOf({}))).not.toHaveProperty('includeRepos');
   });
 });
