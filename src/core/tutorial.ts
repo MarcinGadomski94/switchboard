@@ -227,6 +227,8 @@ const V2_5_27 = '2.5.27';
 const V2_5_29 = '2.5.29';
 /** The version D197 (the head dev reads, edits and hears of every step) ships in (the next release after 2.5.30; adjust if it ships later). */
 const V2_5_31 = '2.5.31';
+/** The version D198 (a move carries only the repos the agent edited; a problem unticks a repo) ships in (the next release after 2.5.33; adjust if it ships later). */
+const V2_5_34 = '2.5.34';
 
 /** Team (D100): the steps on the Team page say this when it is not on screen (D132: Team is always on, so they point to its sidebar icon). */
 const TEAM_OPEN = 'Open Team in the sidebar (the ⚑ icon) to see this. ';
@@ -2590,6 +2592,25 @@ export const WHATS_NEW: readonly WhatsNewFeature[] = [
         anchors: ['v2-project-head-dev'],
         v2Route: '/projects',
         missing: 'Open one of your projects: the Head dev card is under its header.',
+      },
+    ],
+  },
+  // D198: a move ticks only the repos the agent edited and leaves a repo with a problem out instead of blocking (docs/peers.md → A complete move (D152) → Repos to carry).
+  {
+    id: 'move-fewer-blockers',
+    decision: 'D198',
+    version: V2_5_34,
+    title: 'Moves stop blocking on repos you do not need',
+    ui: 'v2',
+    steps: [
+      {
+        id: 'carry',
+        title: 'Only the repos the agent edited are ticked',
+        what: 'The move dialog now ticks only the repos the agent edited (and the one it runs in). Repos it only read or only ran commands in are listed unticked: tick one to carry it. A repo with a problem on the other computer (an unreachable remote, a folder in the way, a diverged branch, uncommitted changes) is left out with "Can’t carry: the reason" instead of blocking the whole move; tick it to see what it needs.',
+        todo: ['Open an agent’s ⋯ › Move to computer… and look at the Repos to carry list.'],
+        anchors: ['move-carry'],
+        v2Route: '/agents',
+        missing: 'Open an agent in Agents and choose ⋯ › Move to computer… to see the repos it would carry. ',
       },
     ],
   },
