@@ -254,10 +254,19 @@ describe('D198 · a blocked outside repo', () => {
     const used = withOutsideMode(EMPTY_CHOICE, 'tool-repo', 'use', null, p);
     expect(choiceBody(used)).toEqual({ placement: { roots: [], outsideCarry: { 'tool-repo': true } }, includeRepos: ['/Users/dev/Personal/tool-repo'] });
     expect(outsideRows(p, used).map((row) => [row.mode, row.note])).toEqual([['use', null]]);
-    const left = withOutsideMode(used, 'tool-repo', 'leave', null, p);
+    // The preview after "use" no longer names it (carried anyway); leaving it goes back to the default.
+    const carriedPreview = { ...p, autoExcluded: [] } as TakeoverPreview;
+    const left = withOutsideMode(used, 'tool-repo', 'leave', null, carriedPreview);
     expect(left.includeRepos).toBeUndefined();
     expect(left.excludeRepos).toBeUndefined();
-    expect(outsideRows(p, left)[0]?.mode).toBe('leave');
+    expect(left.placement?.outsideCarry).toBeUndefined();
+    expect(outsideRows(carriedPreview, left)[0]?.mode).toBe('leave');
+    // The server's next answer names it again; one "use" carries it.
+    const afterLeave = choiceAfterPreview(left, { ...p, placement: left.placement } as TakeoverPreview);
+    const back = withOutsideMode(afterLeave, 'tool-repo', 'use', null, p);
+    expect(back.includeRepos).toEqual(['/Users/dev/Personal/tool-repo']);
+    expect(back.leftOutByDefault).toBeUndefined();
+    expect(outsideRows(p, back)[0]?.mode).toBe('use');
   });
 });
 

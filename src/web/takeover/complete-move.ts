@@ -116,8 +116,10 @@ function withDefaultOut(choice: MoveChoice, paths: readonly string[], on: boolea
   // An older explicit exclusion would win over the tick; the default leaves it out already.
   const excluded = (choice.excludeRepos ?? []).filter((entry) => !paths.includes(entry));
   for (const entry of paths) {
-    if (on) included.add(entry);
-    else {
+    if (on) {
+      included.add(entry);
+      remembered.delete(entry);
+    } else {
       included.delete(entry);
       remembered.add(entry);
     }
@@ -475,8 +477,10 @@ export function outsideRows(preview: TakeoverPreview, choice: MoveChoice): Outsi
   return (preview.source.repos ?? [])
     .filter((repo) => repo.outside === true)
     .map((repo): OutsideRow => {
-      const auto = (choice.includeRepos ?? []).includes(repo.path) ? undefined : preview.autoExcluded?.find((entry) => entry.path === repo.path);
-      const carried = outsideCarried(repo, placement?.outsideCarry) && !(choice.excludeRepos ?? []).includes(repo.path) && auto === undefined;
+      const included = (choice.includeRepos ?? []).includes(repo.path);
+      const auto = included ? undefined : preview.autoExcluded?.find((entry) => entry.path === repo.path);
+      const remembered = !included && (choice.leftOutByDefault ?? []).includes(repo.path);
+      const carried = outsideCarried(repo, placement?.outsideCarry) && !(choice.excludeRepos ?? []).includes(repo.path) && auto === undefined && !remembered;
       const plan = carried ? (preview.target.repos.find((entry) => entry.key === repo.key) ?? null) : null;
       const check = checks.find((entry) => entry.key === repo.key) ?? null;
       const evidence = worksInEvidenceLabel(repo.evidence);
@@ -520,12 +524,15 @@ export function targetWorkspaceOf(preview: TakeoverPreview): string | null {
  * D198: one `preview` left out by default (blocked on the target) is carried anyway with `includeRepos`.
  */
 export function withOutsideMode(choice: MoveChoice, key: string, mode: OutsideMode, targetWorkspace: string | null = null, preview?: TakeoverPreview): MoveChoice {
-  const base = mode === 'leave' ? (choice.placement ?? { roots: [] }) : withTargetWorkspace(choice.placement, targetWorkspace);
-  const carry: Record<string, boolean> = { ...(base.outsideCarry ?? {}), [key]: mode !== 'leave' };
-  const withCarry: TargetPlacement = { ...base, roots: [...base.roots], outsideCarry: carry };
-  const placement = mode === 'leave' ? withCarry : withRepoMode(withCarry, key, mode);
   const defaultOut = defaultOutPaths(choice, preview);
   const paths = (preview?.source.repos ?? []).filter((repo) => repo.outside === true && repo.key === key && defaultOut.has(repo.path)).map((repo) => repo.path);
+  const base = mode === 'leave' ? (choice.placement ?? { roots: [] }) : withTargetWorkspace(choice.placement, targetWorkspace);
+  const carry: Record<string, boolean> = { ...(base.outsideCarry ?? {}), [key]: mode !== 'leave' };
+  // D198: leaving a repo the defaults leave out goes back to the default (a written `false` would hide it from the next preview's reasons).
+  if (mode === 'leave' && paths.length > 0) delete carry[key];
+  const { outsideCarry: _carry, ...plain } = base;
+  const withCarry: TargetPlacement = { ...plain, roots: [...base.roots], ...(Object.keys(carry).length > 0 ? { outsideCarry: carry } : {}) };
+  const placement = mode === 'leave' ? withCarry : withRepoMode(withCarry, key, mode);
   return paths.length > 0 ? withDefaultOut({ ...choice, placement }, paths, mode !== 'leave') : { ...choice, placement };
 }
 
