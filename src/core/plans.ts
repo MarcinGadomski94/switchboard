@@ -1300,7 +1300,7 @@ export function planRuleChangedMessage(input: { readonly targetBranch: string; r
 /** D199: sent to a running item's session when its plan switches to local tests (by Switchboard's detection, or the developer: `reason` null). `targetBranch` null = no merge step. */
 export function planLocalTestsMessage(input: { readonly reason: string | null; readonly targetBranch: string | null; readonly branch: string; readonly developerMerges: boolean }): string {
   const rule = input.targetBranch === null ? PLAN_LOCAL_TESTS_NONE_LINE : planMergeRule({ targetBranch: input.targetBranch, branch: input.branch, developerMerges: input.developerMerges, localTests: true });
-  return `Switchboard switched this plan to local tests${input.reason ? ` (${input.reason})` : ' (the developer switched it)'}. ${rule}`;
+  return `${input.reason ? `Switchboard switched this plan to local tests: ${input.reason}` : 'The developer switched this plan to local tests'}. ${rule}`;
 }
 
 // ── MCP tools (the `switchboard` server) ──────────────────────────────────

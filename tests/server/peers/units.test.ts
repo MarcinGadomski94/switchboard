@@ -87,6 +87,11 @@ describe('D48 peer API allow-list', () => {
     expect(peerApiAllowed('GET', '/api/insights/usage/other')).toBe(false);
     expect(peerApiAllowed('POST', '/api/sessions/abc/messages')).toBe(true);
     expect(peerApiAllowed('PUT', '/api/sessions/abc/model')).toBe(true);
+    // D99 / D199: a paired computer's plan settings (merge mode, holds, where the tests run).
+    expect(peerApiAllowed('PUT', '/api/plans/p1/mode')).toBe(true);
+    expect(peerApiAllowed('PUT', '/api/plans/p1/holds')).toBe(true);
+    expect(peerApiAllowed('PUT', '/api/plans/p1/tests')).toBe(true);
+    expect(peerApiAllowed('PUT', '/api/plans/p1/other')).toBe(false);
     // D63: a machine's account profiles, their sign-in (with the paste-back) and a session's account / pin.
     expect(peerApiAllowed('GET', '/api/accounts?refresh=1')).toBe(true);
     expect(peerApiAllowed('POST', '/api/accounts/profiles')).toBe(true);

@@ -147,12 +147,14 @@ export function parsePrReading(stdout: string): PrReading | null {
   };
 }
 
-/** What GitHub's annotation says when it never started an Actions job (billing / spending limit). */
+/** The billing half of GitHub's annotation when it never started an Actions job (billing / spending limit). */
 export const ACTIONS_NOT_STARTED = /spending limit|account payments|billing/i;
+/** The "not started" half: a job that ran and failed with "billing" in a test or file name is no match. */
+const JOB_NOT_STARTED = /\bnot (?:been )?started\b/i;
 
-/** `true` when any annotation message says the job was never started for billing. */
+/** `true` when one annotation message says both that the job was not started and why (billing); docs/ci.md. */
 export function isNotStartedAnnotation(messages: readonly string[]): boolean {
-  return messages.some((message) => ACTIONS_NOT_STARTED.test(message));
+  return messages.some((message) => JOB_NOT_STARTED.test(message) && ACTIONS_NOT_STARTED.test(message));
 }
 
 /** The reading of a PR whose failed checks were never started: still `pending` while other checks run, else `not-started`. */

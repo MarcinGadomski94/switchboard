@@ -27,7 +27,7 @@ interface BranchState {
   conflict?: boolean;
 }
 
-/** Git / gh as the test says, per item branch. */
+/** Git / gh as the test says, per item branch (or per `repo:branch`, which wins). */
 class FakeGit implements PlanGitPort {
   readonly branches = new Map<string, BranchState>();
   defaultBranches: string[] = ['main'];
@@ -48,7 +48,7 @@ class FakeGit implements PlanGitPort {
 
   async inspect(input: PlanRepoInput, options: { conflicts?: boolean } = {}): Promise<PlanRepoState> {
     this.inspected.push({ branch: input.branch, conflicts: options.conflicts === true });
-    const state = this.branches.get(input.branch) ?? {};
+    const state = this.branches.get(`${input.repo}:${input.branch}`) ?? this.branches.get(input.branch) ?? {};
     const pr = state.pr ? { url: state.pr.url ?? `https://example.test/pr/${input.branch}`, state: state.pr.state, baseRefName: input.target, checks: state.pr.checks, mergeable: state.pr.mergeable ?? null } : null;
     return { repo: input.repo, hasWork: state.hasWork ?? state.merged ?? false, merged: state.merged ?? false, pr, ghAvailable: state.ghAvailable ?? true, conflict: options.conflicts === true && state.conflict === true };
   }
@@ -1221,6 +1221,41 @@ describe('D199 · local tests when GitHub Actions can\'t run', () => {
     expect(switched(r)).toHaveLength(2);
   });
 
+  it('a two-repo step (one repo pending, one not started) is not switched again on the same heads after the developer switches back', async () => {
+    const r = await setup();
+    const created = await r.plans.create({ sourceSessionId: r.sourceId, title: 'Two repos', targetBranch: 'feature/PROJ-902-two', repos: ['acme-front', 'acme-api'] });
+    const { itemId } = await r.plans.addItem(created.id, { todo: { title: 'Both' } });
+    await r.plans.startPlan(created.id, { mergeMode: 'agents' });
+    await settle(r);
+    const running = await item(r, created.id, itemId);
+    const branch = running.branch as string;
+    const refresh = async (): Promise<void> => {
+      await status(r, running.runSessionId as string, 'run');
+      await status(r, running.runSessionId as string, 'idle');
+    };
+    r.git.branches.set(`acme-front:${branch}`, { hasWork: true, pr: { state: 'OPEN', checks: { state: 'pending', summary: 'running: e2e', sha: 'fff' } } });
+    r.git.branches.set(`acme-api:${branch}`, { hasWork: true, pr: { state: 'OPEN', checks: NOT_STARTED('aaa') } });
+    await refresh();
+    expect((await r.plans.get(created.id)).tests).toBe('local');
+    await r.plans.setTests(created.id, { tests: 'actions' });
+    await refresh();
+    await refresh();
+    expect((await r.plans.get(created.id)).tests).toBe('actions');
+    expect(switched(r)).toHaveLength(1);
+    r.git.branches.set(`acme-api:${branch}`, { hasWork: true, pr: { state: 'OPEN', checks: NOT_STARTED('bbb') } });
+    await refresh();
+    expect((await r.plans.get(created.id)).tests).toBe('local');
+    expect(switched(r)).toHaveLength(2);
+  });
+
+  it('a merged step whose checks were not started switches the plan but is not told', async () => {
+    const r = await setup();
+    const { planId, running } = await single(r);
+    await prReads(r, running, NOT_STARTED('aaa'), true);
+    expect((await r.plans.get(planId)).tests).toBe('local');
+    expect(switched(r)).toEqual([]);
+  });
+
   it('developer mode: not-started checks count as green for the Merge and switch the plan', async () => {
     const r = await setup();
     const { planId, itemId, running } = await single(r, 'developer');
@@ -1244,7 +1279,7 @@ describe('D199 · local tests when GitHub Actions can\'t run', () => {
     const r = await setup();
     const { planId, running } = await single(r);
     await r.plans.setTests(planId, { tests: 'local' });
-    expect(r.sent).toEqual([{ sessionId: running.runSessionId, text: expect.stringContaining('(the developer switched it)') }]);
+    expect(r.sent).toEqual([{ sessionId: running.runSessionId, text: expect.stringContaining('The developer switched this plan to local tests.') }]);
     await r.plans.setTests(planId, { tests: 'actions' });
     expect(r.sent).toHaveLength(1);
   });

@@ -341,7 +341,8 @@ function ProjectBody({ plan, jira, proposals, todos, put, reload }: { readonly p
                   id="v2-project-tests"
                   className="v2-p-mode-select"
                   value={plan.tests ?? 'actions'}
-                  disabled={finished || blocked !== null}
+                  // A paired computer from before D199 has no tests setting (nor its route).
+                  disabled={finished || blocked !== null || (plan.machine !== null && plan.tests === undefined)}
                   onChange={(event) => void changeTests(event.currentTarget.value as PlanTests)}
                   data-testid="v2-project-tests"
                   options={[

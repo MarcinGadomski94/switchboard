@@ -275,10 +275,10 @@ If feature/x moved on and your branch conflicts with it, rebase onto feature/x f
 
     it('the switch message names why, or the developer', () => {
       const mine = planLocalTestsMessage({ reason: null, targetBranch: 'feature/x', branch: 'todo/a', developerMerges: false });
-      expect(mine).toMatch(/^Switchboard switched this plan to local tests \(the developer switched it\)\. GitHub Actions can't run/);
+      expect(mine).toMatch(/^The developer switched this plan to local tests\. GitHub Actions can't run/);
       expect(mine).toContain('gh pr merge --admin');
       const detected = planLocalTestsMessage({ reason: PLAN_TESTS_NOT_STARTED_REASON('build, test'), targetBranch: null, branch: 'todo/a', developerMerges: false });
-      expect(detected).toBe("Switchboard switched this plan to local tests (GitHub Actions did not start build, test (billing or spending limit)). Run the repository's tests locally before you mark the todo done (GitHub Actions can't run for it right now) and write the commands and their result in your final message.");
+      expect(detected).toBe("Switchboard switched this plan to local tests: GitHub Actions did not start build, test (billing or spending limit). Run the repository's tests locally before you mark the todo done (GitHub Actions can't run for it right now) and write the commands and their result in your final message.");
     });
   });
 

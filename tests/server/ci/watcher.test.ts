@@ -370,6 +370,15 @@ describe('the watcher and Actions jobs that were never started (billing)', () =>
     expect((await r.watcher.status(r.sessionId)).prs[0]?.checks).toBe('red');
   });
 
+  it('a job that ran and failed with an annotation mentioning billing stays red and gets the fix message', async () => {
+    const r = await make();
+    await r.annotate('201', ['BillingServiceTests.Charge failed: expected 10 but was 12 (billing rounding)']);
+    await r.pr({ statusCheckRollup: [red()] });
+    await r.watcher.check(r.worktreeId);
+    expect(r.sent).toHaveLength(1);
+    expect((await r.watcher.status(r.sessionId)).prs[0]?.checks).toBe('red');
+  });
+
   it('a failed annotations read leaves it red and is tried again', async () => {
     let reads = 0;
     const r = await make({ gh: (real) => ({ ...real, viewPr: real.viewPr.bind(real), failedLog: real.failedLog.bind(real), defaultMergeMethod: real.defaultMergeMethod.bind(real), mergePr: real.mergePr.bind(real), listIssues: real.listIssues.bind(real), repoName: real.repoName.bind(real), checkAnnotations: async (...args) => (reads++ === 0 ? null : real.checkAnnotations(...args)) }) });

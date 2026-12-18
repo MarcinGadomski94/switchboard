@@ -24,6 +24,14 @@ describe('not-started checks', () => {
     expect(isNotStartedAnnotation([])).toBe(false);
   });
 
+  it('isNotStartedAnnotation: a ran-and-failed job that only mentions billing is not not-started', () => {
+    expect(isNotStartedAnnotation(["The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check the 'Billing & plans' section in your settings"])).toBe(true);
+    expect(isNotStartedAnnotation(["src/Billing/Invoice.cs(12,5): error CS0103: The name 'x' does not exist"])).toBe(false);
+    expect(isNotStartedAnnotation(['BillingServiceTests.Charge failed'])).toBe(false);
+    // Both halves must be in the same message.
+    expect(isNotStartedAnnotation(['Step was not started', 'BillingServiceTests.Charge failed'])).toBe(false);
+  });
+
   it('the chip names it', () => {
     const pr = { worktreeId: 'w', repo: 'r', branch: 'b', number: 7, url: null, state: 'OPEN', checks: 'not-started', summary: null, review: null, ready: false, attempts: 0, maxAttempts: 3, stopped: null, checkedAt: null } as never;
     expect(ciChip([pr])).toMatchObject({ state: 'not-started', label: 'PR #7 · Actions not started' });
