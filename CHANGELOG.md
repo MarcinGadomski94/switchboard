@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.5.35 (2026-12-18)
+
+### Projects
+- **Plans keep going when GitHub Actions can't run:** when a step's checks failed only because GitHub never started their jobs (out of Actions minutes, a spending limit or a billing problem), Switchboard no longer tells the agent to "fix" them. The plan switches to local tests: each step's agent runs the repository's CI commands in its worktree, merges on its own run if they pass (with `gh pr merge --admin` when branch protection requires the checks), and writes the commands and results in the pull request and its final message. A check that really ran and failed still blocks, as before. The plan page has a **Tests** switch (GitHub Actions / Local) that shows when and why it switched; you can go local ahead of time and switch back once Actions run again. The head dev is told when a plan switches. See `docs/plans.md` and `docs/ci.md` (D199).
+
+### Pull requests
+- **"Actions not started" instead of "CI failed":** a pull request whose checks GitHub never started for billing reasons shows **Actions not started** on the session's PR chip, gets no failure message and raises no "CI keeps failing" item. A paired computer still on an older version shows such a PR as "CI green".
+
 ## 2.5.34 (2026-12-17)
 
 ### Moving agents
