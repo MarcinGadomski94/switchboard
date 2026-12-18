@@ -425,6 +425,12 @@ export interface Plan {
    */
   readonly allowProtectedTarget: boolean;
   readonly maxConcurrency: number;
+  /** Where the plan's tests run: `actions` (GitHub Actions) or `local` (the item's agent runs them). Additive: absent (an older paired Switchboard) = `actions`. */
+  readonly tests?: PlanTests;
+  /** When `tests` was last changed, `null` = never. Additive. */
+  readonly testsSwitchedAt?: string | null;
+  /** Why Switchboard switched `tests`, `null` = the developer did. Additive. */
+  readonly testsReason?: string | null;
   readonly usageThreshold: number;
   readonly answers: PlanAnswers | null;
   readonly state: PlanState;
@@ -1750,11 +1756,14 @@ export function planEstimateNote(estimate: PlanEstimate | undefined): string {
   return parts.length > 0 ? ` (${parts.join('; ')})` : '';
 }
 
+/** Where a plan's tests run: GitHub Actions or the item's agent, locally. */
+export type PlanTests = 'actions' | 'local';
+
 /** One line per item for `plan_status`. */
 export function planStatusText(plan: Plan): string {
   const target = plan.targetBranch === null ? 'no target branch (no merge step)' : plan.mergeMode === 'none' ? `${plan.targetBranch} (no merge step)` : `${plan.targetBranch} → ${plan.baseBranch}${plan.allowProtectedTarget ? ' (agents merge: acknowledged)' : ''}`;
   const repos = plan.reposPerItem === true ? ` · repos picked per item${plan.repos.length > 0 ? ` (${plan.repos.join(', ')})` : ''}` : '';
-  const head = `[${plan.id}] ${plan.title}: ${plan.state}${plan.mergeMode ? ` · ${plan.mergeMode}` : ' · merge mode not chosen'} · ${target}${repos} · ${plan.progress.done}/${plan.progress.total} done${plan.estimatedMinutesLeft !== null ? ` · about ${plan.estimatedMinutesLeft} min left${planEstimateNote(plan.estimate)}` : ''}${plan.held ? ` · held: ${plan.held}` : ''}`;
+  const head = `[${plan.id}] ${plan.title}: ${plan.state}${plan.mergeMode ? ` · ${plan.mergeMode}` : ' · merge mode not chosen'} · ${target}${repos} · ${plan.progress.done}/${plan.progress.total} done${plan.estimatedMinutesLeft !== null ? ` · about ${plan.estimatedMinutesLeft} min left${planEstimateNote(plan.estimate)}` : ''}${plan.held ? ` · held: ${plan.held}` : ''}${plan.tests === 'local' ? ' · tests: local' : ''}`;
   const keyOf = new Map(plan.items.map((item) => [item.id, item.key ?? item.id]));
   const lines = plan.items.map((item) => {
     const after = item.dependsOn.length > 0 ? ` after ${item.dependsOn.map((id) => keyOf.get(id) ?? id).join(', ')}` : '';

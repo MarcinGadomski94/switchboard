@@ -38,7 +38,8 @@ type Control = 'start' | 'pause' | 'resume' | 'cancel';
  *   `POST /api/plans/{id}/items/{itemId}/merge | open-pr | send-back` (`{ comment }`);
  * - `POST /api/plans/{id}/edges` `{ from, to }`; `DELETE /api/plans/{id}/edges/{from}/{to}`;
  * - `POST /api/plans/{id}/start` `{ mergeMode }` (required), `…/pause`, `…/resume`, `…/cancel`;
- *   `PUT /api/plans/{id}/mode` `{ mergeMode }`, `PUT /api/plans/{id}/holds` `{ holds }`.
+ *   `PUT /api/plans/{id}/mode` `{ mergeMode }`, `PUT /api/plans/{id}/holds` `{ holds }`,
+ *   `PUT /api/plans/{id}/tests` `{ tests: 'actions' | 'local' }`.
  *
  * The agent's (the `plan_*` MCP tools), only with the session's agent token. D159: over any plan
  * of this machine (before D159, only the plans whose source is that session; `POST` still makes a
@@ -215,6 +216,14 @@ export async function registerPlanRoutes(app: FastifyInstance, plans: PlanServic
   app.put<{ Params: { id: string } }>('/api/plans/:id/mode', async (request, reply) => {
     try {
       return await plans.setMode(request.params.id, request.body);
+    } catch (error) {
+      return sendPlanError(reply, error);
+    }
+  });
+
+  app.put<{ Params: { id: string } }>('/api/plans/:id/tests', async (request, reply) => {
+    try {
+      return await plans.setTests(request.params.id, request.body);
     } catch (error) {
       return sendPlanError(reply, error);
     }

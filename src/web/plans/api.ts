@@ -1,4 +1,4 @@
-import type { Plan, PlanMergeMode, PlansState } from '../../core/plans.ts';
+import type { Plan, PlanMergeMode, PlansState, PlanTests } from '../../core/plans.ts';
 import type { CliProviderId } from '../../core/cli-providers.ts';
 import { ApiError, keepaliveNow } from '../api/client.ts';
 
@@ -111,6 +111,7 @@ export const plansApi = {
   pause: (id: string) => call<Plan>('POST', `/api/plans/${enc(id)}/pause`),
   resume: (id: string) => call<Plan>('POST', `/api/plans/${enc(id)}/resume`),
   cancel: (id: string) => call<Plan>('POST', `/api/plans/${enc(id)}/cancel`),
+  setTests: (id: string, tests: PlanTests) => call<Plan>('PUT', `/api/plans/${enc(id)}/tests`, { tests }),
   setMode: (id: string, mergeMode: PlanMergeMode, options: StartOptions = {}) => call<Plan>('PUT', `/api/plans/${enc(id)}/mode`, { mergeMode, ...options }),
   setHolds: (id: string, holds: Readonly<Record<string, boolean>>) => call<Plan>('PUT', `/api/plans/${enc(id)}/holds`, { holds }),
 };

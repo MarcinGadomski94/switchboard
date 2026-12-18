@@ -27,6 +27,7 @@ import {
   type PlanSidebarFolderRef,
   type PlanItemFacts,
   type PlanMergeMode,
+  type PlanTests,
   type PlanWaitingOn,
   type PlansState,
   PLAN_ACTIVITY_MAX,
@@ -1300,6 +1301,9 @@ export class PlanService {
       mergeMode: plan.mergeMode,
       allowProtectedTarget: plan.allowProtectedTarget,
       maxConcurrency: plan.maxConcurrency,
+      tests: plan.tests,
+      testsSwitchedAt: plan.testsSwitchedAt,
+      testsReason: plan.testsReason,
       usageThreshold: plan.usageThreshold,
       answers: plan.answers,
       state: plan.state,
@@ -2389,6 +2393,21 @@ export class PlanService {
     if (plan.state !== 'draft') await this.#tellChangedRules(plan, plan.mergeMode, mode, items, items);
     await this.#publish(planId);
     this.kick();
+    return this.get(planId);
+  }
+
+  /**
+   * `PUT /api/plans/{id}/tests` `{ tests: 'actions' | 'local' }`: where the plan's tests run. Stores the
+   * value and when it changed (`testsReason` null = the developer did); the same value again writes nothing.
+   */
+  async setTests(planId: string, body: unknown): Promise<Plan> {
+    const plan = await this.#plan(planId);
+    if (plan.state === 'done' || plan.state === 'cancelled') throw new PlanError(409, 'finished', `the plan is ${plan.state}`);
+    const tests = isRecord(body) ? body['tests'] : undefined;
+    if (tests !== 'actions' && tests !== 'local') throw new PlanError(400, 'invalid', "the tests setting is 'actions' or 'local'", 'tests');
+    if (tests === plan.tests) return this.get(planId);
+    await this.#repo().update(planId, { tests, testsSwitchedAt: this.#nowIso(), testsReason: null });
+    await this.#publish(planId);
     return this.get(planId);
   }
 
