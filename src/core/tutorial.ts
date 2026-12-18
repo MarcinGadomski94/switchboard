@@ -229,6 +229,7 @@ const V2_5_29 = '2.5.29';
 const V2_5_31 = '2.5.31';
 /** The version D198 (a move carries only the repos the agent edited; a problem unticks a repo) ships in (the next release after 2.5.33; adjust if it ships later). */
 const V2_5_34 = '2.5.34';
+const V2_5_35 = '2.5.35';
 
 /** Team (D100): the steps on the Team page say this when it is not on screen (D132: Team is always on, so they point to its sidebar icon). */
 const TEAM_OPEN = 'Open Team in the sidebar (the ⚑ icon) to see this. ';
@@ -2611,6 +2612,25 @@ export const WHATS_NEW: readonly WhatsNewFeature[] = [
         anchors: ['move-carry'],
         v2Route: '/agents',
         missing: 'Open an agent in Agents and choose ⋯ › Move to computer… to see the repos it would carry. ',
+      },
+    ],
+  },
+  // D199: a plan whose GitHub Actions can't run switches to local tests (docs/plans.md → Green checks first).
+  {
+    id: 'plan-local-tests',
+    decision: 'D199',
+    version: V2_5_35,
+    title: 'Plans keep going when GitHub Actions can’t run',
+    ui: 'v2',
+    steps: [
+      {
+        id: 'tests',
+        title: 'The Tests switch',
+        what: 'When GitHub never starts a project’s checks (out of Actions minutes, a spending limit), Switchboard switches the project to local tests: its agents run the repository’s tests in their own worktree and merge when they pass, with an admin merge if branch protection insists on the checks. A check that really ran and failed still blocks. The Tests switch in the project’s header shows where tests run and lets you change it yourself; Switchboard never switches back on its own.',
+        todo: ['Open a project and look at Tests in its header: GitHub Actions or Local (agents run them).'],
+        anchors: ['v2-project-tests'],
+        v2Route: '/projects',
+        missing: 'Open one of your projects with a target branch: the Tests switch is in its header.',
       },
     ],
   },

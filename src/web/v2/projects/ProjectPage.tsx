@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { PLAN_CONCURRENCY_MAX, type Plan, type PlanItem, type PlanMergeMode } from '../../../core/plans.ts';
+import { PLAN_CONCURRENCY_MAX, type Plan, type PlanItem, type PlanMergeMode, type PlanTests } from '../../../core/plans.ts';
 import type { PlanJiraState } from '../../../core/plans-jira.ts';
 import { plansApi, refusalText } from '../../plans/api.ts';
 import { jiraApi } from '../../plans/jira/api.ts';
@@ -174,6 +174,16 @@ function ProjectBody({ plan, jira, proposals, todos, put, reload }: { readonly p
     }
   };
 
+  const changeTests = async (next: PlanTests): Promise<void> => {
+    if (next === (plan.tests ?? 'actions')) return;
+    try {
+      put(await plansApi.setTests(plan.id, next));
+      toast({ text: PROJECT_WORDS.testsSet(next === 'local') });
+    } catch (e) {
+      toast({ text: refusalText(e), tone: 'error' });
+    }
+  };
+
   const toggleAck = async (checked: boolean): Promise<void> => {
     if (!plan.mergeMode) return;
     try {
@@ -320,6 +330,28 @@ function ProjectBody({ plan, jira, proposals, todos, put, reload }: { readonly p
               options={Array.from({ length: PLAN_CONCURRENCY_MAX }, (_, i) => ({ value: String(i + 1), label: String(i + 1) }))}
             />
           </span>
+          {/* D199: where the tests run (GitHub Actions, or the agents locally when Actions can't run). */}
+          {plan.targetBranch !== null || plan.tests === 'local' ? (
+            <>
+              <label className="v2-muted v2-p-mode-label" htmlFor="v2-project-tests">
+                {PROJECT_WORDS.tests}:
+              </label>
+              <span data-tour="v2-project-tests" style={{ display: 'inline-flex' }}>
+                <Select
+                  id="v2-project-tests"
+                  className="v2-p-mode-select"
+                  value={plan.tests ?? 'actions'}
+                  disabled={finished || blocked !== null}
+                  onChange={(event) => void changeTests(event.currentTarget.value as PlanTests)}
+                  data-testid="v2-project-tests"
+                  options={[
+                    { value: 'actions', label: PROJECT_WORDS.testsActions },
+                    { value: 'local', label: PROJECT_WORDS.testsLocal },
+                  ]}
+                />
+              </span>
+            </>
+          ) : null}
           {plan.state === 'draft' ? (
             <Button variant="primary" icon="play" disabled={plan.items.length === 0 || blocked !== null} onClick={() => setOverlay({ kind: 'start' })} data-testid="v2-project-start">
               {PROJECT_WORDS.start}
@@ -348,6 +380,12 @@ function ProjectBody({ plan, jira, proposals, todos, put, reload }: { readonly p
               <span className="v2-muted">You confirm “{protectedAckText(plan)}” when you start.</span>
             )}
             <span className="v2-muted v2-p-small">{PROJECT_WORDS.protectedAckNote}</span>
+          </div>
+        ) : null}
+        {plan.tests === 'local' ? (
+          <div className="v2-p-note" data-testid="v2-project-tests-note">
+            <Icon name="info" size="s" />
+            {PROJECT_WORDS.testsNote(plan.testsReason, timeAgo(plan.testsSwitchedAt))}
           </div>
         ) : null}
         {plan.state === 'paused' ? (

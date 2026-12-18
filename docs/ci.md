@@ -99,6 +99,7 @@ The header's top row shows a small chip for the session's PR, only while it has 
 |---|---|
 | `PR #12 · CI running` | blue dot: its checks still run |
 | `PR #12 · CI failed` | red: a check failed |
+| `PR #12 · Actions not started` | every failed check was never started by GitHub (billing / spending limit, D199) |
 | `PR #12 · CI green` | green: all checks pass |
 | `PR #12 · ready to merge` | green: ready to merge, as above |
 | `PR #12 · merged` | violet: merged |
@@ -106,6 +107,10 @@ The header's top row shows a small chip for the session's PR, only while it has 
 The most urgent of the session's open PRs is shown. A click opens the PR on GitHub; the tooltip names the repo, branch, failing checks, review state and attempts. The chip is fed by `GET /api/sessions/{id}/ci` and refreshed on `ciChanged`.
 
 A session without a PR shows nothing, so the visual oracle's session header is unchanged.
+
+## Actions that never started (D199)
+
+When every failed check of a head is a GitHub Actions job that GitHub never started (the account is out of minutes or at its spending limit), the head reads as `not-started` instead of `red`. For each failed check run the watcher calls `gh api repos/{owner}/{repo}/check-runs/<id>/annotations` once per head (cached with the head's state, never per poll) and matches the annotation text on `spending limit`, `account payments` or `billing` (the reason, not one exact sentence). One failure that is not such a job, or whose annotations cannot be read, keeps the head `red`; while other checks still run it stays `pending`. For a `not-started` head the watcher sends no failure message, raises no `ci-failing` Inbox item and counts no attempt; the chip reads `PR #12 · Actions not started`. Plans reads the state from here, switches the plan to local tests and counts the checks as absent (`docs/plans.md` → *Red checks go back to the session*).
 
 ## Plans (D99)
 
