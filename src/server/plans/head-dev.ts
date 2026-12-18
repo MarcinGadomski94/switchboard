@@ -724,6 +724,16 @@ export class PlanHeadDevs {
     for (const event of fresh) await this.#host.env.send(row.sessionId, headDevStepEventMessage({ planId: plan.id, planTitle: plan.title, event })).catch((error: unknown) => this.#host.onError(error));
   }
 
+  /** D199 · a plan-wide event (the tests switched to local) for plan `plan`'s head dev, gated like {@link stepEvents}; not told later. */
+  async planEvent(plan: PlanRecord, text: string): Promise<void> {
+    if (this.#closed || (plan.state !== 'running' && plan.state !== 'paused')) return;
+    const row = this.#host.db()?.headDevs.get(plan.id);
+    if (!row || !row.routing || row.sessionId === null) return;
+    const session = await this.#host.store.sessions.get(row.sessionId);
+    if (!session || session.closedAt !== null) return;
+    await this.#host.env.send(row.sessionId, `Plan "${plan.title}" [${plan.id}]: ${text}`).catch((error: unknown) => this.#host.onError(error));
+  }
+
   /** D137: the head dev sessions of plans that are not done or cancelled (the archive keeps them). */
   async liveSessions(): Promise<string[]> {
     const db = this.#host.db();

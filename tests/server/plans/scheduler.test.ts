@@ -1143,3 +1143,109 @@ describe('D149 · the Timeline follows needs-you and questions back to running',
     expect(a.spans.at(-2)?.endedAt).not.toBeNull();
   });
 });
+
+describe('D199 · local tests when GitHub Actions can\'t run', () => {
+  const NOT_STARTED = (sha: string): PlanChecks => ({ state: 'not-started', summary: 'not started: build, test', sha });
+  const switched = (r: Rig): string[] => r.sent.filter((entry) => entry.text.includes('switched this plan to local tests')).map((entry) => entry.sessionId);
+  const fixes = (r: Rig): number => r.sent.filter((entry) => entry.text.includes('Fix them and push again')).length;
+
+  /** A one-item plan started in `mode`; answers the plan id and its running item. */
+  async function single(r: Rig, mode: 'agents' | 'developer' = 'agents') {
+    const plan = await r.plans.create({ sourceSessionId: r.sourceId, title: 'Billing', targetBranch: 'feature/PROJ-900-billing' });
+    const { itemId } = await r.plans.addItem(plan.id, { todo: { title: 'Bill me' } });
+    await r.plans.startPlan(plan.id, { mergeMode: mode });
+    await settle(r);
+    return { planId: plan.id, itemId, running: await item(r, plan.id, itemId) };
+  }
+
+  /** The item's PR reads `checks` (open, not merged) and its turn ends (a refresh). */
+  async function prReads(r: Rig, running: { branch: string | null; runSessionId: string | null }, checks: PlanChecks, merged = false): Promise<void> {
+    r.git.branches.set(running.branch as string, { hasWork: true, merged, pr: { state: merged ? 'MERGED' : 'OPEN', checks } });
+    await status(r, running.runSessionId as string, 'run');
+    await status(r, running.runSessionId as string, 'idle');
+  }
+
+  it('a step whose checks were not started switches the plan to local and tells its session', async () => {
+    const r = await setup();
+    const { planId, itemId, running } = await single(r);
+    await prReads(r, running, NOT_STARTED('aaa'));
+    const plan = await r.plans.get(planId);
+    expect(plan.tests).toBe('local');
+    expect(plan.testsReason).toContain('billing');
+    expect(plan.testsSwitchedAt).toBeTruthy();
+    expect(switched(r)).toEqual([running.runSessionId]);
+    expect(r.sent.find((entry) => entry.text.includes('switched this plan to local tests'))?.text).toContain('gh pr merge --admin');
+    expect(fixes(r)).toBe(0);
+    expect(await item(r, planId, itemId)).toMatchObject({ state: 'running' });
+    expect(plan.activity?.some((line) => line.text.startsWith('Tests switched to local: GitHub Actions did not start build, test'))).toBe(true);
+    expect(r.errors).toEqual([]);
+  });
+
+  it('a merged step with not-started checks is done', async () => {
+    const r = await setup();
+    const { planId, itemId, running } = await single(r);
+    await prReads(r, running, NOT_STARTED('aaa'), true);
+    expect((await item(r, planId, itemId)).state).toBe('done');
+  });
+
+  it('a check that ran and failed still sends the fix message and keeps the plan on actions', async () => {
+    const r = await setup();
+    const { planId, running } = await single(r);
+    await prReads(r, running, { state: 'red', summary: 'failed: build', sha: 'aaa' });
+    expect(fixes(r)).toBe(1);
+    expect(switched(r)).toEqual([]);
+    expect((await r.plans.get(planId)).tests).toBe('actions');
+  });
+
+  it('a plan already local is not switched again', async () => {
+    const r = await setup();
+    const { planId, running } = await single(r);
+    await prReads(r, running, NOT_STARTED('aaa'));
+    const first = (await r.plans.get(planId)).testsSwitchedAt;
+    await r.clock.advanceTo(new Date('2026-10-13T10:05:00Z'), () => settle(r));
+    await prReads(r, running, NOT_STARTED('bbb'));
+    expect((await r.plans.get(planId)).testsSwitchedAt).toBe(first);
+    expect(switched(r)).toHaveLength(1);
+  });
+
+  it('after the developer switches back, a new not-started head switches it again', async () => {
+    const r = await setup();
+    const { planId, running } = await single(r);
+    await prReads(r, running, NOT_STARTED('aaa'));
+    await r.plans.setTests(planId, { tests: 'actions' });
+    // The same head again: the developer's choice stands.
+    await prReads(r, running, NOT_STARTED('aaa'));
+    expect((await r.plans.get(planId)).tests).toBe('actions');
+    await prReads(r, running, NOT_STARTED('bbb'));
+    expect((await r.plans.get(planId)).tests).toBe('local');
+    expect(switched(r)).toHaveLength(2);
+  });
+
+  it('developer mode: not-started checks count as green for the Merge and switch the plan', async () => {
+    const r = await setup();
+    const { planId, itemId, running } = await single(r, 'developer');
+    await prReads(r, running, NOT_STARTED('aaa'));
+    expect((await item(r, planId, itemId)).state).toBe('ready-to-merge');
+    expect((await r.plans.get(planId)).tests).toBe('local');
+    expect(r.sent.find((entry) => entry.text.includes('switched this plan to local tests'))?.text).toContain('Do not merge it yourself');
+  });
+
+  it('a step started while local gets the local brief', async () => {
+    const r = await setup();
+    const plan = await r.plans.create({ sourceSessionId: r.sourceId, title: 'Local', targetBranch: 'feature/PROJ-901-local' });
+    await r.plans.addItem(plan.id, { todo: { title: 'Local work' } });
+    await r.plans.setTests(plan.id, { tests: 'local' });
+    await r.plans.startPlan(plan.id, { mergeMode: 'agents' });
+    await settle(r);
+    expect(r.runs[0]?.task('todo/local-work')).toContain('only if your local run passed');
+  });
+
+  it('switching to local by the developer tells running steps; switching back to actions sends nothing', async () => {
+    const r = await setup();
+    const { planId, running } = await single(r);
+    await r.plans.setTests(planId, { tests: 'local' });
+    expect(r.sent).toEqual([{ sessionId: running.runSessionId, text: expect.stringContaining('(the developer switched it)') }]);
+    await r.plans.setTests(planId, { tests: 'actions' });
+    expect(r.sent).toHaveLength(1);
+  });
+});
