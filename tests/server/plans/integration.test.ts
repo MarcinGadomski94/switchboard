@@ -498,12 +498,12 @@ describe('D99 · a plan on the real path', () => {
     expect(r.s.errors).toEqual([]);
   }, 90_000);
 
-  it('PUT /tests: a plan switches to local tests (reason null, switched-at set); a bad value is 400; a cancelled plan 409', async () => {
+  it('PUT /tests: a plan switches to local tests (reason null, switched-at set); a bad value is 422; a cancelled plan 409', async () => {
     const r = await setup();
     const created = await makePlan(r, { 'PROJ-1': [] });
     expect(created).toMatchObject({ tests: 'actions', testsSwitchedAt: null, testsReason: null });
     const bad = await call('PUT', `/api/plans/${created.id}/tests`, { tests: 'x' });
-    expect(bad.statusCode).toBe(400);
+    expect(bad.statusCode).toBe(422);
     const set = await call('PUT', `/api/plans/${created.id}/tests`, { tests: 'local' });
     expect(set.statusCode, set.body).toBe(200);
     const local = set.json() as Plan;

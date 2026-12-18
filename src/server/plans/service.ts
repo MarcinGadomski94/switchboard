@@ -2404,7 +2404,7 @@ export class PlanService {
     const plan = await this.#plan(planId);
     if (plan.state === 'done' || plan.state === 'cancelled') throw new PlanError(409, 'finished', `the plan is ${plan.state}`);
     const tests = isRecord(body) ? body['tests'] : undefined;
-    if (tests !== 'actions' && tests !== 'local') throw new PlanError(400, 'invalid', "the tests setting is 'actions' or 'local'", 'tests');
+    if (tests !== 'actions' && tests !== 'local') throw invalid('tests', "the tests setting is 'actions' or 'local'");
     if (tests === plan.tests) return this.get(planId);
     await this.#repo().update(planId, { tests, testsSwitchedAt: this.#nowIso(), testsReason: null });
     await this.#publish(planId);
