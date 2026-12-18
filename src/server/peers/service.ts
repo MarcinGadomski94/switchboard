@@ -306,10 +306,10 @@ export const PEER_API_ALLOW: ReadonlyArray<readonly [method: string, path: RegEx
   // D134: its Usage breakdown and its per-turn rows (the merged breakdown's pull).
   ['GET', /^\/api\/insights(?:\/rows|\/usage(?:\/rows)?)?$/],
   // Plans (D99) hook: that machine's plans (they run there): read, create / edit / delete, items, dependencies, start / pause / resume / cancel, mode and holds.
-  // D121: an item's Reopen too, like retry and Mark done.
+  // D121: an item's Reopen too, like retry and Mark done. D199: where its tests run (`tests`).
   ['GET', /^\/api\/plans(?:\/[^/]+)?$/],
   ['POST', /^\/api\/plans$/],
-  ['PUT', /^\/api\/plans\/[^/]+(?:\/(?:mode|holds|items\/[^/]+))?$/],
+  ['PUT', /^\/api\/plans\/[^/]+(?:\/(?:mode|holds|tests|items\/[^/]+))?$/],
   ['DELETE', /^\/api\/plans\/[^/]+(?:\/items\/[^/]+|\/edges\/[^/]+\/[^/]+)?$/],
   ['POST', /^\/api\/plans\/[^/]+\/(?:items|edges|start|pause|resume|cancel|head-dev)$/],
   ['POST', /^\/api\/plans\/[^/]+\/items\/[^/]+\/(?:retry|done|reopen|merge|open-pr|send-back)$/],

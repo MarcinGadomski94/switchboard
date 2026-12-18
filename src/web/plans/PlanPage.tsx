@@ -353,6 +353,11 @@ export function PlanPage({ planId }: { readonly planId: string }) {
           <span className="sb-plan-chip sb-plan-branch" data-testid="plan-target">
             {targetChip(plan)}
           </span>
+          {plan.tests === 'local' ? (
+            <span className="sb-plan-chip" data-testid="plan-tests-chip" title={plan.testsReason ?? 'Set by you'}>
+              tests: local
+            </span>
+          ) : null}
           <span className="sb-plan-state" data-state={plan.state} data-testid="plan-state">
             {planStateText(plan)}
           </span>

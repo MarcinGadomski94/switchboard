@@ -140,6 +140,34 @@ test('Start with the approval mode and a subfolder for its steps (D130), then Ho
   await expect(page.getByTestId('v2-project-held')).toHaveCount(0);
 });
 
+test('the Tests switch: GitHub Actions by default, Local on a choice, and the note with its reason (D199)', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto(`${world.baseUrl}/projects`);
+  source ||= await world.sourceSession(page, 'v2-projects');
+  const planId = await draft(page, 'Acme tests', ['Only step']);
+  await page.goto(`${world.baseUrl}/projects/${planId}`);
+  const select = page.getByTestId('v2-project-tests');
+  await expect(select).toHaveValue('actions');
+  await expect(page.getByTestId('v2-project-tests-note')).toHaveCount(0);
+  const put = page.waitForRequest((request) => request.method() === 'PUT' && request.url().endsWith(`/api/plans/${planId}/tests`));
+  await select.selectOption('local');
+  expect((await put).postDataJSON()).toEqual({ tests: 'local' });
+  await expect(select).toHaveValue('local');
+  await expect(page.getByTestId('v2-project-tests-note')).toContainText('Tests run locally: set by you');
+  await expect.poll(async () => (await world.plan(page, planId)).tests).toBe('local');
+
+  // A plan Switchboard switched shows why (the reason is only set by detection, so the read is stubbed).
+  const reason = 'GitHub Actions did not start test (billing or spending limit)';
+  await page.route(new RegExp(`/api/plans/${planId}$`), async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const response = await route.fetch();
+    const body = (await response.json()) as object;
+    return route.fulfill({ response, json: { ...body, tests: 'local', testsReason: reason, testsSwitchedAt: new Date().toISOString() } });
+  });
+  await page.reload();
+  await expect(page.getByTestId('v2-project-tests-note')).toContainText(`Tests run locally: ${reason}, just now.`);
+});
+
 test('Combine and Send back a step ready for approval', async ({ page }) => {
   test.setTimeout(150_000);
   await page.goto(`${world.baseUrl}/projects`);

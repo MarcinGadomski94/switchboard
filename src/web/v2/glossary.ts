@@ -385,6 +385,7 @@ export const HOME_WORDS = {
   testsPassed: 'automatic tests passed',
   testsFailed: 'automatic tests failed',
   testsRunning: 'automatic tests running',
+  testsNotStarted: 'automatic tests not started',
   combined: 'combined',
   download: 'Download',
   // Lane X · P1: why Start agent is disabled (its tooltip).
@@ -2017,6 +2018,12 @@ export const PROJECT_WORDS = {
   whoApproves: 'Who approves combining',
   /** 2026-11-23: how many steps run at once (1–16), changeable before Start and while it runs. */
   maxAgents: 'Max agents at once',
+  /** D199: where the plan's tests run. */
+  tests: 'Tests',
+  testsActions: 'GitHub Actions',
+  testsLocal: 'Local (agents run them)',
+  testsSet: (local: boolean): string => (local ? 'Tests now run locally.' : 'Tests run on GitHub Actions again.'),
+  testsNote: (reason: string | null | undefined, when: string): string => `Tests run locally: ${reason ?? 'set by you'}${when ? `, ${when}` : ''}. Agents merge on their own test run; switch back once Actions can run.`,
   maxAgentsSet: (n: number): string => `Up to ${n} ${n === 1 ? 'agent' : 'agents'} at once.`,
   protectedAck: (branch: string): string => `Agents will combine straight into ${branch}`,
   protectedAckNote: 'Needed before agents may combine into a protected branch.',
@@ -2249,6 +2256,7 @@ export const AGENT_WORDS = {
   testsPassing: 'Automatic tests: passing',
   testsFailing: 'Automatic tests: failing',
   testsRunning: 'Automatic tests: running',
+  testsNotStarted: 'Automatic tests: not started',
   testsMerged: 'Change request combined',
   sentBack: (attempt: number, max: number): string => `sent back, try ${attempt} of ${max}`,
   testsGaveUp: 'gave up',

@@ -705,3 +705,24 @@ describe('D197 · what the head dev reads, edits and hears', () => {
     expect(r.errors).toEqual([]);
   });
 });
+
+describe('D199 · the head dev hears the tests switch', () => {
+  it('the head dev hears the tests switch (routing on); the steps get the local line', async () => {
+    const r = await setup();
+    const { planId, headDev, run1, run2 } = await runningPlan(r);
+    expect((await call(r, 'PUT', `/api/plans/${planId}/tests`, { tests: 'local' })).status).toBe(200);
+    const told = r.sent.filter((entry) => entry.sessionId === headDev && entry.text.includes('Tests switched to local'));
+    expect(told).toHaveLength(1);
+    expect(told[0]?.text).toBe(`Plan "Acme checkout" [${planId}]: Tests switched to local: by the developer`);
+    for (const run of [run1, run2]) expect(r.sent.some((entry) => entry.sessionId === run && entry.text.includes("Run the repository's tests locally before you mark the todo done"))).toBe(true);
+    expect(r.errors).toEqual([]);
+  });
+
+  it('not when routing is off', async () => {
+    const r = await setup();
+    const { planId, headDev } = await runningPlan(r);
+    expect((await call(r, 'PUT', `/api/plans/${planId}`, { headDevRouting: false })).status).toBe(200);
+    expect((await call(r, 'PUT', `/api/plans/${planId}/tests`, { tests: 'local' })).status).toBe(200);
+    expect(r.sent.some((entry) => entry.sessionId === headDev && entry.text.includes('Tests switched to local'))).toBe(false);
+  });
+});

@@ -6,6 +6,8 @@ import {
   type SessionPr,
   ciFailureMessage,
   failureSignature,
+  isNotStartedAnnotation,
+  notStartedReading,
   prReadyToMerge,
   trimLogTail,
 } from '../../core/ci.ts';
@@ -114,6 +116,9 @@ function notReadyReason(pr: PrReading): string {
  * - **Red checks:** the failing job's log tail goes to the session as a normal message, one
  *   per red head, at most `ci.maxAttempts` per PR; the same failure twice in a row, or the
  *   cap, stops it and raises "CI keeps failing on PR #n …" (Open PR / Open session / Try again).
+ * - **Never started:** a red head whose every failing Actions job GitHub never started (billing or
+ *   spending limit, told by the job's annotations, read once per head) reads as `not-started`: no
+ *   message, no attempt, no "CI keeps failing" item; it is not ready to merge either.
  * - **Green and approved** (or no approval required): "PR #n ready to merge" with Merge PR
  *   (`gh pr merge`, only on the click) and Open PR; once merged, D30's "PR merged" item offers
  *   the clean-up. A session whose PR another feature merges (Plans) gets no such item.
@@ -139,6 +144,8 @@ export class PrWatcher {
   readonly #discovered = new Map<string, number>();
   /** Worktree without a watch row → when it was last read (a PR D30 saw that gh cannot read now is not asked every tick). */
   readonly #tried = new Map<string, number>();
+  /** `${head}\0${failing names}` → whether every failing job was never started (only fully read answers are kept). */
+  readonly #notStarted = new Map<string, boolean>();
   /** Session → whether its last status was a running turn. */
   readonly #turns = new Map<string, boolean>();
   #timer: NodeJS.Timeout | undefined;
@@ -265,7 +272,8 @@ export class PrWatcher {
     const key = `${repoPath}\0${branch}\0${owner ?? ''}`;
     const cached = this.#cache.get(key);
     if (cached && this.#now() - cached.at < PR_READ_TTL_MS) return cached.result;
-    const result = await this.#gh.viewPr(cwd, branch, owner);
+    const viewed = await this.#gh.viewPr(cwd, branch, owner);
+    const result: PrViewResult = viewed.kind === 'pr' ? { kind: 'pr', pr: await this.#classify(cwd, viewed.pr, owner) } : viewed;
     if (result.kind !== 'error') this.#cache.set(key, { at: this.#now(), result });
     return result;
   }
@@ -300,7 +308,8 @@ export class PrWatcher {
     if (!worktree || worktree.removedAt !== null) return;
     const cwd = (await isDirectory(worktree.path)) ? worktree.path : worktree.repoPath;
     const settings = await ciSettingsOf(this.#store.settings);
-    const result = await this.#gh.viewPr(cwd, worktree.branch, worktree.sessionId);
+    const viewed = await this.#gh.viewPr(cwd, worktree.branch, worktree.sessionId);
+    const result: PrViewResult = viewed.kind === 'pr' ? { kind: 'pr', pr: await this.#classify(cwd, viewed.pr, worktree.sessionId) } : viewed;
     const now = this.#now();
     this.#tried.set(worktreeId, now);
     const previous = await this.#store.prWatch.get(worktreeId);
@@ -336,6 +345,9 @@ export class PrWatcher {
       // Merged or closed: the watch ends; its items close; a merged one offers the clean-up (D30).
       await this.#notices.closeCiNotices(worktreeId, pr.state === 'MERGED' ? 'merged' : 'closed');
       if (pr.state === 'MERGED' && previous?.prState !== 'MERGED' && this.#cleanup) await this.#cleanup(worktreeId).catch(this.#onError);
+    } else if (pr.checks.state === 'not-started') {
+      // Actions never started the jobs (billing): nothing to fix, nothing to merge; the items of an earlier head close.
+      await this.#notices.closeCiNotices(worktreeId, 'not-started', ['ci-failing', 'ci-ready']);
     } else if (pr.checks.state === 'red') {
       await this.#notices.closeCiNotices(worktreeId, 'not-ready', ['ci-ready']);
       row = await this.#onRed(worktree, row, pr, cwd, settings);
@@ -346,6 +358,36 @@ export class PrWatcher {
       else await this.#notices.closeCiNotices(worktreeId, 'not-ready', ['ci-ready']);
     }
     if (fresh || changed(previous, row)) this.#publish(worktree.sessionId);
+  }
+
+  /**
+   * A red head whose every failing check is an Actions job GitHub never started (its annotations say
+   * billing / spending limit) becomes the not-started reading. Read once per head: the answer is kept
+   * only when every annotation read succeeded, so a failed read stays red and is asked again.
+   */
+  async #classify(cwd: string, pr: PrReading, owner: string | null): Promise<PrReading> {
+    if (pr.checks.state !== 'red' || pr.headRefOid === null || pr.failing.length === 0) return pr;
+    const jobs: string[] = [];
+    for (const check of pr.failing) {
+      if (check.jobId === null) return pr;
+      jobs.push(check.jobId);
+    }
+    const key = `${pr.headRefOid}\0${pr.failing.map((check) => check.name).join('\0')}`;
+    let notStarted = this.#notStarted.get(key);
+    if (notStarted === undefined) {
+      notStarted = true;
+      for (const job of jobs) {
+        const messages = await this.#gh.checkAnnotations(cwd, job, owner);
+        if (messages === null) return pr;
+        if (!isNotStartedAnnotation(messages)) {
+          notStarted = false;
+          break;
+        }
+      }
+      if (this.#notStarted.size >= 500) this.#notStarted.delete(this.#notStarted.keys().next().value as string);
+      this.#notStarted.set(key, notStarted);
+    }
+    return notStarted ? notStartedReading(pr) : pr;
   }
 
   async #onRed(worktree: WorktreeRecord, row: PrWatchRecord, pr: PrReading, cwd: string, settings: Awaited<ReturnType<typeof ciSettingsOf>>): Promise<PrWatchRecord> {

@@ -27,6 +27,7 @@ import {
   type PlanSidebarFolderRef,
   type PlanItemFacts,
   type PlanMergeMode,
+  type PlanTests,
   type PlanWaitingOn,
   type PlansState,
   PLAN_ACTIVITY_MAX,
@@ -45,6 +46,8 @@ import {
   normalizeItemKey,
   pickReposMessage,
   planChecksMessage,
+  planLocalTestsMessage,
+  PLAN_TESTS_NOT_STARTED_REASON,
   planConflictMessage,
   planItemBranch,
   planItemBrief,
@@ -530,6 +533,8 @@ export class PlanService {
   readonly #acting = new Set<string>();
   /** D121: done items whose merge was proven (local, remote-tracking or PR evidence): never re-checked. */
   readonly #provenMerged = new Set<string>();
+  /** D199: `itemId:sha` heads whose not-started checks detection handled (a multi-repo item's stored checks may be another repo's). */
+  readonly #notStartedHeads = new Set<string>();
   /** D121: done items whose last re-check could not tell (unreadable PR, a gone branch) → when (ms). */
   readonly #repairLooked = new Map<string, number>();
   /** D121: the reopen listeners (the Jira lane). */
@@ -1300,6 +1305,9 @@ export class PlanService {
       mergeMode: plan.mergeMode,
       allowProtectedTarget: plan.allowProtectedTarget,
       maxConcurrency: plan.maxConcurrency,
+      tests: plan.tests,
+      testsSwitchedAt: plan.testsSwitchedAt,
+      testsReason: plan.testsReason,
       usageThreshold: plan.usageThreshold,
       answers: plan.answers,
       state: plan.state,
@@ -2392,6 +2400,59 @@ export class PlanService {
     return this.get(planId);
   }
 
+  /**
+   * `PUT /api/plans/{id}/tests` `{ tests: 'actions' | 'local' }`: where the plan's tests run. Stores the
+   * value and when it changed (`testsReason` null = the developer did); the same value again writes nothing.
+   */
+  async setTests(planId: string, body: unknown): Promise<Plan> {
+    const plan = await this.#plan(planId);
+    if (plan.state === 'done' || plan.state === 'cancelled') throw new PlanError(409, 'finished', `the plan is ${plan.state}`);
+    const tests = isRecord(body) ? body['tests'] : undefined;
+    if (tests !== 'actions' && tests !== 'local') throw invalid('tests', "the tests setting is 'actions' or 'local'");
+    if (tests === plan.tests) return this.get(planId);
+    await this.#repo().update(planId, { tests, testsSwitchedAt: this.#nowIso(), testsReason: null });
+    if (tests === 'local') await this.#tellLocalTests(plan, null);
+    await this.#publish(planId);
+    return this.get(planId);
+  }
+
+  /**
+   * D199 · the plan switched to local tests (`reason` null = the developer switched it): each
+   * running item with an open session gets the local-test rule, its activity says so and its head
+   * dev hears it.
+   */
+  async #tellLocalTests(plan: PlanRecord, reason: string | null, skipItemId: string | null = null): Promise<void> {
+    for (const item of await this.#repo().items(plan.id)) {
+      if (item.state !== 'running' || item.runSessionId === null || item.id === skipItemId) continue;
+      const session = await this.#store.sessions.get(item.runSessionId);
+      if (!session || session.closedAt !== null) continue;
+      const targetBranch = plan.mergeMode === 'none' ? null : plan.targetBranch;
+      await this.#env.send(item.runSessionId, planLocalTestsMessage({ reason, targetBranch, branch: item.branch ?? '(your branch)', developerMerges: developerMerges(plan.mergeMode, item) })).catch((error: unknown) => this.#onError(error));
+      this.#dirty.set(item.id, this.#dirty.get(item.id) === true);
+    }
+    const text = `Tests switched to local: ${reason ?? 'by the developer'}`;
+    await this.#repo().addActivity(plan.id, { kind: 'settings', text }, PLAN_ACTIVITY_MAX);
+    await this.#headDevs.planEvent(plan, text);
+  }
+
+  /**
+   * D199 · a PR whose checks GitHub Actions never started (billing) switches its plan to local tests: once
+   * per head, never a plan that is local already. A merged item (`merged`) is not told: its work is in.
+   */
+  async #checksNotStarted(plan: PlanRecord, item: PlanItemRecord, reading: PlanChecks, merged: boolean): Promise<void> {
+    if (item.checks?.state === 'not-started' && item.checks.sha === reading.sha) return;
+    const head = `${item.id}:${reading.sha ?? ''}`;
+    if (this.#notStartedHeads.has(head)) return;
+    if (this.#notStartedHeads.size >= 1000) this.#notStartedHeads.delete(this.#notStartedHeads.values().next().value as string);
+    this.#notStartedHeads.add(head);
+    const current = await this.#repo().get(plan.id);
+    if (!current || current.tests === 'local') return;
+    const reason = PLAN_TESTS_NOT_STARTED_REASON(reading.summary?.replace(/^not started: /, '') ?? 'its checks');
+    await this.#repo().update(plan.id, { tests: 'local', testsSwitchedAt: this.#nowIso(), testsReason: reason });
+    await this.#tellLocalTests(current, reason, merged ? item.id : null);
+    await this.#publish(plan.id);
+  }
+
   /** `PUT /api/plans/{id}/holds` `{ holds: { <itemId or key>: boolean } }`: changes the holds of items not merged yet. */
   async setHolds(planId: string, body: unknown): Promise<Plan> {
     const plan = await this.#plan(planId);
@@ -2429,7 +2490,7 @@ export class PlanService {
       const now = developerMerges(toMode, item);
       if (was === now) continue;
       if (plan.targetBranch === null || toMode === 'none') continue;
-      await this.#env.send(item.runSessionId, planRuleChangedMessage({ targetBranch: plan.targetBranch, branch: item.branch ?? '(your branch)', developerMerges: now })).catch((error: unknown) => this.#onError(error));
+      await this.#env.send(item.runSessionId, planRuleChangedMessage({ targetBranch: plan.targetBranch, branch: item.branch ?? '(your branch)', developerMerges: now, localTests: plan.tests === 'local' })).catch((error: unknown) => this.#onError(error));
       this.#dirty.set(item.id, this.#dirty.get(item.id) === true);
     }
   }
@@ -2806,6 +2867,7 @@ export class PlanService {
         todo: { id: todo.id, title: todo.title, description: todo.description, plan: todo.plan },
         context: context?.text ?? null,
         omitDescription: context?.omitDescription === true,
+        localTests: plan.tests === 'local',
       });
     // D118: the external list's context (a Jira plan's), read from it now, within the first message's cap.
     const context = await this.#itemContext(plan, item, todo, brief(branch, null).length);
@@ -2881,6 +2943,8 @@ export class PlanService {
     let waiting: PlanWaitingOn | null = session.status === 'need' ? 'question' : null;
     let checks: PlanChecks | null = item.checks;
     const prUrl = repos.find((repo) => repo.pr?.url)?.pr?.url ?? item.prUrl;
+    const notStarted = worked.find((repo) => repo.pr?.checks.state === 'not-started')?.pr?.checks;
+    if (notStarted) await this.#checksNotStarted(plan, item, notStarted, merged);
 
     if (developer) {
       // D102: merged without the developer's Merge (the agent merged it, or someone else did): done.
@@ -2891,7 +2955,8 @@ export class PlanService {
       const withPr = worked.filter((repo) => repo.pr !== null);
       if (withPr.length > 0) checks = withPr.find((repo) => repo.pr?.checks.state === 'red')?.pr?.checks ?? withPr[0]?.pr?.checks ?? null;
       // D102: ready for the developer's Merge once its run finished: its todo is done, or every PR is open with green checks; it stays ready until merged or sent back.
-      const greenPrs = withPr.length > 0 && withPr.every((repo) => repo.pr?.state === 'OPEN' && (repo.pr.checks.state === 'green' || repo.pr.checks.state === 'none'));
+      // D199: checks GitHub Actions never started count as absent.
+      const greenPrs = withPr.length > 0 && withPr.every((repo) => repo.pr?.state === 'OPEN' && (repo.pr.checks.state === 'green' || repo.pr.checks.state === 'none' || repo.pr.checks.state === 'not-started'));
       const idle = session.status !== 'run' && session.status !== 'need';
       if (waiting === null && (item.waitingOn === 'merge' || (idle && (finished || greenPrs)))) waiting = 'merge';
     } else {
@@ -2912,7 +2977,8 @@ export class PlanService {
         checks = pending.pr.checks;
         if (waiting === null) waiting = 'checks';
       } else if (withPr.length > 0) {
-        checks = withPr[0]?.pr?.checks ?? null;
+        // D199: not started (billing) counts as absent checks.
+        checks = withPr.find((repo) => repo.pr?.checks.state === 'not-started')?.pr?.checks ?? withPr[0]?.pr?.checks ?? null;
       }
       if (merged && !red && !pending) {
         this.#provenMerged.add(item.id);

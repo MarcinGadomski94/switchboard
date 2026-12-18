@@ -7,8 +7,12 @@
 
 // ── PR checks (moved here from Plans: one reading for everyone) ────────────
 
-/** The state of a PR's checks: `pending` (running), `green`, `red`, `none` (no checks configured: counts as green). */
-export type PrChecksState = 'pending' | 'green' | 'red' | 'none';
+/**
+ * The state of a PR's checks: `pending` (running), `green`, `red`, `none` (no checks configured: counts as green),
+ * `not-started` (every failed check is an Actions job GitHub never started, for billing / the spending limit:
+ * counts as absent for merging, but the PR is not green).
+ */
+export type PrChecksState = 'pending' | 'green' | 'red' | 'none' | 'not-started';
 
 /** The checks of one PR head, summed up. */
 export interface PrChecks {
@@ -108,6 +112,8 @@ export interface PrReading {
   readonly review: PrReviewDecision;
   readonly checks: PrChecks;
   readonly failing: readonly FailingCheck[];
+  /** The names of the checks still running. */
+  readonly running: readonly string[];
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -137,7 +143,27 @@ export function parsePrReading(stdout: string): PrReading | null {
     review: review === 'APPROVED' || review === 'CHANGES_REQUESTED' || review === 'REVIEW_REQUIRED' ? review : null,
     checks: checksFromRollup(parsed['statusCheckRollup'], sha),
     failing: failingChecks(parsed['statusCheckRollup']),
+    running: entriesOf(parsed['statusCheckRollup']).filter((entry) => !isRed(entry) && isPending(entry)).map(entryName),
   };
+}
+
+/** The billing half of GitHub's annotation when it never started an Actions job (billing / spending limit). */
+export const ACTIONS_NOT_STARTED = /spending limit|account payments|billing/i;
+/** The "not started" half: a job that ran and failed with "billing" in a test or file name is no match. */
+const JOB_NOT_STARTED = /\bnot (?:been )?started\b/i;
+
+/** `true` when one annotation message says both that the job was not started and why (billing); docs/ci.md. */
+export function isNotStartedAnnotation(messages: readonly string[]): boolean {
+  return messages.some((message) => JOB_NOT_STARTED.test(message) && ACTIONS_NOT_STARTED.test(message));
+}
+
+/** The reading of a PR whose failed checks were never started: still `pending` while other checks run, else `not-started`. */
+export function notStartedReading(pr: PrReading): PrReading {
+  const checks: PrChecks =
+    pr.running.length > 0
+      ? { state: 'pending', summary: `running: ${pr.running.join(', ')}`, sha: pr.checks.sha }
+      : { state: 'not-started', summary: `not started: ${pr.failing.map((check) => check.name).join(', ')}`, sha: pr.checks.sha };
+  return { ...pr, checks };
 }
 
 /**
@@ -263,13 +289,15 @@ export interface CiChanged {
 }
 
 /** What the session header's chip shows. */
-export type CiChipState = 'running' | 'failed' | 'green' | 'merged';
+export type CiChipState = 'running' | 'failed' | 'not-started' | 'green' | 'merged';
 
 /** The session header's PR chip: the most urgent of its PRs (failed, running, green, merged); `null` = no chip (no PR, or only closed ones). */
 export function ciChip(prs: readonly SessionPr[]): { readonly state: CiChipState; readonly label: string; readonly pr: SessionPr } | null {
   const open = prs.filter((pr) => pr.state === 'OPEN');
   const failed = open.find((pr) => pr.checks === 'red');
   if (failed) return { state: 'failed', label: `PR #${failed.number} · CI failed`, pr: failed };
+  const notStarted = open.find((pr) => pr.checks === 'not-started');
+  if (notStarted) return { state: 'not-started', label: `PR #${notStarted.number} · Actions not started`, pr: notStarted };
   const running = open.find((pr) => pr.checks === 'pending');
   if (running) return { state: 'running', label: `PR #${running.number} · CI running`, pr: running };
   const green = open[0];

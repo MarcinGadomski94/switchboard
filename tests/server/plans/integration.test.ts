@@ -498,6 +498,22 @@ describe('D99 · a plan on the real path', () => {
     expect(r.s.errors).toEqual([]);
   }, 90_000);
 
+  it('PUT /tests: a plan switches to local tests (reason null, switched-at set); a bad value is 422; a cancelled plan 409', async () => {
+    const r = await setup();
+    const created = await makePlan(r, { 'PROJ-1': [] });
+    expect(created).toMatchObject({ tests: 'actions', testsSwitchedAt: null, testsReason: null });
+    const bad = await call('PUT', `/api/plans/${created.id}/tests`, { tests: 'x' });
+    expect(bad.statusCode).toBe(422);
+    const set = await call('PUT', `/api/plans/${created.id}/tests`, { tests: 'local' });
+    expect(set.statusCode, set.body).toBe(200);
+    const local = set.json() as Plan;
+    expect(local).toMatchObject({ tests: 'local', testsReason: null });
+    expect(typeof local.testsSwitchedAt).toBe('string');
+    expect((await plan(created.id)).tests).toBe('local');
+    expect((await call('POST', `/api/plans/${created.id}/cancel`)).statusCode).toBe(200);
+    expect((await call('PUT', `/api/plans/${created.id}/tests`, { tests: 'actions' })).statusCode).toBe(409);
+  }, 60_000);
+
   it('the MCP tools: an agent mode into the default branch needs allow_protected_target; the plan stores the acknowledgement', async () => {
     const r = await setup();
     const api = helperApi(r.source.id);

@@ -410,7 +410,7 @@ export function doneText(item: Pick<PlanItem, 'checks' | 'note'>, plan: Pick<Pla
   if (plan.targetBranch === null || plan.mergeMode === 'none') return 'Done · its todo is done';
   // D149: done without a merge (its agent finished with nothing merged): the note says what, never "Merged into".
   if (planDoneWithoutMerge(item.note)) return `${(item.note as string).charAt(0).toUpperCase()}${(item.note as string).slice(1)}`;
-  const checks = item.checks === null || item.checks.state === 'green' || item.checks.state === 'none' ? 'checks ✔' : item.checks.state === 'red' ? 'checks ✖' : 'checks …';
+  const checks = item.checks === null || item.checks.state === 'green' || item.checks.state === 'none' ? 'checks ✔' : item.checks.state === 'red' ? 'checks ✖' : item.checks.state === 'not-started' ? 'checks ⏸ not started' : 'checks …';
   return `Merged into ${plan.targetBranch} · ${checks}`;
 }
 

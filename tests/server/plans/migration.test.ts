@@ -31,6 +31,7 @@ describe('D99 follow-up 2026-10-15 · plans.db migration 3', () => {
       [7, 'plan_activity'],
       [8, 'plan_head_devs'],
       [9, 'plan_head_dev_rules'],
+      [10, 'plan_tests'],
     ]);
     // Applied migrations are checksummed (even their comments): never edit them, add a new one.
     expect(PLANS_MIGRATIONS[0]?.checksum).toBe('09299d9f83949d7041a0fa60b82d19adc56546746ffb7dc612c1e10ed8c75152');
@@ -43,6 +44,22 @@ describe('D99 follow-up 2026-10-15 · plans.db migration 3', () => {
     expect(PLANS_MIGRATIONS[4]?.checksum).toBe('6a42b48e7d2ee765dce7b98fb62ba00b0e98527513aa92315cf611fb4c755283');
     // D151: migration 6 is released too (2.x).
     expect(PLANS_MIGRATIONS[5]?.checksum).toBe('e72ae6cdd53373870108b4555fc5c762bb3176a1af748e98db2460d494423baf');
+  });
+
+  it('migration 10: a plan from a plans.db at migration 9 reads tests = actions; the column rejects other values', async () => {
+    dir = await makeTempDir('plans-migration-10');
+    const old = await PlansDb.open(dir, () => NOW, PLANS_MIGRATIONS.slice(0, 9));
+    await old.plans.create({ id: 'p-old', title: 'Old epic', sourceSessionId: 's1', targetBranch: null, repos: [], baseBranch: 'dev', maxConcurrency: 3, usageThreshold: 85, answers: null, external: null });
+    old.close();
+    const upgraded = await PlansDb.open(dir, () => NOW);
+    upgraded.close();
+    const raw = new DatabaseSync(path.join(dir, PLANS_DB_FILE));
+    try {
+      expect(raw.prepare("SELECT tests, tests_switched_at AS at, tests_reason AS reason FROM plans WHERE id = 'p-old'").get()).toMatchObject({ tests: 'actions', at: null, reason: null });
+      expect(() => raw.prepare("UPDATE plans SET tests = 'other' WHERE id = 'p-old'").run()).toThrow();
+    } finally {
+      raw.close();
+    }
   });
 
   it('D151 · migration 7: a plan from a plans.db at migration 6 has no activity; lines round-trip newest first, capped, and go with their plan', async () => {

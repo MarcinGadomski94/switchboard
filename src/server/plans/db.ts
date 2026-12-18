@@ -248,6 +248,18 @@ CREATE TABLE plan_interview_skips (
 ALTER TABLE plan_head_devs ADD COLUMN rules TEXT;
 `,
   ),
+  makeMigration(
+    10,
+    'plan_tests',
+    `-- 2026-12-18 (docs/superpowers/specs/2026-12-18-plan-local-tests-design.md): where a plan's tests run.
+--   tests              actions (GitHub Actions) | local (the item's agent runs the tests itself); every earlier plan = actions.
+--   tests_switched_at  when it was last changed; NULL = never.
+--   tests_reason       why Switchboard switched it; NULL = the developer did (or never switched).
+ALTER TABLE plans ADD COLUMN tests TEXT NOT NULL DEFAULT 'actions' CHECK (tests IN ('actions', 'local'));
+ALTER TABLE plans ADD COLUMN tests_switched_at TEXT;
+ALTER TABLE plans ADD COLUMN tests_reason TEXT;
+`,
+  ),
 ];
 
 /** The Plans database: one connection and its repository. */

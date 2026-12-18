@@ -13,6 +13,8 @@ import {
   normalizeItemKey,
   planItemBranch,
   planItemBrief,
+  planLocalTestsMessage,
+  PLAN_TESTS_NOT_STARTED_REASON,
   planItemSpanKind,
   planView,
   protectedTargetRefusal,
@@ -225,6 +227,59 @@ describe('D99 · plan graph rules', () => {
     const dev = planItemBrief({ planTitle: 'Fixes', targetBranch: 'dev', notes: null, key: null, branch: 'todo/x', developerMerges: false, todo: { id: 't1', title: 'Fix', description: null, plan: null } });
     expect(dev).toContain('gh pr create --base dev');
     expect(dev).toContain('Never merge into any branch other than dev');
+  });
+
+  describe('D199 · local tests: the brief and the switch message', () => {
+    const base = { planTitle: 'Epic', targetBranch: 'feature/x', notes: null, key: 'PROJ-1', branch: 'todo/a', todo: { id: 't1', title: 'Do', description: null, plan: null } } as const;
+
+    it('without localTests the brief is as before (agents mode)', () => {
+      expect(planItemBrief({ ...base, developerMerges: false })).toBe(
+        `Work on todo [t1]: Do
+
+This is PROJ-1, an item of the plan "Epic". Your branch is todo/a, cut from feature/x.
+
+Ticket keys: the pull request title, the pull request description, the branch name and every commit message may name only this item's own ticket key, PROJ-1, never any other key (not the epic, not a dependency, not a related ticket), because the tracker's automation acts on every key it finds (a merged pull request that names another ticket moves that ticket to Done). If you need to refer to other work, describe it without its key.
+
+When the work is done:
+1. Commit it on todo/a and push the branch.
+2. Open a pull request into feature/x (gh pr create --base feature/x).
+3. Once its checks are green, merge the pull request into feature/x yourself (gh pr merge). Never merge into any branch other than feature/x. If a check fails, fix it and push again first. If the repository has no remote or gh is not available, merge todo/a into feature/x locally instead.
+4. When it's finished, mark it done with todo_done [t1]; if you stop before it's finished, say what's left.
+If feature/x moved on and your branch conflicts with it, rebase onto feature/x first.`,
+      );
+      expect(planItemBrief({ ...base, developerMerges: false, localTests: false })).toBe(planItemBrief({ ...base, developerMerges: false }));
+    });
+
+    it('agents mode: run the CI commands locally, merge on a passing local run, --admin when protection refuses', () => {
+      const brief = planItemBrief({ ...base, developerMerges: false, localTests: true });
+      expect(brief).toContain('.github/workflows/');
+      expect(brief).toContain('gh pr merge --admin');
+      expect(brief).toContain('only if your local run passed');
+      expect(brief).toContain('merge todo/a into feature/x locally instead');
+      expect(brief).not.toContain('Once its checks are green');
+    });
+
+    it('developer mode: run the tests locally, the developer still merges', () => {
+      const brief = planItemBrief({ ...base, developerMerges: true, localTests: true });
+      expect(brief).toContain("run the repository's tests locally");
+      expect(brief).toContain('Do not merge it yourself');
+      expect(brief).not.toContain('--admin');
+    });
+
+    it('a plan without a merge step: one line to run the tests locally', () => {
+      const line = "Run the repository's tests locally before you mark the todo done (GitHub Actions can't run for it right now) and write the commands and their result in your final message.";
+      const none = { ...base, targetBranch: null, noMerge: true, branch: null, developerMerges: false };
+      expect(planItemBrief({ ...none, localTests: true })).toContain(line);
+      expect(planItemBrief(none)).not.toContain(line);
+    });
+
+    it('the switch message names why, or the developer', () => {
+      const mine = planLocalTestsMessage({ reason: null, targetBranch: 'feature/x', branch: 'todo/a', developerMerges: false });
+      expect(mine).toMatch(/^The developer switched this plan to local tests\. GitHub Actions can't run/);
+      expect(mine).toContain('gh pr merge --admin');
+      const detected = planLocalTestsMessage({ reason: PLAN_TESTS_NOT_STARTED_REASON('build, test'), targetBranch: null, branch: 'todo/a', developerMerges: false });
+      expect(detected).toBe("Switchboard switched this plan to local tests: GitHub Actions did not start build, test (billing or spending limit). Run the repository's tests locally before you mark the todo done (GitHub Actions can't run for it right now) and write the commands and their result in your final message.");
+    });
   });
 
   describe('D120 · stopped: its agent ended its turn without finishing', () => {

@@ -48,6 +48,8 @@
  *   filtered (`@me` = `fake-gh`, the account `auth status` names; state `OPEN` by default),
  *   cut to the limit (default 30), only the requested fields; an unknown repo → gh's `Could not
  *   resolve to a Repository`, exit 1. `FAKE_GH_ISSUES_FAIL=<text>` fails it.
+ * - `gh api repos/{owner}/{repo}/check-runs/<id>/annotations` → the file `<FAKE_GH_ANNOTATIONS>/<id>.json`
+ *   (a JSON array of annotations, `[{"message": …}]`), else `[]`; `FAKE_GH_FAIL=<text>` fails it like the other calls.
  * - anything else → `unknown command`, exit 1.
  * - `FAKE_GH_LOG=<file>` appends `{"argv":[…],"cwd":"…"}` per call.
  */
@@ -215,6 +217,17 @@ async function runView(args: string[]): Promise<never> {
     }
   }
   return finish(1, '', `could not find any workflow run with ID ${run}\n`);
+}
+
+/** `gh api repos/{owner}/{repo}/check-runs/<id>/annotations` from `FAKE_GH_ANNOTATIONS`. */
+async function annotations(id: string): Promise<never> {
+  const failure = process.env['FAKE_GH_FAIL'];
+  if (failure) return finish(1, '', `${failure}\n`);
+  try {
+    return finish(0, await readFile(path.join(process.env['FAKE_GH_ANNOTATIONS'] ?? '', `${id}.json`), 'utf8'));
+  } catch {
+    return finish(0, '[]\n');
+  }
 }
 
 /** D109: `gh repo view [--json <fields>]` for the cwd's repo. */
@@ -436,6 +449,8 @@ async function main(): Promise<never> {
     }
     return finish(0, 'github.com\n  ✓ Logged in to github.com account fake-gh (keyring)\n');
   }
+  const annotated = first === 'api' ? /^repos\/[^/]+\/[^/]+\/check-runs\/(\d+)\/annotations$/.exec(second ?? '') : null;
+  if (annotated) return annotations(annotated[1] as string);
   if (first === 'pr' && second === 'view') return prView(rest);
   if (first === 'pr' && second === 'create') return prCreate(rest);
   if (first === 'pr' && second === 'merge') return prMerge(rest);

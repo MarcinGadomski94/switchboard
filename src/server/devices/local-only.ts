@@ -175,7 +175,7 @@ export const DEVICE_ALLOWED: readonly DeviceRule[] = [
   // D102: a ready-to-merge item's Merge (local only), Open PR and Send back, as the review cards' were.
   ['POST', /^\/api\/plans\/[^/]+\/items\/[^/]+\/(?:retry|restart|done|reopen|merge|open-pr|send-back)$/],
   ['DELETE', /^\/api\/plans\/[^/]+\/edges\/[^/]+\/[^/]+$/],
-  ['PUT', /^\/api\/plans\/[^/]+\/(?:mode|holds)$/],
+  ['PUT', /^\/api\/plans\/[^/]+\/(?:mode|holds|tests)$/],
   // Project memory (D107) hook (docs/memory.md → *Phones and paired machines*): read it, and review proposals on the phone:
   // approve (as proposed or edited), reject, edit and pin an entry. Adding by hand, deleting and the size cap stay on the desktop.
   ['GET', /^\/api\/memory\/(?:state|scopes|entries|settings|scope-options)$/],

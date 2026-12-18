@@ -133,7 +133,7 @@ export type PlanItemState = (typeof PLAN_ITEM_STATES)[number];
  */
 export type PlanWaitingOn = 'merge' | 'checks' | 'question' | 'conflict' | 'confirm';
 
-/** The state of an item's PR checks: `pending` (running), `green`, `red`, `none` (no checks configured: counts as green). D109: the shared watcher's {@link PrChecksState}. */
+/** The state of an item's PR checks: `pending` (running), `green`, `red`, `none` (no checks configured: counts as green), `not-started` (D199: every failed check is an Actions job GitHub never started, billing: counts as absent, not green, and switches the plan to local tests). D109: the shared watcher's {@link PrChecksState}. */
 export type PlanChecksState = PrChecksState;
 
 /**
@@ -425,6 +425,12 @@ export interface Plan {
    */
   readonly allowProtectedTarget: boolean;
   readonly maxConcurrency: number;
+  /** Where the plan's tests run: `actions` (GitHub Actions) or `local` (the item's agent runs them). Additive: absent (an older paired Switchboard) = `actions`. */
+  readonly tests?: PlanTests;
+  /** When `tests` was last changed, `null` = never. Additive. */
+  readonly testsSwitchedAt?: string | null;
+  /** Why Switchboard switched `tests`, `null` = the developer did. Additive. */
+  readonly testsReason?: string | null;
   readonly usageThreshold: number;
   readonly answers: PlanAnswers | null;
   readonly state: PlanState;
@@ -1197,6 +1203,8 @@ export interface PlanItemBriefInput {
   readonly context?: string | null;
   /** D118: the todo's description is the external list's own text and {@link context} has it fresh: leave it out. */
   readonly omitDescription?: boolean;
+  /** D199: the plan's tests run locally (GitHub Actions can't run): the agent runs them before merging / finishing. */
+  readonly localTests?: boolean;
 }
 
 /**
@@ -1206,10 +1214,23 @@ export interface PlanItemBriefInput {
  */
 export const PLAN_RUN_MESSAGE_MAX = 40_000;
 
-/** The merge rule lines of a brief (also sent again when the plan's mode or the item's hold changes). */
-export function planMergeRule(input: { readonly targetBranch: string; readonly branch: string; readonly developerMerges: boolean }): string {
+/** D199: the line of a `local`-tests brief in a plan without a merge step. */
+const PLAN_LOCAL_TESTS_NONE_LINE = "Run the repository's tests locally before you mark the todo done (GitHub Actions can't run for it right now) and write the commands and their result in your final message.";
+
+/** D199: why Switchboard switched a plan to local tests: the checks named were never started by GitHub Actions. */
+export function PLAN_TESTS_NOT_STARTED_REASON(names: string): string {
+  return `GitHub Actions did not start ${names} (billing or spending limit)`;
+}
+
+/** The merge rule lines of a brief (also sent again when the plan's mode or the item's hold changes). D199: `localTests` = the agent runs the tests locally first. */
+export function planMergeRule(input: { readonly targetBranch: string; readonly branch: string; readonly developerMerges: boolean; readonly localTests?: boolean }): string {
+  const { targetBranch, branch } = input;
+  if (input.localTests === true && !input.developerMerges) {
+    return `GitHub Actions can't run for this repository right now (out of minutes or billing). Before merging, run the repository's tests locally in your worktree: the same commands its CI runs (read the workflow files under .github/workflows/, and the repository's AGENTS.md and README). Checks that are still running on the pull request: wait for them, and fix any that ran and failed. Merge the pull request into ${targetBranch} yourself (gh pr merge) only if your local run passed; if branch protection refuses the merge because checks are required, merge with gh pr merge --admin and say so; if that is refused too, do not mark the todo done and say why in your final message (the step then stops for the developer). In a pull request comment and in your final message, write the commands you ran and their result. Never merge into any branch other than ${targetBranch}. If the repository has no remote or gh is not available, merge ${branch} into ${targetBranch} locally instead.`;
+  }
+  const local = input.localTests === true ? "GitHub Actions can't run for this repository right now (out of minutes or billing). Before you mark the todo done, run the repository's tests locally in your worktree (the commands its CI runs: .github/workflows/, AGENTS.md, README) and write the commands and their result in a pull request comment and your final message. " : '';
   return input.developerMerges
-    ? `Do not merge it yourself: the developer merges it into ${input.targetBranch} from the Plans page in Switchboard once you mark the todo done.`
+    ? `${local}Do not merge it yourself: the developer merges it into ${input.targetBranch} from the Plans page in Switchboard once you mark the todo done.`
     : `Once its checks are green, merge the pull request into ${input.targetBranch} yourself (gh pr merge). Never merge into any branch other than ${input.targetBranch}. If a check fails, fix it and push again first. If the repository has no remote or gh is not available, merge ${input.branch} into ${input.targetBranch} locally instead.`;
 }
 
@@ -1235,6 +1256,7 @@ export function planItemBrief(input: PlanItemBriefInput): string {
   if (input.context && input.context.trim() !== '') lines.push(`${input.context.trim()}\n\n${keyRule}`);
   else lines.push(keyRule);
   if (input.noMerge === true || input.targetBranch === null) {
+    if (input.localTests === true) lines.push(PLAN_LOCAL_TESTS_NONE_LINE);
     // D99 follow-up 2026-10-15: a plan without a merge step: the item is done when its todo is.
     lines.push(
       [
@@ -1252,7 +1274,7 @@ export function planItemBrief(input: PlanItemBriefInput): string {
       'When the work is done:',
       `1. Commit it on ${branch} and push the branch.`,
       `2. Open a pull request into ${target} (gh pr create --base ${target}).`,
-      `3. ${planMergeRule({ targetBranch: target, branch, developerMerges: input.developerMerges })}`,
+      `3. ${planMergeRule({ targetBranch: target, branch, developerMerges: input.developerMerges, localTests: input.localTests === true })}`,
       `4. ${todoFinishLine(input.todo.id)}`,
       `If ${target} moved on and your branch conflicts with it, rebase onto ${target} first.`,
     ].join('\n'),
@@ -1271,8 +1293,14 @@ export function planConflictMessage(branch: string, targetBranch: string): strin
 }
 
 /** D99: sent to a running item's session when the plan's merge mode or its hold changed (merging modes only: `none` is fixed once started). */
-export function planRuleChangedMessage(input: { readonly targetBranch: string; readonly branch: string; readonly developerMerges: boolean }): string {
+export function planRuleChangedMessage(input: { readonly targetBranch: string; readonly branch: string; readonly developerMerges: boolean; readonly localTests?: boolean }): string {
   return `The plan's merge rule changed for this item. ${planMergeRule(input)}`;
+}
+
+/** D199: sent to a running item's session when its plan switches to local tests (by Switchboard's detection, or the developer: `reason` null). `targetBranch` null = no merge step. */
+export function planLocalTestsMessage(input: { readonly reason: string | null; readonly targetBranch: string | null; readonly branch: string; readonly developerMerges: boolean }): string {
+  const rule = input.targetBranch === null ? PLAN_LOCAL_TESTS_NONE_LINE : planMergeRule({ targetBranch: input.targetBranch, branch: input.branch, developerMerges: input.developerMerges, localTests: true });
+  return `${input.reason ? `Switchboard switched this plan to local tests: ${input.reason}` : 'The developer switched this plan to local tests'}. ${rule}`;
 }
 
 // ── MCP tools (the `switchboard` server) ──────────────────────────────────
@@ -1750,11 +1778,14 @@ export function planEstimateNote(estimate: PlanEstimate | undefined): string {
   return parts.length > 0 ? ` (${parts.join('; ')})` : '';
 }
 
+/** Where a plan's tests run: GitHub Actions or the item's agent, locally. */
+export type PlanTests = 'actions' | 'local';
+
 /** One line per item for `plan_status`. */
 export function planStatusText(plan: Plan): string {
   const target = plan.targetBranch === null ? 'no target branch (no merge step)' : plan.mergeMode === 'none' ? `${plan.targetBranch} (no merge step)` : `${plan.targetBranch} → ${plan.baseBranch}${plan.allowProtectedTarget ? ' (agents merge: acknowledged)' : ''}`;
   const repos = plan.reposPerItem === true ? ` · repos picked per item${plan.repos.length > 0 ? ` (${plan.repos.join(', ')})` : ''}` : '';
-  const head = `[${plan.id}] ${plan.title}: ${plan.state}${plan.mergeMode ? ` · ${plan.mergeMode}` : ' · merge mode not chosen'} · ${target}${repos} · ${plan.progress.done}/${plan.progress.total} done${plan.estimatedMinutesLeft !== null ? ` · about ${plan.estimatedMinutesLeft} min left${planEstimateNote(plan.estimate)}` : ''}${plan.held ? ` · held: ${plan.held}` : ''}`;
+  const head = `[${plan.id}] ${plan.title}: ${plan.state}${plan.mergeMode ? ` · ${plan.mergeMode}` : ' · merge mode not chosen'} · ${target}${repos} · ${plan.progress.done}/${plan.progress.total} done${plan.estimatedMinutesLeft !== null ? ` · about ${plan.estimatedMinutesLeft} min left${planEstimateNote(plan.estimate)}` : ''}${plan.held ? ` · held: ${plan.held}` : ''}${plan.tests === 'local' ? ' · tests: local' : ''}`;
   const keyOf = new Map(plan.items.map((item) => [item.id, item.key ?? item.id]));
   const lines = plan.items.map((item) => {
     const after = item.dependsOn.length > 0 ? ` after ${item.dependsOn.map((id) => keyOf.get(id) ?? id).join(', ')}` : '';

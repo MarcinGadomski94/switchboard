@@ -1,6 +1,6 @@
 import type { StatementSync } from 'node:sqlite';
 import { type PlanAccounts, readPlanAccounts } from '../../core/plans.ts';
-import type { PlanActivityKind, PlanActivityLine, PlanAnswers, PlanChecks, PlanSidebarFolderRef, PlanEdge, PlanExternalRef, PlanItemSpan, PlanItemSpanKind, PlanItemStoredState, PlanMergeMode, PlanState, PlanWaitingOn } from '../../core/plans.ts';
+import type { PlanActivityKind, PlanActivityLine, PlanAnswers, PlanChecks, PlanSidebarFolderRef, PlanEdge, PlanExternalRef, PlanItemSpan, PlanItemSpanKind, PlanItemStoredState, PlanMergeMode, PlanState, PlanTests, PlanWaitingOn } from '../../core/plans.ts';
 import type { RepoContext } from '../db/context.ts';
 import { transaction } from '../db/database.ts';
 
@@ -18,6 +18,12 @@ export interface PlanRecord {
   /** The developer acknowledged that agents merge straight into a protected target (migration 3). */
   readonly allowProtectedTarget: boolean;
   readonly maxConcurrency: number;
+  /** Migration 10: where the plan's tests run. */
+  readonly tests: PlanTests;
+  /** Migration 10: when `tests` was last changed, `null` = never. */
+  readonly testsSwitchedAt: string | null;
+  /** Migration 10: why Switchboard switched `tests`, `null` = the developer did. */
+  readonly testsReason: string | null;
   readonly usageThreshold: number;
   readonly answers: PlanAnswers | null;
   readonly state: PlanState;
@@ -107,6 +113,9 @@ function planOf(row: Row): PlanRecord {
     mergeMode: Number(row['no_merge'] ?? 0) === 1 ? 'none' : (text(row['merge_mode'] ?? null) as PlanMergeMode | null),
     allowProtectedTarget: Number(row['allow_protected_target'] ?? 0) === 1,
     maxConcurrency: Number(row['max_concurrency']),
+    tests: row['tests'] === 'local' ? 'local' : 'actions',
+    testsSwitchedAt: text(row['tests_switched_at'] ?? null),
+    testsReason: text(row['tests_reason'] ?? null),
     usageThreshold: Number(row['usage_threshold']),
     answers: json<PlanAnswers | null>(row['answers'] ?? null, null),
     state: String(row['state']) as PlanState,
@@ -176,6 +185,9 @@ const PLAN_COLUMNS: Readonly<Record<string, readonly [column: string, kind: 'tex
   baseBranch: ['base_branch', 'text'],
   allowProtectedTarget: ['allow_protected_target', 'bool'],
   maxConcurrency: ['max_concurrency', 'int'],
+  tests: ['tests', 'text'],
+  testsSwitchedAt: ['tests_switched_at', 'text'],
+  testsReason: ['tests_reason', 'text'],
   usageThreshold: ['usage_threshold', 'int'],
   answers: ['answers', 'json'],
   state: ['state', 'text'],
