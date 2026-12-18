@@ -29,6 +29,8 @@ export interface CiGhPort {
   viewPr(cwd: string, selector: string, owner?: GhOwner): Promise<PrViewResult>;
   /** The failed jobs' log of an Actions run (`gh run view <run> --log-failed [--job <job>]`); `null` when it could not be read. */
   failedLog(cwd: string, runId: string, jobId: string | null, owner?: GhOwner): Promise<string | null>;
+  /** The messages of a check run's annotations (`gh api repos/{owner}/{repo}/check-runs/<id>/annotations`); `null` when they could not be read. */
+  checkAnnotations(cwd: string, checkRunId: string, owner?: GhOwner): Promise<string[] | null>;
   /** The repository's default merge method as gh reports it (`viewerDefaultMergeMethod`), else `null`. */
   defaultMergeMethod(cwd: string, owner?: GhOwner): Promise<GhMergeMethod | null>;
   /** `gh pr merge <number> --<method>`: never `--admin`, never `--auto`, the branch is kept. */
@@ -86,6 +88,18 @@ export class CiGh implements CiGhPort {
     // A log can be large: keep the read bounded (its tail is all that is sent).
     const result = await this.#run(cwd, args, owner, 8 * 1024 * 1024);
     return succeeded(result) && result.stdout.trim() !== '' ? result.stdout : null;
+  }
+
+  async checkAnnotations(cwd: string, checkRunId: string, owner?: GhOwner): Promise<string[] | null> {
+    const result = await this.#run(cwd, ['api', `repos/{owner}/{repo}/check-runs/${checkRunId}/annotations`], owner);
+    if (!succeeded(result)) return null;
+    try {
+      const parsed: unknown = JSON.parse(result.stdout);
+      if (!Array.isArray(parsed)) return null;
+      return parsed.map((entry) => record(entry)?.['message']).filter((message): message is string => typeof message === 'string');
+    } catch {
+      return null;
+    }
   }
 
   async defaultMergeMethod(cwd: string, owner?: GhOwner): Promise<GhMergeMethod | null> {

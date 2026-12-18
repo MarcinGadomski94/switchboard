@@ -9,7 +9,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ciChip, ciFailureMessage, failureSignature, parsePrReading, prReadyToMerge, trimLogTail } from '../../../src/core/ci.ts';
-import { CiGh } from '../../../src/server/ci/gh.ts';
+import { CiGh, type CiGhPort } from '../../../src/server/ci/gh.ts';
 import { registerCiMergeOwner } from '../../../src/server/ci/hooks.ts';
 import { PrWatcher, ciTiming } from '../../../src/server/ci/watcher.ts';
 import { HubBus, type HubMessage } from '../../../src/server/hub/bus.ts';
@@ -35,6 +35,8 @@ interface Rig {
   readonly logs: string;
   /** Sets the fake PR #12 (merged over the defaults). */
   pr(fields: Record<string, unknown>): Promise<void>;
+  /** The annotations of check run `id` (the fake gh's `FAKE_GH_ANNOTATIONS`). */
+  annotate(id: string, messages: string[]): Promise<void>;
   /** Writes the failed log of run 101 job 201. */
   log(text: string): Promise<void>;
   /** The open Inbox items of a kind. */
@@ -61,7 +63,7 @@ function ghLog(lines: string[]): string {
   return lines.map((line, i) => `build\tRun tests\t2026-10-14T10:00:${String(i % 60).padStart(2, '0')}.0000000Z ${line}`).join('\n');
 }
 
-async function make(options: { readonly owner?: boolean } = {}): Promise<Rig> {
+async function make(options: { readonly owner?: boolean; readonly gh?: (real: CiGhPort) => CiGhPort } = {}): Promise<Rig> {
   const w = await makeGitWorld();
   const m = w.manager();
   const bus = new HubBus();
@@ -75,11 +77,14 @@ async function make(options: { readonly owner?: boolean } = {}): Promise<Rig> {
   const worktree = await w.store.worktrees.create({ repo: 'web-front', repoPath: w.web, branch: BRANCH, path: wtPath, sessionId: session.id, baseRef: 'main', prNumber: 12, prUrl: PR_URL, prState: 'OPEN' });
   const logs = path.join(w.root, 'run-logs');
   await mkdir(logs, { recursive: true });
+  const notes = path.join(w.root, 'annotations');
+  await mkdir(notes, { recursive: true });
   const sent: Array<{ sessionId: string; text: string }> = [];
+  const realGh = new CiGh({ gh: fakeGhCommand(), env: { ...w.env, FAKE_GH_RUN_LOGS: logs, FAKE_GH_ANNOTATIONS: notes } });
   const watcher = new PrWatcher({
     store: w.store,
     bus,
-    gh: new CiGh({ gh: fakeGhCommand(), env: { ...w.env, FAKE_GH_RUN_LOGS: logs } }),
+    gh: options.gh ? options.gh(realGh) : realGh,
     send: async (sessionId, text) => {
       sent.push({ sessionId, text });
     },
@@ -107,6 +112,9 @@ async function make(options: { readonly owner?: boolean } = {}): Promise<Rig> {
     async pr(fields) {
       current = { ...current, ...fields };
       await w.setPullRequests({ [BRANCH]: current });
+    },
+    async annotate(id, messages) {
+      await writeFile(path.join(notes, `${id}.json`), JSON.stringify(messages.map((message) => ({ message }))));
     },
     async log(text) {
       await writeFile(path.join(logs, '101-201.log'), text);
@@ -322,5 +330,73 @@ describe('D109 · the PR watcher', () => {
     await r.pr({ statusCheckRollup: [red()] });
     await r.watcher.check(r.worktreeId);
     expect(r.sent).toEqual([]);
+  });
+});
+
+describe('the watcher and Actions jobs that were never started (billing)', () => {
+  const BILLING = 'The job was not started because recent account payments have failed or your spending limit needs to be increased.';
+  const annotationCalls = async (r: Rig): Promise<string[]> => (await r.w.ghCalls()).filter((call) => call.argv[0] === 'api').map((call) => call.argv[1] ?? '');
+
+  it('a red head whose every failing job was not started (billing) sends nothing and raises nothing', async () => {
+    const r = await make();
+    await r.annotate('201', [BILLING]);
+    await r.pr({ statusCheckRollup: [red()] });
+    await r.watcher.check(r.worktreeId);
+    expect(r.sent).toEqual([]);
+    expect(await r.open(CI_FAILING)).toEqual([]);
+    const status = await r.watcher.status(r.sessionId);
+    expect(status.prs).toEqual([expect.objectContaining({ checks: 'not-started', attempts: 0 })]);
+    expect(r.w.errors).toEqual([]);
+  });
+
+  it('annotations are read once per head', async () => {
+    const r = await make();
+    await r.annotate('201', [BILLING]);
+    await r.annotate('202', [BILLING]);
+    await r.pr({ statusCheckRollup: [red('build', '101', '201'), red('lint', '101', '202')] });
+    await r.watcher.check(r.worktreeId);
+    await r.watcher.check(r.worktreeId);
+    expect(await annotationCalls(r)).toEqual(['repos/{owner}/{repo}/check-runs/201/annotations', 'repos/{owner}/{repo}/check-runs/202/annotations']);
+  });
+
+  it('a not-started job next to a job that ran and failed stays red', async () => {
+    const r = await make();
+    await r.annotate('201', [BILLING]);
+    await r.annotate('202', ['Process completed with exit code 1.']);
+    await r.pr({ statusCheckRollup: [red('build', '101', '201'), red('lint', '101', '202')] });
+    await r.watcher.check(r.worktreeId);
+    await r.watcher.check(r.worktreeId);
+    expect(r.sent).toHaveLength(1);
+    expect((await r.watcher.status(r.sessionId)).prs[0]?.checks).toBe('red');
+  });
+
+  it('a failed annotations read leaves it red and is tried again', async () => {
+    let reads = 0;
+    const r = await make({ gh: (real) => ({ ...real, viewPr: real.viewPr.bind(real), failedLog: real.failedLog.bind(real), defaultMergeMethod: real.defaultMergeMethod.bind(real), mergePr: real.mergePr.bind(real), listIssues: real.listIssues.bind(real), repoName: real.repoName.bind(real), checkAnnotations: async (...args) => (reads++ === 0 ? null : real.checkAnnotations(...args)) }) });
+    await r.annotate('201', [BILLING]);
+    await r.pr({ statusCheckRollup: [red()] });
+    await r.watcher.check(r.worktreeId);
+    expect(r.sent).toHaveLength(1);
+    expect((await r.watcher.status(r.sessionId)).prs[0]?.checks).toBe('red');
+    // Not cached: the next read asks again and now finds it not started (the fix message stays sent, nothing new).
+    await r.watcher.check(r.worktreeId);
+    expect(reads).toBe(2);
+    expect((await r.watcher.status(r.sessionId)).prs[0]?.checks).toBe('not-started');
+  });
+
+  it('a StatusContext failure is never not-started', async () => {
+    const r = await make();
+    await r.pr({ statusCheckRollup: [{ __typename: 'StatusContext', context: 'ci/legacy', state: 'FAILURE', targetUrl: 'https://ci.example/1' }] });
+    await r.watcher.check(r.worktreeId);
+    expect(await annotationCalls(r)).toEqual([]);
+    expect((await r.watcher.status(r.sessionId)).prs[0]?.checks).toBe('red');
+  });
+
+  it('read() answers not-started to Plans', async () => {
+    const r = await make();
+    await r.annotate('201', [BILLING]);
+    await r.pr({ statusCheckRollup: [red()] });
+    const result = await r.watcher.read(r.w.web, BRANCH);
+    expect(result.kind === 'pr' && result.pr.checks.state).toBe('not-started');
   });
 });
