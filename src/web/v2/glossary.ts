@@ -385,6 +385,7 @@ export const HOME_WORDS = {
   testsPassed: 'automatic tests passed',
   testsFailed: 'automatic tests failed',
   testsRunning: 'automatic tests running',
+  testsNotStarted: 'automatic tests not started',
   combined: 'combined',
   download: 'Download',
   // Lane X · P1: why Start agent is disabled (its tooltip).
@@ -2249,6 +2250,7 @@ export const AGENT_WORDS = {
   testsPassing: 'Automatic tests: passing',
   testsFailing: 'Automatic tests: failing',
   testsRunning: 'Automatic tests: running',
+  testsNotStarted: 'Automatic tests: not started',
   testsMerged: 'Change request combined',
   sentBack: (attempt: number, max: number): string => `sent back, try ${attempt} of ${max}`,
   testsGaveUp: 'gave up',

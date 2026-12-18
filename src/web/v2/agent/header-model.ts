@@ -8,7 +8,7 @@ import { AGENT_WORDS, type Tone } from '../glossary.ts';
 
 /** The automatic-tests chip. */
 export interface CiView {
-  readonly state: 'passing' | 'failing' | 'running' | 'merged';
+  readonly state: 'passing' | 'failing' | 'running' | 'not-started' | 'merged';
   readonly label: string;
   readonly tone: Tone;
   readonly icon: string;
@@ -28,6 +28,8 @@ export function ciView(prs: readonly SessionPr[]): CiView | null {
   switch (chip.state) {
     case 'green':
       return { ...base, state: 'passing', label: `${AGENT_WORDS.testsPassing} ✓`, tone: 'green', icon: 'check' };
+    case 'not-started':
+      return { ...base, state: 'not-started', label: AGENT_WORDS.testsNotStarted, tone: 'amber', icon: 'pause' };
     case 'running':
       return { ...base, state: 'running', label: AGENT_WORDS.testsRunning, tone: 'blue', icon: 'pulse' };
     case 'merged':

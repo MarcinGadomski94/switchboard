@@ -46,6 +46,10 @@
   background: var(--status-fail);
 }
 
+.sb-ci-chip[data-state='not-started'] .sb-ci-chip-dot {
+  background: var(--status-need);
+}
+
 .sb-ci-chip[data-state='green'] .sb-ci-chip-dot {
   background: var(--status-done);
 }

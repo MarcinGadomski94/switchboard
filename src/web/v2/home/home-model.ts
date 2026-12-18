@@ -90,13 +90,15 @@ export function doneToday(sessions: readonly SessionListItem[], artifacts: reado
 export const DONE_LIMIT = 5;
 
 /** The automatic tests of an agent's change request in v2 words ("Change request #42 · automatic tests passed"), `null` without one. */
-export function testsLine(prs: readonly SessionPr[] | null | undefined): { readonly text: string; readonly tone: 'green' | 'red' | 'grey' | 'violet' } | null {
+export function testsLine(prs: readonly SessionPr[] | null | undefined): { readonly text: string; readonly tone: 'green' | 'red' | 'grey' | 'violet' | 'amber' } | null {
   const chip = prs ? ciChip(prs) : null;
   if (!chip) return null;
   const pr = HOME_WORDS.changeRequest(chip.pr.number);
   switch (chip.state) {
     case 'failed':
       return { text: `${pr} · ${HOME_WORDS.testsFailed}`, tone: 'red' };
+    case 'not-started':
+      return { text: `${pr} · ${HOME_WORDS.testsNotStarted}`, tone: 'amber' };
     case 'running':
       return { text: `${pr} · ${HOME_WORDS.testsRunning}`, tone: 'grey' };
     case 'merged':
