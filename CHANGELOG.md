@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.5.36 (2026-12-21)
+
+### Tasks
+- **Crew members by their crew name:** the Tasks page names an agent in a crew by its crew member name instead of the name it had before it joined: on the cards, in the agent filter and its search, on the "Group by agent" sections, in the quick add's list and in the import. Renaming the member updates the page at once. The task cards on an agent's own page name the agent that runs a task the same way.
+
 ## 2.5.35 (2026-12-18)
 
 ### Projects
