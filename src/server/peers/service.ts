@@ -519,6 +519,8 @@ export class PeerService implements PeerHandlers {
   /** D52: when each `<machine> <kind>` list was last fetched (ms), and the fetch in flight. */
   readonly #listFetched = new Map<string, number>();
   readonly #listRefresh = new Map<string, Promise<boolean>>();
+  /** The one fetch that follows a running one, shared by everyone who asked meanwhile. */
+  readonly #listRefreshNext = new Map<string, Promise<boolean>>();
   /** D125: this machine's power sampler (`null`: reports none). */
   readonly #power: { current(): PowerStatus | null } | null;
   /** D125: each paired machine's power as it last reported it (`machinePower` on its stream). */
@@ -1431,7 +1433,8 @@ export class PeerService implements PeerHandlers {
   }
 
   /**
-   * D52: fetches machine `id`'s list `kind` now (coalesced per machine and kind) and
+   * D52: fetches machine `id`'s list `kind` now (coalesced per machine and kind: asked for
+   * during a fetch, one more follows it, as the running one may have read the list before the change) and
    * keeps it as last known (the cache and its snapshot). Resolves `true` when the
    * list changed; `false` when it did not, the machine is not connected, or it did
    * not answer the list (an older Switchboard without D52 answers 403: its list
@@ -1440,7 +1443,18 @@ export class PeerService implements PeerHandlers {
   refreshList(id: string, kind: PeerListKind): Promise<boolean> {
     const key = `${id} ${kind}`;
     const running = this.#listRefresh.get(key);
-    if (running) return running;
+    if (running) {
+      const queued = this.#listRefreshNext.get(key);
+      if (queued) return queued;
+      const next = running
+        .catch(() => false)
+        .then(() => {
+          this.#listRefreshNext.delete(key);
+          return this.refreshList(id, kind);
+        });
+      this.#listRefreshNext.set(key, next);
+      return next;
+    }
     // D178: the copy every profile here shares: fetched naming no profile, whatever request asked for it.
     const run = runOutsideProfileScope(async (): Promise<boolean> => {
       const connection = this.#connections.get(id);
