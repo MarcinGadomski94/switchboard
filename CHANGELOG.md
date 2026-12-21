@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.5.37 (2026-12-22)
+
+### Sidebar
+- **Pinned, in your order:** drag a pinned agent, crew or project above or below another one (a line shows where it goes), or press Alt+↑ / Alt+↓ on a focused pin. The order is kept and follows to your paired computers, as pins do.
+- **Open, above Recent:** the agents and conversations you opened in this browser, in the order you opened them, like tabs. The × takes one off the list only: the agent keeps running. Recent works as before. Shown in the wide sidebar (D201).
+
+### Artifacts
+- **When it was last opened and last read:** every list of artifacts shows when you last opened each one and when an agent last read it, and the Artifacts page can sort by last opened. Counted from this version on.
+- **Group by agent:** a switch on the Artifacts page puts the artifacts in folding sections per agent, as on Tasks (D200).
+
+### Agents
+- **Agents find each other by crew name:** a new read-only tool, `agent_find`, looks another agent up by its crew name, crew, session name or title, small typing mistakes included. It gives the address to message it, whether it is running, and its open todos and loops. When an agent cannot be messaged by name (another account, a paired computer, Codex or OpenCode, two agents of one name) it says why. An agent that is already running gets the tool when it is started again. See `docs/mcp.md` (D202).
+
+### Paired computers
+- **A change is no longer missed:** a change made on a paired computer while its list was already being fetched could stay unseen until the next change; the list is now fetched once more.
+
 ## 2.5.36 (2026-12-21)
 
 ### Tasks
