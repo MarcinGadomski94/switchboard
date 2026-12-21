@@ -8,7 +8,7 @@ import type { TeamSummary } from '../../../core/team.ts';
  * crew as a subtle tag, not its session's own name or title; after "Return to
  * agents" it is not in a roster any more and its own name shows again. Every v2
  * place that names an agent (the agent header, the peek, the browser tab, the
- * breadcrumbs, Needs you's agent tags, Home's Working now, Search, ⌘K) goes
+ * breadcrumbs, Needs you's agent tags, Home's Working now, Tasks, Search, ⌘K) goes
  * through {@link agentDisplayName}, so they all agree.
  */
 

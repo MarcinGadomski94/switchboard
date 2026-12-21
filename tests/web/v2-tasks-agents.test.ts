@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionTodo, TodoGroup } from '../../src/core/api.ts';
-import { agentMatches, agentSections, agentTasksPath, agentsFromSearch, agentsSearch, filterGroups, liveFilter, readStoredAgents, taskAgents, toggleAgent } from '../../src/web/v2/agents/tasks/tasks-agents.ts';
+import { agentMatches, agentSections, agentTasksPath, agentsFromSearch, agentsSearch, filterGroups, liveFilter, namedGroups, readStoredAgents, taskAgents, toggleAgent } from '../../src/web/v2/agents/tasks/tasks-agents.ts';
 
 /** D188 · the Tasks page by agent: the filter, its address, the grouped board. */
 
@@ -26,6 +26,15 @@ describe('D188 · tasks by agent', () => {
       { sessionId: 's1', title: 'alpha-agent', computer: null, count: 1, open: 1 },
       { sessionId: 's2', title: 'beta-agent', computer: null, count: 2, open: 1 },
     ]);
+  });
+
+  it('an agent in a crew goes by its crew member name (filter, search, sections); one outside a crew, or with a blank member name, keeps its own', () => {
+    const member = (name: string) => ({ memberId: 'm', name, crewId: 'c', crewName: 'Shop crew' });
+    const named = namedGroups(GROUPS, new Map([['s2', member('Reviewer/QA')], ['r~m1~s3', member('Planner')], ['s1', member(' ')]]));
+    expect(named.map((g) => g.title)).toEqual(['Reviewer/QA', 'Planner', 'empty-agent', 'alpha-agent']);
+    expect(taskAgents(named).map((agent) => agent.title)).toEqual(['alpha-agent', 'Planner', 'Reviewer/QA']);
+    expect(agentSections(named, () => 'done')[0]?.group.title).toBe('Reviewer/QA');
+    expect(GROUPS[0]?.title).toBe('beta-agent');
   });
 
   it('the search matches a name or a computer, any case', () => {

@@ -6,6 +6,7 @@ import { ApiError, api } from '../../../api/client.ts';
 import { type ImportForm, canPreview, emptyImportForm, importQuery, importable } from '../../../ci/import-issues.ts';
 import { Button, Checkbox, Dialog, Field, Segmented, Select } from '../../components/index.ts';
 import { TASKS_WORDS as W } from '../../glossary.ts';
+import { displayNameById, useTeamMembers } from '../../shared/teammates.ts';
 
 function errorText(caught: unknown): string {
   if (caught instanceof ApiError) {
@@ -24,6 +25,7 @@ function errorText(caught: unknown): string {
  * (`src/web/ci/import-issues.ts`).
  */
 export function ImportTasksDialog({ open, onClose, agents, onImported }: { readonly open: boolean; readonly onClose: () => void; readonly agents: readonly SessionListItem[]; readonly onImported: (count: number, source: string, agentId: string, agentName: string) => void }) {
+  const members = useTeamMembers();
   const [agentId, setAgentId] = useState<string | null>(null);
   const chosen = agentId && agents.some((agent) => agent.id === agentId) ? agentId : (agents[0]?.id ?? null);
   const [sources, setSources] = useState<IssueImportSources | null>(null);
@@ -91,7 +93,7 @@ export function ImportTasksDialog({ open, onClose, agents, onImported }: { reado
     try {
       await api.importIssues(chosen, { query: importQuery(form), keys: [...ticked] });
       const agent = agents.find((item) => item.id === chosen);
-      onImported(ticked.size, form.source === 'jira' ? 'Jira' : 'GitHub', chosen, agent ? displayTitle(agent) : chosen);
+      onImported(ticked.size, form.source === 'jira' ? 'Jira' : 'GitHub', chosen, agent ? displayNameById(agent.id, displayTitle(agent), members) : chosen);
       onClose();
     } catch (caught) {
       setError(errorText(caught));
@@ -140,7 +142,7 @@ export function ImportTasksDialog({ open, onClose, agents, onImported }: { reado
         </p>
       ) : (
         <div className="v2-tasks-import">
-          <Select label={W.importInto} value={chosen ?? ''} onChange={(event) => setAgentId(event.target.value)} options={agents.map((agent) => ({ value: agent.id, label: displayTitle(agent) }))} data-testid="v2-tasks-import-agent" />
+          <Select label={W.importInto} value={chosen ?? ''} onChange={(event) => setAgentId(event.target.value)} options={agents.map((agent) => ({ value: agent.id, label: displayNameById(agent.id, displayTitle(agent), members) }))} data-testid="v2-tasks-import-agent" />
           <Segmented
             label={W.importSource}
             value={form.source}

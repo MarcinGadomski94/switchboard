@@ -7,6 +7,7 @@
  */
 import type { SessionStatus } from '../../../../core/model.ts';
 import type { TodoGroup } from '../../../../core/api.ts';
+import { type TeamMembers, displayNameById } from '../../shared/teammate-name.ts';
 import { type TaskCard, type TaskColumn, TASK_COLUMNS, boardOf } from './tasks-model.ts';
 
 /** The browser's remembered filter (localStorage). */
@@ -26,6 +27,11 @@ export interface TaskAgent {
   readonly count: number;
   /** Its tasks not done yet. */
   readonly open: number;
+}
+
+/** The groups under the names v2 shows: an agent in a crew goes by its crew member name, any other by its own. */
+export function namedGroups(groups: readonly TodoGroup[], members: TeamMembers): TodoGroup[] {
+  return groups.map((group) => ({ ...group, title: displayNameById(group.sessionId, group.title, members) }));
 }
 
 /** The agents that have tasks, by title (then computer), each once. */

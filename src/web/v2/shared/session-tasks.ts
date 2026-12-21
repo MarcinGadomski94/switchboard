@@ -18,6 +18,7 @@ import { useToast } from '../components/index.ts';
 import { TASKS_WORDS as W } from '../glossary.ts';
 import { useV2Router } from '../nav.tsx';
 import type { TodoCardHandlers, TodoCardProps } from './TodoCard.tsx';
+import { displayNameById, useTeamMembers } from './teammates.ts';
 import { todoPlanLink, workerOf } from './todo-card-model.ts';
 
 /** How long a deleted task waits before it is really deleted (the toast's Undo window). */
@@ -134,6 +135,7 @@ export function useAgentTaskCards(sessionId: string, todos: ReturnType<typeof us
     [sessionId, run, toast, navigate],
   );
 
+  const members = useTeamMembers();
   const all = todos.list?.todos ?? [];
   const visible = all.filter((todo) => !hiddenNow.has(key(sessionId, todo.id)));
   const cardProps = (todo: SessionTodo): Omit<TodoCardProps, 'layout'> => {
@@ -146,7 +148,7 @@ export function useAgentTaskCards(sessionId: string, todos: ReturnType<typeof us
       blocked,
       working: working && workerOf(todo) === sessionId,
       planLink: on ? todoPlanLink(plans, todo) : null,
-      runTitle: runSession ? displayTitle(runSession) : null,
+      runTitle: runSession ? displayNameById(runSession.id, displayTitle(runSession), members) : null,
     };
   };
   return { visible, cardProps, error: todos.error };

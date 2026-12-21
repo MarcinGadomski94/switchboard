@@ -15,6 +15,7 @@ import { usePlans } from '../../../plans/store.ts';
 import { savePatch } from '../../../views/session/TodoStrip.tsx';
 import { TodoCard } from '../../shared/TodoCard.tsx';
 import { EveryoneTag } from '../../shared/agent-row.tsx';
+import { displayNameById, useTeamMembers } from '../../shared/teammates.ts';
 import { type TodoPlanLink, todoPlanLink } from '../../shared/todo-card-model.ts';
 import { BottomSheet, Button, Checkbox, Chip, ComputerTag, Dialog, EmptyState, Field, Icon, type MenuItem, Popover, Segmented, Select, Skeleton, Switch, useToast } from '../../components/index.ts';
 import { TASKS_WORDS as W, computerStateToV2 } from '../../glossary.ts';
@@ -23,7 +24,7 @@ import { V2Link, useV2Router } from '../../nav.tsx';
 import { usePref } from '../useAgentsData.ts';
 import { ImportTasksDialog } from './ImportTasksDialog.tsx';
 import { TASK_COLUMNS, TASK_COLUMN_LOOK, type TaskCard, type TaskColumn, addedTodo, blockedReason, boardOf, cardKey, estimateAccuracy, estimateText, movePatch, moveTargets, priorityLook, quickAddInput, workerOf } from './tasks-model.ts';
-import { TASKS_AGENTS_KEY, TASKS_FOLDED_KEY, TASKS_GROUP_KEY, type TaskAgent, agentMatches, agentSections, agentsFromSearch, agentsSearch, filterGroups, liveFilter, readStoredAgents, taskAgents, toggleAgent } from './tasks-agents.ts';
+import { TASKS_AGENTS_KEY, TASKS_FOLDED_KEY, TASKS_GROUP_KEY, type TaskAgent, agentMatches, agentSections, agentsFromSearch, agentsSearch, filterGroups, liveFilter, namedGroups, readStoredAgents, taskAgents, toggleAgent } from './tasks-agents.ts';
 import './tasks.css';
 
 /** How long a deleted task waits before it is really deleted (the toast's Undo window). */
@@ -429,7 +430,8 @@ export function TasksPage() {
   const chosenTarget = target && targets.some((session) => session.id === target) ? target : (targets[0]?.id ?? null);
   const importAgents = useMemo(() => targets.filter((session) => session.kind !== 'chat'), [targets]);
 
-  const all: readonly TodoGroup[] = useMemo(() => groups.data ?? [], [groups.data]);
+  const members = useTeamMembers();
+  const all: readonly TodoGroup[] = useMemo(() => namedGroups(groups.data ?? [], members), [groups.data, members]);
   // D188: which agents' tasks the board shows: the address's `?agent=` (a link from an agent), else this browser's remembered pick.
   const [stored, setStored] = useState<readonly string[]>(() => readStoredAgents(readStorage(TASKS_AGENTS_KEY)));
   const fromAddress = useMemo(() => agentsFromSearch(search), [search]);
@@ -584,7 +586,7 @@ export function TasksPage() {
     planLink: (todo) => (plans.on ? todoPlanLink(plans.plans, todo) : null),
     runTitle: (id) => {
       const session = id ? (list ?? []).find((candidate) => candidate.id === id) : undefined;
-      return session ? displayTitle(session) : null;
+      return session ? displayNameById(session.id, displayTitle(session), members) : null;
     },
   };
 
@@ -601,7 +603,7 @@ export function TasksPage() {
     const input = quickAddInput(quick);
     if (!input || chosenTarget === null || quickBusy) return;
     const agent = targets.find((session) => session.id === chosenTarget);
-    const agentName = agent ? displayTitle(agent) : chosenTarget;
+    const agentName = agent ? displayNameById(agent.id, displayTitle(agent), members) : chosenTarget;
     const sessionId = chosenTarget;
     setQuickBusy(true);
     try {
@@ -646,7 +648,7 @@ export function TasksPage() {
             data-testid="v2-tasks-quick"
           />
           {targets.length > 0 ? (
-            <Select className="v2-tasks-target" aria-label={W.addToLabel} value={chosenTarget ?? ''} onChange={(event) => setTarget(event.target.value)} options={targets.map((session) => ({ value: session.id, label: `${W.addTo} ${displayTitle(session)}` }))} data-testid="v2-tasks-target" />
+            <Select className="v2-tasks-target" aria-label={W.addToLabel} value={chosenTarget ?? ''} onChange={(event) => setTarget(event.target.value)} options={targets.map((session) => ({ value: session.id, label: `${W.addTo} ${displayNameById(session.id, displayTitle(session), members)}` }))} data-testid="v2-tasks-target" />
           ) : null}
         </div>
         <Button size="sm" icon="plus" onClick={() => openNew({ kind: 'task' })} data-testid="v2-tasks-new">

@@ -116,6 +116,7 @@ Developer request 2026-10-08 (rulings: `docs/decisions.md` → D76): an item can
 - **Group by agent** (a switch beside it, remembered: `v2.tasks.group`): the board splits into one section per agent (its name, its computer, "N tasks · M not done"), each with the same four columns; a section folds (remembered: `v2.tasks.folded`). It works with the filter. The estimates' accuracy line follows the agents shown.
 - **Counts stay whole:** the rail's Tasks badge and the unfinished count count every agent (D187's rules), whatever the page shows.
 - **Phones:** the agents list opens as a bottom sheet; grouped sections stack, each showing the column picked above.
+- **Names:** an agent in a crew shows its crew member name (cards, filter, sections, the quick add, the import; `namedGroups`), live on a rename; back out of the crew, its own name shows again. Test: `tests/e2e/v2-tasks-crew-names.spec.ts`.
 - Rules: `src/web/v2/agents/tasks/tasks-agents.ts` (`taskAgents`, `agentsFromSearch`, `agentsSearch`, `filterGroups`, `liveFilter`, `agentSections`); tests `tests/web/v2-tasks-agents.test.ts`.
 
 ## Actual vs. estimate (D78, D147)
