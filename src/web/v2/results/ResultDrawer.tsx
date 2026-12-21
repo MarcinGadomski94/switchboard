@@ -128,6 +128,10 @@ function ResultView({ item, onFull, openAgent }: { readonly item: ArtifactListIt
   const needsText = text && item.sessionId !== null;
   const shown = useVersion(item, needsText ? n : null);
   const pair = comparePair(n, item.versions);
+  // D200: showing it here is opening it (once per opening; Download is only reached from here).
+  useEffect(() => {
+    if (item.sessionId) void api.artifactOpened(item.sessionId, item.id);
+  }, [item.sessionId, item.id]);
   const left = useVersion(item, comparing && needsText && pair ? pair[0] : null);
   const right = useVersion(item, comparing && needsText && pair ? pair[1] : null);
 

@@ -6,6 +6,7 @@ import {
   FILTER_ICONS,
   FILTER_KINDS,
   RESULT_FILTERS,
+  accessOf,
   applyFilter,
   comparePair,
   filterCounts,
@@ -15,10 +16,13 @@ import {
   kindIcon,
   linkOf,
   matchesQuery,
+  namedResults,
   parseResultsLink,
   pruneSelection,
   resultKey,
+  resultSections,
   resultsLink,
+  sortResults,
   toggleKey,
   visibleResults,
   withoutPending,
@@ -144,5 +148,34 @@ describe('v2 Results · the deep link', () => {
     expect(findLinked(all, { id: 'd' })?.title).toBe('Local twin');
     expect(findLinked(all, { id: 'd', computer: 'gone' })?.title).toBe('Local twin');
     expect(findLinked(all, { id: 'zz' })).toBeNull();
+  });
+});
+
+describe('D200 · last opened, last read, by agent', () => {
+  const NOW = Date.parse('2026-12-21T12:00:00Z');
+
+  it('says both dates; never for one not seen yet; nothing from a computer too old to say', () => {
+    expect(accessOf(item('a', 'markdown', { openedAt: '2026-12-18T12:00:00Z', agentReadAt: '2026-12-21T10:00:00Z' }), NOW)?.text).toBe('You: 3d ago · Agent: 2h ago');
+    expect(accessOf(item('a', 'markdown', { openedAt: null, agentReadAt: null }), NOW)).toEqual({ text: 'You: never · Agent: never', title: 'You last opened it: never\nAn agent last read it: never' });
+    expect(accessOf(item('a', 'markdown'), NOW)).toBeNull();
+  });
+
+  it('Last opened puts the latest opened first and keeps the service’s order for the never opened', () => {
+    const list = [item('a', 'markdown', { openedAt: null }), item('b', 'pdf', { openedAt: '2026-12-01T00:00:00Z' }), item('c', 'csv'), item('d', 'code', { openedAt: '2026-12-20T00:00:00Z' })];
+    expect(sortResults(list, 'opened').map((row) => row.id)).toEqual(['d', 'b', 'a', 'c']);
+    expect(sortResults(list, 'newest')).toBe(list);
+  });
+
+  it('one section per agent in the order of its first row, under its crew member name; the rows whose agent is gone last', () => {
+    const list = [item('x', 'pdf', { sessionId: null, sessionTitle: null, sessionName: null }), item('a', 'markdown', { sessionId: 's2', sessionTitle: 'Old name' }), item('b', 'pdf'), item('c', 'csv', { sessionId: 's2', sessionTitle: 'Old name' })];
+    const members = new Map([['s2', { memberId: 'm1', name: 'Reviewer', crewId: 'c1', crewName: 'Acme' }]]);
+    const named = namedResults(list, members);
+    expect(resultSections(named).map((section) => [section.sessionId, section.title, section.items.map((row) => row.id)])).toEqual([
+      ['s2', 'Reviewer', ['a', 'c']],
+      ['s1', 'Checkout redesign', ['b']],
+      [null, 'Its agent is gone', ['x']],
+    ]);
+    // Search within finds it by the name shown.
+    expect(visibleResults(named, 'all', 'reviewer').map((row) => row.id)).toEqual(['a', 'c']);
   });
 });

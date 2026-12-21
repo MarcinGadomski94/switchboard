@@ -193,6 +193,8 @@ export function toArtifact(record: ArtifactRecord): Artifact {
     size: record.size,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
+    openedAt: record.openedAt,
+    agentReadAt: record.agentReadAt,
   };
 }
 

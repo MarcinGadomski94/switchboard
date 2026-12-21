@@ -79,7 +79,7 @@
 .sb-art-cols {
   display: grid;
   /* D89 follow-up: the select-all checkbox first, the rows' ⋯ last. */
-  grid-template-columns: 28px 110px minmax(0, 1fr) 280px 70px 80px 50px 28px;
+  grid-template-columns: 28px 110px minmax(0, 1fr) 240px 70px 70px 60px 80px 50px 28px;
   align-items: center;
   gap: 14px;
   padding: 8px 22px;
@@ -88,6 +88,12 @@
   text-transform: uppercase;
   color: var(--muted-4);
   border-bottom: 1px solid var(--border-row);
+}
+
+.sb-art-seen {
+  font-size: var(--fs-meta, 12px);
+  color: var(--muted-2);
+  white-space: nowrap;
 }
 
 .sb-art-cols-age {
@@ -119,7 +125,7 @@
 
 .sb-art-row {
   display: grid;
-  grid-template-columns: 110px minmax(0, 1fr) 280px 70px 80px 50px;
+  grid-template-columns: 110px minmax(0, 1fr) 240px 70px 70px 60px 80px 50px;
   gap: 14px;
   align-items: center;
   /* The item's padding is the row's too: the whole height opens it. */

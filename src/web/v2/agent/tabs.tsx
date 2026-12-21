@@ -15,7 +15,9 @@ import { rootPath } from '../../views/session/right-panel.ts';
 import { Button, Card, Chip, EmptyState, Icon, IconButton, Segmented, Skeleton, StatusBadge, TOAST_MS, useToast } from '../components/index.ts';
 import { AGENT_WORDS, RESULTS_WORDS, sessionStatusToV2 } from '../glossary.ts';
 import { V2Link, useV2Router } from '../nav.tsx';
+import { useNow } from '../projects/views-look.tsx';
 import { ResultDrawer } from '../results/ResultDrawer.tsx';
+import { accessOf } from '../results/results-model.ts';
 import { resultMeta } from './chat-model.ts';
 import { openResult, resultItemOf, shownResults } from './results-bits.ts';
 import { LOG_LOOKS, SCRUB_STEP, blockOf, nextMoment, playOf, previousMoment } from './timeline-model.ts';
@@ -199,6 +201,16 @@ export function SplitPair({ left, right }: { readonly left: SideCell; readonly r
     </>
   );
 }
+/** D200: when you last opened it and an agent last read it. */
+function AccessLine({ artifact }: { readonly artifact: Artifact }) {
+  const access = accessOf(artifact, useNow(30_000));
+  return access ? (
+    <small title={access.title} data-testid="v2-result-access">
+      {access.text}
+    </small>
+  ) : null;
+}
+
 /**
  * D89 · this agent's results (artifacts), newest first; a click opens lane R's
  * result drawer (versions, Compare, Source / Rendered, Copy, Download, Full
@@ -290,6 +302,7 @@ export function ResultsTab({ data, resultId, onOpen }: { readonly data: AgentDat
               <span className="v2-ag-att-t">
                 <b>{artifact.title}</b>
                 <small>{resultMeta(artifact.kind, artifact.versions)}</small>
+                <AccessLine artifact={artifact} />
               </span>
             </Card>
           ))}

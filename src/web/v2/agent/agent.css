@@ -1638,6 +1638,11 @@
   padding: 12px;
 }
 
+/* D200: the kind and version, then the access dates, each on its own line. */
+.sb2 .v2-ag-rcard .v2-ag-att-t small {
+  display: block;
+}
+
 .sb2 .v2-ag-lanes {
   display: flex;
   flex-direction: column;

@@ -306,11 +306,11 @@
 /* ---------- Artifacts ---------- */
 @media (max-width: 1279px) {
   .sb-art-cols {
-    grid-template-columns: 28px 100px minmax(0, 1fr) 200px 56px 64px 44px 28px;
+    grid-template-columns: 28px 100px minmax(0, 1fr) 160px 56px 64px 56px 76px 44px 28px;
   }
 
   .sb-art-row {
-    grid-template-columns: 100px minmax(0, 1fr) 200px 56px 64px 44px;
+    grid-template-columns: 100px minmax(0, 1fr) 160px 56px 64px 56px 76px 44px;
   }
 }
 
@@ -373,7 +373,8 @@
     grid-template-areas:
       'type name age'
       '. location location'
-      '. session meta';
+      '. session meta'
+      '. opened read';
     row-gap: 4px;
     column-gap: 10px;
   }
@@ -399,8 +400,26 @@
     text-align: right;
   }
 
-  .sb-art-row > :nth-child(6) {
+  .sb-art-row > .sb-art-age {
     grid-area: age;
+  }
+
+  /* D200: the two access dates get a line of their own, with the words the hidden headings carry. */
+  .sb-art-row > .sb-art-seen:nth-child(6) {
+    grid-area: opened;
+  }
+
+  .sb-art-row > .sb-art-seen:nth-child(7) {
+    grid-area: read;
+    text-align: right;
+  }
+
+  .sb-art-row > .sb-art-seen:nth-child(6)::before {
+    content: 'Opened: ';
+  }
+
+  .sb-art-row > .sb-art-seen:nth-child(7)::before {
+    content: 'Agent read: ';
   }
 }
 
@@ -416,7 +435,8 @@
     grid-template-areas:
       'type name age'
       'location location location'
-      'session session meta';
+      'session session meta'
+      'opened opened read';
   }
 }
 

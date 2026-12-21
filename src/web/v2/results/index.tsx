@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ArtifactListItem } from '../../../core/api.ts';
 import { offlineReason } from '../../../core/peers.ts';
 import { api, artifactRawUrl, withKeepalive } from '../../api/client.ts';
@@ -6,25 +6,40 @@ import { useHubEvent } from '../../api/useHub.ts';
 import { useThrottled } from '../../api/useThrottled.ts';
 import { usePeerSync } from '../../components/PeerSync.tsx';
 import { deleteErrorText } from '../../views/session/ArtifactDelete.tsx';
-import { Button, Card, ComputerTag, EmptyState, Icon, Segmented, Skeleton, TOAST_MS, useToast } from '../components/index.ts';
+import { readStoredAgents } from '../agents/tasks/tasks-agents.ts';
+import { readPref, usePref, writePref } from '../agents/useAgentsData.ts';
+import { Button, Card, ComputerTag, EmptyState, Icon, Segmented, Skeleton, Switch, TOAST_MS, useToast } from '../components/index.ts';
 import { RESULTS_WORDS as W, computerStateToV2 } from '../glossary.ts';
-import { useV2Router } from '../nav.tsx';
+import { V2Link, useV2Router } from '../nav.tsx';
+import { useNow } from '../projects/views-look.tsx';
+import { useTeamMembers } from '../shared/teammates.ts';
 import { ResultDrawer } from './ResultDrawer.tsx';
 import {
   FILTER_ICONS,
+  RESULTS_FOLDED_KEY,
+  RESULTS_GROUP_KEY,
+  RESULTS_SORT_KEY,
   RESULT_FILTERS,
   type ResultFilter,
+  type ResultSection,
+  type ResultSort,
+  accessOf,
   filterCounts,
   findLinked,
   kindIcon,
   linkOf,
+  namedResults,
   parseResultsLink,
   pruneSelection,
   resultKey,
+  resultSections,
+  sortResults,
   toggleKey,
   visibleResults,
   withoutPending,
 } from './results-model.ts';
+// The sections look as on Tasks (its `v2-tasks-section…` and `v2-tasks-group…` classes).
+import '../agents/tasks/tasks.css';
 import './results.css';
 
 export { resultsLink, parseResultsLink, type ResultLink } from './results-model.ts';
@@ -33,6 +48,8 @@ export { resultsLink, parseResultsLink, type ResultLink } from './results-model.
 const HUB_RELOAD_MS = 250;
 /** The first load's placeholder cards (D113). */
 const SKELETON_CARDS = 8;
+/** How often the "3 min ago" lines are drawn again. */
+const NOW_MS = 30_000;
 
 /** D48: why a row cannot be deleted now (its computer is unreachable), else `null`. */
 function blockedReason(item: ArtifactListItem): string | null {
@@ -52,6 +69,8 @@ const kindLabel = (kind: ArtifactListItem['kind']): string => W.kinds[kind];
  * a list; the type filters with counts; search within; multi-select with Delete
  * and Undo (D111: nothing is deleted until the Undo window ends); the loading
  * placeholders and the paired computers' sync notes (D113); the result drawer.
+ * D200: each row says when you last opened it and an agent last read it; Newest /
+ * Last opened; Group by agent (sections that fold, as on Tasks).
  *
  * The deep link `/results?open=<id>[&agent=<agentId>][&computer=<computerId>]`
  * opens a result's drawer here (`resultsLink`); closing it removes the query.
@@ -92,14 +111,25 @@ export function ResultsPage() {
   useHubEvent('sessionUpdated', reload);
   const sync = usePeerSync('artifacts', reload);
 
-  const all = useMemo(() => withoutPending(items ?? [], pending), [items, pending]);
+  const members = useTeamMembers();
+  const now = useNow(NOW_MS);
+  const [sort, setSort] = usePref<ResultSort>(RESULTS_SORT_KEY, 'newest', (value): value is ResultSort => value === 'newest' || value === 'opened');
+  const [grouping, setGrouping] = usePref<'on' | 'off'>(RESULTS_GROUP_KEY, 'off', (value): value is 'on' | 'off' => value === 'on' || value === 'off');
+  const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set(readStoredAgents(readPref(RESULTS_FOLDED_KEY))));
+  const fold = (id: string): void => {
+    const next = toggleKey(folded, id, !folded.has(id));
+    setFolded(next);
+    writePref(RESULTS_FOLDED_KEY, JSON.stringify([...next]));
+  };
+  const all = useMemo(() => namedResults(withoutPending(items ?? [], pending), members), [items, pending, members]);
   const counts = useMemo(() => filterCounts(all), [all]);
-  const shown = useMemo(() => visibleResults(all, filter, query, kindLabel), [all, filter, query]);
+  const shown = useMemo(() => sortResults(visibleResults(all, filter, query, kindLabel), sort), [all, filter, query, sort]);
+  const sections = useMemo(() => (grouping === 'on' ? resultSections(shown) : []), [grouping, shown]);
   useEffect(() => setSelected((current) => pruneSelection(current, shown, (item) => blockedReason(item) === null)), [shown]);
 
   // The deep link.
   const link = parseResultsLink(search);
-  const open = link && items ? findLinked(items, link) : null;
+  const open = link && items ? findLinked(namedResults(items, members), link) : null;
   const openKey = open ? resultKey(open) : null;
   const goneShown = useRef<string | null>(null);
   useEffect(() => {
@@ -171,6 +201,21 @@ export function ResultsPage() {
 
   const chosen = shown.filter((item) => selected.has(resultKey(item)));
   const first = items === null;
+  const grid = (rows: readonly ArtifactListItem[]) => (
+    <div className="v2-res-grid" data-layout={view} data-testid="v2-results-grid">
+      {rows.map((item) => (
+        <ResultCard
+          key={resultKey(item)}
+          item={item}
+          now={now}
+          open={resultKey(item) === openKey}
+          checked={selected.has(resultKey(item))}
+          onCheck={(on) => setSelected((current) => toggleKey(current, resultKey(item), on))}
+          onOpen={() => navigate(linkOf(item))}
+        />
+      ))}
+    </div>
+  );
 
   return (
     <div className="v2-page v2-res-page" data-wide="" data-testid="v2-page-results" data-area="results" data-view={view} data-filter={filter} data-drawer={open ? '' : undefined} aria-busy={first}>
@@ -204,6 +249,22 @@ export function ResultsPage() {
             </button>
           ))}
         </div>
+        <Segmented
+          label={W.sort}
+          testId="v2-results-sort"
+          value={sort}
+          onChange={setSort}
+          options={[
+            { value: 'newest', label: W.sorts.newest },
+            { value: 'opened', label: W.sorts.opened },
+          ]}
+        />
+        <span className="v2-tasks-group" data-tour="v2-results-group">
+          <Switch checked={grouping === 'on'} onChange={(on) => setGrouping(on ? 'on' : 'off')} label={W.groupByAgent} testId="v2-results-group" />
+          <span className="v2-tasks-group-word" aria-hidden="true" onClick={() => setGrouping(grouping === 'on' ? 'off' : 'on')}>
+            {W.groupByAgent}
+          </span>
+        </span>
         <label className="v2-res-search">
           <Icon name="search" size="s" />
           <input type="search" className="v2-field" data-testid="v2-results-search" placeholder={W.searchWithin} aria-label={W.searchLabel} value={query} onChange={(event) => setQuery(event.target.value)} />
@@ -261,18 +322,17 @@ export function ResultsPage() {
         )
       ) : null}
       {!first && shown.length > 0 ? (
-        <div className="v2-res-grid" data-layout={view} data-testid="v2-results-grid">
-          {shown.map((item) => (
-            <ResultCard
-              key={resultKey(item)}
-              item={item}
-              open={resultKey(item) === openKey}
-              checked={selected.has(resultKey(item))}
-              onCheck={(on) => setSelected((current) => toggleKey(current, resultKey(item), on))}
-              onOpen={() => navigate(linkOf(item))}
-            />
-          ))}
-        </div>
+        grouping === 'on' ? (
+          <div className="v2-tasks-sections">
+            {sections.map((section) => (
+              <ResultSectionView key={section.sessionId ?? ''} section={section} folded={folded.has(section.sessionId ?? '')} onFold={() => fold(section.sessionId ?? '')}>
+                {grid(section.items)}
+              </ResultSectionView>
+            ))}
+          </div>
+        ) : (
+          grid(shown)
+        )
       ) : null}
       {chosen.length > 0 ? (
         <div className="v2-res-selbar" role="group" aria-label={W.selected(chosen.length)} data-testid="v2-results-selbar">
@@ -291,10 +351,36 @@ export function ResultsPage() {
   );
 }
 
-/** One result: its thumbnail, title and line (kind · version · agent · computer), a checkbox. */
-function ResultCard({ item, open, checked, onCheck, onOpen }: { readonly item: ArtifactListItem; readonly open: boolean; readonly checked: boolean; readonly onCheck: (on: boolean) => void; readonly onOpen: () => void }) {
+/** D200: one agent's section of the grouped page: its header (fold), then its cards. */
+function ResultSectionView({ section, folded, onFold, children }: { readonly section: ResultSection; readonly folded: boolean; readonly onFold: () => void; readonly children: ReactNode }) {
+  const id = `v2-results-sec-${section.sessionId ?? 'gone'}`;
+  const machine = section.sessionId ? section.items[0]?.machine : undefined;
+  return (
+    <section className="v2-tasks-section" data-testid="v2-results-section" data-session={section.sessionId ?? ''} data-folded={folded ? 'true' : undefined} aria-labelledby={id}>
+      <h2 className="v2-tasks-section-h" id={id}>
+        <button type="button" className="v2-tasks-section-fold" aria-expanded={!folded} aria-label={folded ? W.sectionUnfold(section.title) : W.sectionFold(section.title)} onClick={onFold} data-testid="v2-results-section-fold">
+          <Icon name={folded ? 'chev' : 'chev-down'} size="s" />
+        </button>
+        {section.sessionId ? (
+          <V2Link to={{ area: 'agent', id: section.sessionId, tab: 'chat' }} className="v2-tasks-section-name">
+            {section.title}
+          </V2Link>
+        ) : (
+          <span className="v2-tasks-section-name">{section.title}</span>
+        )}
+        {machine ? <ComputerTag name={machine.name} state={computerStateToV2(machine.state)} short /> : null}
+        <span className="v2-muted v2-tasks-section-counts">{W.sectionCount(section.items.length)}</span>
+      </h2>
+      {folded ? null : children}
+    </section>
+  );
+}
+
+/** One result: its thumbnail, title, line (kind · version · agent · computer) and when it was last opened and read, a checkbox. */
+function ResultCard({ item, now, open, checked, onCheck, onOpen }: { readonly item: ArtifactListItem; readonly now: number; readonly open: boolean; readonly checked: boolean; readonly onCheck: (on: boolean) => void; readonly onOpen: () => void }) {
   const blocked = blockedReason(item);
   const agent = item.sessionId ? (item.sessionTitle ?? item.sessionName ?? '') : W.agentGone;
+  const access = accessOf(item, now);
   return (
     <Card
       interactive
@@ -330,6 +416,11 @@ function ResultCard({ item, open, checked, onCheck, onOpen }: { readonly item: A
         <span className="v2-muted v2-res-line">
           {W.kinds[item.kind]} · {W.version(item.versions)} · {agent}
         </span>
+        {access ? (
+          <span className="v2-muted v2-res-line" title={access.title} data-testid="v2-result-access">
+            {access.text}
+          </span>
+        ) : null}
         {item.machine ? <ComputerTag name={item.machine.name} state={computerStateToV2(item.machine.state)} short /> : null}
       </div>
     </Card>

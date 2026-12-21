@@ -930,6 +930,15 @@ export const RESULTS_WORDS = {
   layout: 'Layout',
   grid: 'Grid',
   list: 'List',
+  sort: 'Sort',
+  sorts: { newest: 'Newest', opened: 'Last opened' },
+  groupByAgent: 'Group by agent',
+  sectionFold: (name: string): string => `Fold ${name}’s artifacts`,
+  sectionUnfold: (name: string): string => `Show ${name}’s artifacts`,
+  sectionCount: (n: number): string => `${n} ${n === 1 ? 'artifact' : 'artifacts'}`,
+  /** D200: when you last opened it and an agent last read it (`never`: not since Switchboard began to note it). */
+  access: (you: string | null, agent: string | null): string => `You: ${you ?? 'never'} · Agent: ${agent ?? 'never'}`,
+  accessTitle: (you: string | null, agent: string | null): string => `You last opened it: ${you ?? 'never'}\nAn agent last read it: ${agent ?? 'never'}`,
   typeFilter: 'Type',
   filters: {
     all: 'All',

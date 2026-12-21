@@ -3,8 +3,11 @@
  * filters, their counts, search within, the selection and the deep link. DOM-free
  * (the Node typecheck has no DOM lib); unit-tested in `tests/web/v2-results.test.ts`.
  */
-import type { ArtifactKind, ArtifactListItem } from '../../../core/api.ts';
+import type { Artifact, ArtifactKind, ArtifactListItem } from '../../../core/api.ts';
 import { isTextKind } from '../../../core/artifacts.ts';
+import { RESULTS_WORDS } from '../glossary.ts';
+import { type TeamMembers, displayNameById } from '../shared/teammate-name.ts';
+import { timeAgo } from '../shared/time.ts';
 
 /** The type filters, in the prototype's order (`all` first). */
 export const RESULT_FILTERS = ['all', 'documents', 'pdfs', 'diagrams', 'images', 'tables', 'web', 'code'] as const;
@@ -95,6 +98,46 @@ export function matchesQuery(item: ArtifactListItem, query: string, kindLabel: (
 /** The rows shown: the filter, then search within (newest first, as the service sends them). */
 export function visibleResults(items: readonly ArtifactListItem[], filter: ResultFilter, query: string, kindLabel?: (kind: ArtifactKind) => string): ArtifactListItem[] {
   return applyFilter(items, filter).filter((item) => matchesQuery(item, query, kindLabel));
+}
+
+/** D200: the orders the page offers. */
+export type ResultSort = 'newest' | 'opened';
+/** The browser's remembered order, "Group by agent" (`'on'` / `'off'`) and folded sections (a JSON list of session ids). */
+export const RESULTS_SORT_KEY = 'v2.results.sort';
+export const RESULTS_GROUP_KEY = 'v2.results.group';
+export const RESULTS_FOLDED_KEY = 'v2.results.folded';
+
+/** The rows in an order: `newest` as the service sends them; `opened`: the last opened first, the never opened after them (newest first). */
+export function sortResults(items: readonly ArtifactListItem[], sort: ResultSort): readonly ArtifactListItem[] {
+  return sort === 'newest' ? items : [...items].sort((a, b) => (b.openedAt ?? '').localeCompare(a.openedAt ?? ''));
+}
+
+/** The rows under the names v2 shows: an agent in a crew goes by its crew member name, any other by its own. */
+export function namedResults(items: readonly ArtifactListItem[], members: TeamMembers): ArtifactListItem[] {
+  return items.map((item) => (item.sessionId ? { ...item, sessionTitle: displayNameById(item.sessionId, item.sessionTitle ?? item.sessionName ?? '', members) } : item));
+}
+
+/** One section of the grouped page: an agent (`null`: the rows whose agent is gone) and its rows. */
+export interface ResultSection {
+  readonly sessionId: string | null;
+  readonly title: string;
+  readonly items: readonly ArtifactListItem[];
+}
+
+/** The rows split by agent: the sections in the order of their first row, the rows whose agent is gone last. */
+export function resultSections(items: readonly ArtifactListItem[]): ResultSection[] {
+  const out = new Map<string | null, ArtifactListItem[]>();
+  for (const item of items) out.set(item.sessionId, [...(out.get(item.sessionId) ?? []), item]);
+  return [...out]
+    .map(([sessionId, rows]) => ({ sessionId, title: sessionId ? (rows[0]?.sessionTitle ?? rows[0]?.sessionName ?? '') : RESULTS_WORDS.agentGone, items: rows }))
+    .sort((a, b) => Number(a.sessionId === null) - Number(b.sessionId === null));
+}
+
+/** D200: a row's access line and its hover text (the exact times); `null` from a paired computer too old to say. */
+export function accessOf(item: Pick<Artifact, 'openedAt' | 'agentReadAt'>, now: number): { readonly text: string; readonly title: string } | null {
+  if (item.openedAt === undefined && item.agentReadAt === undefined) return null;
+  const exact = (iso: string | null | undefined): string | null => (iso ? new Date(iso).toLocaleString() : null);
+  return { text: RESULTS_WORDS.access(timeAgo(item.openedAt, now) || null, timeAgo(item.agentReadAt, now) || null), title: RESULTS_WORDS.accessTitle(exact(item.openedAt), exact(item.agentReadAt)) };
 }
 
 /** Toggles one key in a selection (a new set). */

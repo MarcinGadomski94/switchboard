@@ -1340,6 +1340,10 @@ export interface Artifact {
   readonly createdAt: string;
   /** When its latest version was saved. */
   readonly updatedAt: string;
+  /** D200: when the developer last opened or downloaded it (`null`: not yet; absent: a paired machine too old to say). */
+  readonly openedAt?: string | null;
+  /** D200: when an agent last read it (`null` / absent as {@link openedAt}). */
+  readonly agentReadAt?: string | null;
 }
 
 /** D89: one version of an artifact (`n` from 1). */
@@ -1399,12 +1403,12 @@ export interface ArtifactSaveResult {
   readonly created: boolean;
 }
 
-/** D89: the `artifactsChanged` payload (an artifact saved, a version added, or one deleted). */
+/** D89: the `artifactsChanged` payload (an artifact saved, a version added, one deleted, or D200: one opened or read). */
 export interface ArtifactsChanged {
   /** The artifact's session; `null` for one deleted after its session was gone (`DELETE /api/artifacts/{artifactId}`). */
   readonly sessionId: string | null;
   readonly artifactId: string;
-  readonly change: 'saved' | 'deleted';
+  readonly change: 'saved' | 'deleted' | 'accessed';
 }
 
 /** `GET /api/sessions/{id}`. Provisional: M4.1. */

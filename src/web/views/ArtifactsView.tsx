@@ -43,7 +43,7 @@ interface Loaded {
 /**
  * D89 · the Artifacts page (`docs/artifacts.md` → *Artifacts page*): every
  * artifact saved on purpose, in every session (this machine's and, D48, the paired
- * machines'), newest first: kind · title · session · versions · saved by · age.
+ * machines'), newest first: kind · title · session · versions · saved by · (D200) opened · agent read · age.
  * Search (title, kind, language, session, machine), the kind filters (All · Docs ·
  * Code · HTML · Diagrams · Images · PDFs · Tables) and a session filter, all applied by
  * `GET /api/artifacts?q=&kind=&session=`. A row opens the session's Artifacts tab
@@ -236,6 +236,8 @@ export function ArtifactsView() {
             <span aria-hidden="true">Session</span>
             <span aria-hidden="true">Versions</span>
             <span aria-hidden="true">Saved by</span>
+            <span aria-hidden="true">Opened</span>
+            <span aria-hidden="true">Agent read</span>
             <span aria-hidden="true" className="sb-art-cols-age">
               Age
             </span>
@@ -340,6 +342,11 @@ function ArtifactRow({ artifact, now, folderTag, checked, onCheck, onDeleted }: 
   );
 }
 
+/** D200: an access date's age; `never`, or `—` from a paired machine too old to say. */
+function seenAge(iso: string | null | undefined, now: number): string {
+  return iso ? formatAge(iso, now) : iso === null ? 'never' : UNKNOWN;
+}
+
 function ArtifactLink({ artifact, now, folderTag }: { readonly artifact: ArtifactListItem; readonly now: number; readonly folderTag: string | null }) {
   const cells = (
     <>
@@ -354,6 +361,12 @@ function ArtifactLink({ artifact, now, folderTag }: { readonly artifact: Artifac
         v{artifact.versions}
       </span>
       <span className="sb-art-meta">{artifact.createdBy === 'agent' ? 'agent' : 'you'}</span>
+      <span className="sb-art-seen" data-testid="artifact-opened" title={`You last opened it: ${artifact.openedAt ? new Date(artifact.openedAt).toLocaleString() : 'never'}`}>
+        {seenAge(artifact.openedAt, now)}
+      </span>
+      <span className="sb-art-seen" data-testid="artifact-agent-read" title={`An agent last read it: ${artifact.agentReadAt ? new Date(artifact.agentReadAt).toLocaleString() : 'never'}`}>
+        {seenAge(artifact.agentReadAt, now)}
+      </span>
       <span className="sb-art-age">{formatAge(artifact.updatedAt, now)}</span>
     </>
   );

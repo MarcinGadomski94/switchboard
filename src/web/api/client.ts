@@ -535,6 +535,8 @@ export const api = {
   /** D89: one artifact with its versions and one version's text (the latest unless `version`). */
   artifact: (sessionId: string, artifactId: string, version?: number) =>
     request<ArtifactDetail>('GET', `/api/sessions/${enc(sessionId)}/artifacts/${enc(artifactId)}${query({ version: version === undefined ? undefined : String(version) })}`),
+  /** D200: tells the artifact's machine the developer opened it (a lost note, or a paired machine too old to know, changes nothing here). */
+  artifactOpened: (sessionId: string, artifactId: string) => request<void>('POST', `/api/sessions/${enc(sessionId)}/artifacts/${enc(artifactId)}/opened`).catch(() => undefined),
   /** D89: Save as artifact (201); with `id`, a new version of that artifact. */
   saveArtifact: (sessionId: string, body: ArtifactSaveInput) => request<ArtifactSaveResult>('POST', `/api/sessions/${enc(sessionId)}/artifacts`, body),
   /** D89: 204. */

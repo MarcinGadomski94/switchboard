@@ -190,7 +190,10 @@ export function DoneToday({ rows, loaded, phone, now }: { readonly rows: readonl
                 <div className="v2-home-sub">{from ? HOME_WORDS.resultFrom(from, clock(artifact.updatedAt)) : HOME_WORDS.resultAt(clock(artifact.updatedAt))}</div>
               </div>
               {local && !phone ? (
-                <a className="v2-btn" data-size="sm" href={artifactRawUrl(artifact.sessionId as string, artifact.id, artifact.versions, true)} download onClick={(event) => event.stopPropagation()}>
+                <a className="v2-btn" data-size="sm" href={artifactRawUrl(artifact.sessionId as string, artifact.id, artifact.versions, true)} download onClick={(event) => {
+                  event.stopPropagation();
+                  void api.artifactOpened(artifact.sessionId as string, artifact.id);
+                }}>
                   <Icon name="download" size="s" />
                   {HOME_WORDS.download}
                 </a>

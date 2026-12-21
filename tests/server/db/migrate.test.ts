@@ -1185,10 +1185,17 @@ describe('0048 artifact pdf (D126)', () => {
     let sessionId = '';
     try {
       sessionId = (await earlier.sessions.create({ name: 'older', claudeSessionId: 'c-older-126' })).id;
-      await earlier.artifacts.create({ id: 'a000000001', sessionId, title: 'Acme plan', kind: 'markdown', language: null, version: { content: '# Plan', file: null, mediaType: null, size: 6, createdBy: 'agent' } });
-      await earlier.artifacts.addVersion('a000000001', { title: 'Acme plan v2', language: null, version: { content: '# Plan 2', file: null, mediaType: null, size: 8, createdBy: 'agent' } });
-      await earlier.artifacts.create({ id: 'a000000002', sessionId, title: 'Screen', kind: 'image', language: null, version: { content: null, file: 'artifacts/a000000002/1.png', mediaType: 'image/png', size: 8, createdBy: 'agent' } });
-      await expect(earlier.artifacts.create({ id: 'a000000003', sessionId, title: 'x', kind: 'pdf', language: null, version: { content: null, file: 'artifacts/a000000003/1.pdf', mediaType: 'application/pdf', size: 8, createdBy: 'agent' } })).rejects.toThrow(/CHECK/);
+      // In SQL: the repository reads the columns of today's schema (0067), which this older one lacks.
+      const ts = '2026-10-20T10:00:00.000Z';
+      const artifact = earlier.db.prepare("INSERT INTO artifacts_saved (id, session_id, title, kind, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, 'agent', ?, ?)");
+      const version = earlier.db.prepare("INSERT INTO artifact_versions (artifact_id, n, content, file, media_type, size, created_by, created_at) VALUES (?, ?, ?, ?, ?, 8, 'agent', ?)");
+      artifact.run('a000000001', sessionId, 'Acme plan', 'markdown', ts, ts);
+      version.run('a000000001', 1, '# Plan', null, null, ts);
+      version.run('a000000001', 2, '# Plan 2', null, null, ts);
+      earlier.db.prepare('UPDATE artifacts_saved SET title = ?, updated_at = ? WHERE id = ?').run('Acme plan v2', '2026-10-20T11:00:00.000Z', 'a000000001');
+      artifact.run('a000000002', sessionId, 'Screen', 'image', ts, ts);
+      version.run('a000000002', 1, null, 'artifacts/a000000002/1.png', 'image/png', ts);
+      expect(() => artifact.run('a000000003', sessionId, 'x', 'pdf', ts, ts)).toThrow(/CHECK/);
     } finally {
       await earlier.close();
     }
@@ -1199,7 +1206,8 @@ describe('0048 artifact pdf (D126)', () => {
     const store = await openStore(file);
     try {
       expect(store.migrations.applied).toEqual(shipped.filter((m) => m.version >= 48).map((m) => m.version));
-      expect(store.db.prepare('SELECT rowid, * FROM artifacts_saved ORDER BY id').all()).toEqual(rowsBefore);
+      // (0067 adds the two access dates, empty.)
+      expect(store.db.prepare('SELECT rowid, * FROM artifacts_saved ORDER BY id').all()).toEqual(rowsBefore.map((row) => ({ ...row, opened_at: null, agent_read_at: null })));
       expect(store.db.prepare("SELECT id, kind, ref, session_id, title, body, ts FROM search_items WHERE kind = 'artifact' ORDER BY ref").all()).toEqual(searchBefore);
       expect([(await store.artifacts.version('a000000001', 1))?.content, (await store.artifacts.version('a000000001', 2))?.content]).toEqual(['# Plan', '# Plan 2']);
       expect(store.db.prepare('PRAGMA foreign_key_list(artifact_versions)').all().map((row) => (row as { table: string }).table)).toEqual(['artifacts_saved']);

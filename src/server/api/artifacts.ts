@@ -135,6 +135,7 @@ export function filterArtifacts(items: readonly ArtifactListItem[], query: { rea
  *   `ArtifactSaveInput` (no `path`) → 201 `ArtifactSaveResult`.
  * - `GET /api/sessions/{id}/artifacts/{artifactId}[?version=n]` → `ArtifactDetail`;
  *   `DELETE` → 204.
+ * - `POST …/{artifactId}/opened` → 204 (D200): the developer opened or downloaded it.
  * - `DELETE /api/artifacts/{artifactId}` → 204: an artifact whose session is gone
  *   (`sessionId` `null`); 409 `has-session` while its session exists (the session's
  *   route deletes it). A paired machine's goes through `/api/machines/{id}/api/artifacts/{artifactId}`.
@@ -199,6 +200,15 @@ export async function registerArtifactRoutes(app: FastifyInstance, context: ApiC
     }
   });
 
+  app.post<{ Params: { id: string; artifactId: string } }>('/api/sessions/:id/artifacts/:artifactId/opened', async (request, reply) => {
+    try {
+      await artifacts.accessed(request.params.id, request.params.artifactId, 'developer');
+      return reply.code(204).send();
+    } catch (error) {
+      return sendArtifactError(reply, error);
+    }
+  });
+
   app.get<{ Params: { id: string; artifactId: string; n: string }; Querystring: { download?: unknown; render?: unknown } }>(ARTIFACT_RAW_ROUTE, async (request, reply) => {
     try {
       const raw = await artifacts.raw(request.params.id, request.params.artifactId, request.params.n);
@@ -244,7 +254,9 @@ export async function registerArtifactRoutes(app: FastifyInstance, context: ApiC
 
   app.get<{ Params: { artifactId: string }; Querystring: { version?: string } }>('/agent/v1/artifacts/:artifactId', async (request, reply) => {
     try {
-      return await artifacts.detail(agentSession(request), request.params.artifactId, request.query.version);
+      const detail = await artifacts.detail(agentSession(request), request.params.artifactId, request.query.version);
+      await artifacts.accessed(agentSession(request), detail.id, 'agent');
+      return detail;
     } catch (error) {
       return sendArtifactError(reply, error);
     }

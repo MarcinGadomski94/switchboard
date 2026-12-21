@@ -116,6 +116,25 @@ CHECK in place); every row, rowid and search entry was kept. Ids are 10 random h
 stays in the schema, unused: nothing writes or reads it any more (conservative:
 no migration drops it).
 
+## Last opened and last read (D200)
+Every list says when **you** last opened an artifact and when an **agent** last read it
+(`artifacts_saved.opened_at` / `agent_read_at`, migration **0067**; `Artifact.openedAt` /
+`agentReadAt`). `null` reads **never**: artifacts opened before 0067 were not noted.
+
+- **You:** the UI says so, `POST /api/sessions/{id}/artifacts/{artifactId}/opened` (204), when it
+  shows the artifact (the v2 drawer, the classic viewer) and on Home's Download. Reading a version's
+  bytes does not count: a card's thumbnail does that. Any of your computers and phones counts as you.
+- **An agent:** `artifact_get`, and a plan's `plan_get_artifact`. Its list and its saves do not count.
+- Both publish `artifactsChanged` with `change: 'accessed'`, so open pages follow.
+- **Paired computers:** the dates live with the artifact, on its computer, and come with its list. One
+  too old to know them sends neither field: its rows show no dates (classic: `—`), and it refuses the
+  `opened` call, which the UI ignores. An artifact copied by a move starts again at never.
+
+The v2 Artifacts page (`/results`) also sorts by **Newest** (default) or **Last opened** (the never
+opened after the rest) and has **Group by agent**: a section per agent that folds, as on Tasks, under
+its crew member name; the artifacts whose agent is gone come last. The three choices are remembered
+per browser (`v2.results.sort`, `v2.results.group`, `v2.results.folded`).
+
 ## The session's Artifacts tab
 `/sessions/{id}/artifacts`, and `/sessions/{id}/artifacts/{artifactId}` with one
 open. A list on the left (kind tag, title, `v3 · 14.2 KB · agent`, age; newest
@@ -175,7 +194,7 @@ Details: `docs/security.md` → *Artifacts*.
 ## Artifacts page
 `/artifacts` (sidebar → Artifacts; the badge counts every saved artifact). Every
 session's artifacts, this machine's and the paired machines', newest first:
-**Kind · Title · Session · Versions · Saved by · Age**; a paired machine's carry
+**Kind · Title · Session · Versions · Saved by · Opened · Agent read · Age**; a paired machine's carry
 its machine tag, another folder's the folder tag (D14). Filters: **All · Docs ·
 Code · HTML · Diagrams · Images · PDFs · Tables** (D126: PDFs have their own chip;
 grouping them with Images would hide them under a word that does not say PDF) (`kind=`, kinds separated by commas)

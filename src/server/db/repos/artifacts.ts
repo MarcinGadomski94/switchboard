@@ -13,6 +13,10 @@ export interface ArtifactRecord {
   readonly createdBy: ArtifactAuthor;
   readonly createdAt: string;
   readonly updatedAt: string;
+  /** D200 (0067): when the developer last opened it, `null` = not yet. */
+  readonly openedAt: string | null;
+  /** D200 (0067): when an agent last read it, `null` = not yet. */
+  readonly agentReadAt: string | null;
   /** The latest version's number (= how many versions there are). */
   readonly versions: number;
   /** The latest version's size in bytes. */
@@ -59,7 +63,7 @@ const VERSION_SPEC: TableSpec<ArtifactVersionRecord> = {
 };
 
 /** The artifact columns plus its latest version's number and size. */
-const SELECT = `SELECT a.id, a.session_id, a.title, a.kind, a.language, a.created_by, a.created_at, a.updated_at,
+const SELECT = `SELECT a.id, a.session_id, a.title, a.kind, a.language, a.created_by, a.created_at, a.updated_at, a.opened_at, a.agent_read_at,
   v.n AS versions, v.size AS size
   FROM artifacts_saved a JOIN artifact_versions v ON v.artifact_id = a.id AND v.n = (SELECT MAX(n) FROM artifact_versions WHERE artifact_id = a.id)`;
 
@@ -73,6 +77,8 @@ function fromRow(row: Row): ArtifactRecord {
     createdBy: String(row['created_by']) as ArtifactAuthor,
     createdAt: String(row['created_at']),
     updatedAt: String(row['updated_at']),
+    openedAt: row['opened_at'] === null ? null : String(row['opened_at']),
+    agentReadAt: row['agent_read_at'] === null ? null : String(row['agent_read_at']),
     versions: Number(row['versions']),
     size: Number(row['size']),
   };
@@ -161,6 +167,12 @@ export class ArtifactRepository {
   async version(id: string, n: number): Promise<ArtifactVersionRecord | null> {
     const row = this.#versions.statement('SELECT * FROM artifact_versions WHERE artifact_id = ? AND n = ?').get(id, n);
     return row ? this.#versions.fromRow(row) : null;
+  }
+
+  /** D200: stamps that the developer opened artifact `id`, or an agent read it, now. */
+  async markAccessed(id: string, by: ArtifactAuthor): Promise<void> {
+    const column = by === 'agent' ? 'agent_read_at' : 'opened_at';
+    this.#versions.statement(`UPDATE artifacts_saved SET ${column} = ? WHERE id = ?`).run(this.#ctx.now(), id);
   }
 
   /** Deletes an artifact and its versions (their files are the caller's). */

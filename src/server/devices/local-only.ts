@@ -93,6 +93,8 @@ export const DEVICE_ALLOWED: readonly DeviceRule[] = [
   ['GET', /^\/api\/sessions\/[^/]+\/artifacts(?:\/[^/]+(?:\/versions\/[^/]+\/raw)?)?$/],
   ['POST', /^\/api\/sessions\/[^/]+\/artifacts$/],
   ['DELETE', /^\/api\/sessions\/[^/]+\/artifacts\/[^/]+$/],
+  // D200: opening one on the phone counts as the developer opening it.
+  ['POST', /^\/api\/sessions\/[^/]+\/artifacts\/[^/]+\/opened$/],
   // D89 follow-up: Delete on the Artifacts page for one whose session is gone (here or, through the proxy, on a paired machine).
   ['DELETE', /^\/api\/artifacts\/[^/]+$/],
   // D94: a session's Switchboard loops: list, New loop…, Edit, Pause / Resume, Run now, Cancel (normal use).

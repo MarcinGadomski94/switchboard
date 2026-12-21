@@ -54,6 +54,11 @@ export function ArtifactViewer({ sessionId, artifact, blocked, onBack, onDeleted
   const [deleting, setDeleting] = useState(false);
   const [copied, setCopied] = useState(false);
 
+  // D200: showing it here is opening it.
+  useEffect(() => {
+    void api.artifactOpened(sessionId, artifact.id);
+  }, [sessionId, artifact.id]);
+
   useEffect(() => {
     let cancelled = false;
     api.artifact(sessionId, artifact.id, n).then(

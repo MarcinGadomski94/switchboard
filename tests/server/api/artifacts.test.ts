@@ -403,6 +403,32 @@ describe('D89 · the Artifacts page and delete', () => {
     expect(events.slice(before)).toEqual([{ sessionId: session, artifactId: kept.id, change: 'deleted' }]);
   });
 
+  it('D200: opening and an agent reading are stamped apart; reading the bytes, a list or the detail stamps nothing', async () => {
+    const id = ((await agent('POST', '/agent/v1/artifacts', { title: 'Seen', kind: 'markdown', content: 'x' })).body as ArtifactSaveResult).artifact.id;
+    const row = async () => ((await ui('GET', '/api/artifacts')).body as ArtifactListItem[]).find((entry) => entry.id === id) as ArtifactListItem;
+    await ui('GET', `/api/sessions/${session}/artifacts/${id}`);
+    await ui('GET', `/api/sessions/${session}/artifacts/${id}/versions/1/raw`);
+    const fresh = await row();
+    expect(fresh).toMatchObject({ openedAt: null, agentReadAt: null });
+
+    expect((await ui('POST', `/api/sessions/${session}/artifacts/${id}/opened`)).status).toBe(204);
+    expect(events.at(-1)).toEqual({ sessionId: session, artifactId: id, change: 'accessed' });
+    const opened = await row();
+    expect(Date.parse(opened.openedAt as string)).toBeGreaterThan(Date.parse(fresh.updatedAt));
+    expect(opened).toMatchObject({ agentReadAt: null, updatedAt: fresh.updatedAt });
+
+    expect((await agent('GET', `/agent/v1/artifacts/${id}`)).status).toBe(200);
+    const read = await row();
+    expect(Date.parse(read.agentReadAt as string)).toBeGreaterThan(Date.parse(opened.openedAt as string));
+    expect(read.openedAt).toBe(opened.openedAt);
+
+    // Another session's id, an unknown one: refused. A paired machine and a paired device may say it.
+    expect((await ui('POST', `/api/sessions/${other}/artifacts/${id}/opened`)).status).toBe(404);
+    expect(peerApiAllowed('POST', `/api/sessions/${session}/artifacts/${id}/opened`)).toBe(true);
+    expect(matchesRule(DEVICE_ALLOWED, 'POST', `/api/sessions/${session}/artifacts/${id}/opened`)).toBe(true);
+    await ui('DELETE', `/api/sessions/${session}/artifacts/${id}`);
+  });
+
   it('a paired machine and a paired device may delete one without a session', () => {
     expect(peerApiAllowed('DELETE', '/api/artifacts/a1b2c3d4e5')).toBe(true);
     expect(peerApiAllowed('DELETE', '/api/artifacts/r~abcdefghijkl~a1b2c3d4e5')).toBe(false);

@@ -230,6 +230,7 @@ const V2_5_31 = '2.5.31';
 /** The version D198 (a move carries only the repos the agent edited; a problem unticks a repo) ships in (the next release after 2.5.33; adjust if it ships later). */
 const V2_5_34 = '2.5.34';
 const V2_5_35 = '2.5.35';
+const V2_5_37 = '2.5.37';
 
 /** Team (D100): the steps on the Team page say this when it is not on screen (D132: Team is always on, so they point to its sidebar icon). */
 const TEAM_OPEN = 'Open Team in the sidebar (the ⚑ icon) to see this. ';
@@ -2631,6 +2632,25 @@ export const WHATS_NEW: readonly WhatsNewFeature[] = [
         anchors: ['v2-project-tests'],
         v2Route: '/projects',
         missing: 'Open one of your projects with a target branch: the Tests switch is in its header.',
+      },
+    ],
+  },
+  // D200: when an artifact was last opened and read, and artifacts by agent (docs/artifacts.md → Last opened and last read).
+  {
+    id: 'artifact-access',
+    decision: 'D200',
+    version: V2_5_37,
+    title: 'Artifacts say when they were last used',
+    ui: 'v2',
+    steps: [
+      {
+        id: 'dates',
+        title: 'Last opened, last read, and by agent',
+        what: 'Every artifact now says when you last opened it and when an agent last read it (hover for the exact times). Sort the page by Last opened, or switch on Group by agent to see each agent’s artifacts in a section of its own that you can fold. Artifacts you opened before this version say never until you open them again.',
+        todo: ['Switch on Group by agent.', 'Open an artifact, close it, and look at its card.'],
+        anchors: ['v2-results-group'],
+        v2Route: '/results',
+        missing: 'Open Artifacts: the switch is next to the type filters.',
       },
     ],
   },

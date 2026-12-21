@@ -286,7 +286,9 @@ export async function registerPlanRoutes(app: FastifyInstance, plans: PlanServic
       await plans.agentPlan(agentSession(request), request.params.planId);
       const sessionId = await plans.artifactSession(request.params.planId, request.params.artifactId);
       if (!context.artifacts) return reply.code(503).send({ error: 'unavailable', message: 'artifacts are not available on this Switchboard' });
-      return await context.artifacts.detail(sessionId, request.params.artifactId.trim().replace(/^\[|\]$/g, ''));
+      const detail = await context.artifacts.detail(sessionId, request.params.artifactId.trim().replace(/^\[|\]$/g, ''));
+      await context.artifacts.accessed(sessionId, detail.id, 'agent');
+      return detail;
     } catch (error) {
       return sendPlanError(reply, error);
     }

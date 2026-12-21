@@ -48,7 +48,7 @@ function card(page: Page, title: string) {
 test('an empty install says so, with every type filter', async ({ page }) => {
   await page.goto(`${world.baseUrl}/results`);
   await expect(page.getByTestId('v2-page-results')).toBeVisible();
-  await expect(page.getByTestId('v2-results-empty')).toContainText('No results yet');
+  await expect(page.getByTestId('v2-results-empty')).toContainText('No artifacts yet');
   await expect(page.getByTestId('v2-results-filter')).toHaveText(['All0', 'Documents0', 'PDFs0', 'Diagrams0', 'Images0', 'Tables0', 'Web pages0', 'Code0']);
 });
 

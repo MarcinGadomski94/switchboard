@@ -196,6 +196,17 @@ export class ArtifactService {
     return { ...toArtifact(record), versionList: versions.map(versionInfo), version: { ...versionInfo(chosen), content: chosen.content } };
   }
 
+  /**
+   * D200: the developer opened artifact `artifactId` (the UI says so: reading a version's bytes is also how a
+   * thumbnail loads), or an agent read it. Publishes `artifactsChanged` (`accessed`), so every list follows.
+   */
+  async accessed(sessionId: string, artifactId: string, by: ArtifactAuthor): Promise<void> {
+    await this.#session(sessionId);
+    const record = await this.#artifact(sessionId, artifactId);
+    await this.#store.artifacts.markAccessed(record.id, by);
+    this.#bus.publish('artifactsChanged', { sessionId, artifactId: record.id, change: 'accessed' });
+  }
+
   /** A version's bytes (text as UTF-8), for the `raw` route. */
   async raw(sessionId: string, artifactId: string, n: unknown): Promise<ArtifactRaw> {
     await this.#session(sessionId);
