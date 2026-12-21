@@ -10,6 +10,7 @@ import { PLAN_JIRA_CONTEXT_TOOL } from '../../../src/core/plans-jira-context.ts'
 import { TEAM_TOOLS } from '../../../src/core/team-tools.ts';
 import { TODO_TOOLS } from '../../../src/core/todos.ts';
 import { TURN_STATUS_TOOL } from '../../../src/core/turn-status.ts';
+import { AGENT_FIND_TOOL } from '../../../src/core/agent-find.ts';
 import { PROCESS_KEEP_TOOL } from '../../../src/core/process-keep.ts';
 import { FEATURE_TOOL_SETS, FeatureTools } from '../../../src/hook/sb-feature-tools.ts';
 import { type AgentApi, type ApiAnswer, createTodoServer } from '../../../src/hook/sb-mcp.ts';
@@ -67,6 +68,7 @@ const EXPECTED: Record<string, readonly [boolean, boolean, boolean, boolean]> = 
   // 2026-11-23: how many items run at once, on an existing plan.
   plan_set_parallel: [false, false, true, false],
   // 2026-12-09: the page's Pause and Resume.
+  agent_find: [true, false, true, false],
   plan_pause: [false, false, false, false],
   plan_resume: [false, false, false, false],
   // 2026-12-11: a plan's notes (every item's brief), replaced or appended.
@@ -134,7 +136,7 @@ describe('tool annotations', () => {
 
   it('the hints written out where each tool is registered match its definition in src/core', async () => {
     const defined = new Map<string, Record<string, unknown>>([
-      ...[...TODO_TOOLS, ...ARTIFACT_TOOLS, ...LOOP_TOOLS, TURN_STATUS_TOOL, PROCESS_KEEP_TOOL, ...PLAN_TOOLS, PLAN_PROPOSE_TOOL, PLAN_JIRA_CONTEXT_TOOL, ...MEMORY_TOOLS].map((tool) => [tool.name, { ...tool.annotations }] as const),
+      ...[...TODO_TOOLS, ...ARTIFACT_TOOLS, ...LOOP_TOOLS, TURN_STATUS_TOOL, PROCESS_KEEP_TOOL, AGENT_FIND_TOOL, ...PLAN_TOOLS, PLAN_PROPOSE_TOOL, PLAN_JIRA_CONTEXT_TOOL, ...MEMORY_TOOLS].map((tool) => [tool.name, { ...tool.annotations }] as const),
       ...TEAM_TOOLS.map((tool) => [tool.name, { title: tool.title, ...tool.annotations }] as const),
     ]);
     for (const tool of await listEveryTool()) {

@@ -2385,6 +2385,7 @@ Developer request D127 (`docs/decisions.md`; details `docs/processes.md`): the p
 - **Events:** a stop records a lifecycle event (kind `text`), `{ type: "lifecycle", action: "processes-stopped", message, reason: "idle" | "closed" | "developer", stoppedProcesses: [{ pid, name, kind, rssBytes }] }`, label e.g. "Stopped 6 build servers (1.9 GB) after 10 min idle". `LifecycleAction` gains `processes-stopped` (additive).
 - **Peers (D48):** the four `/api` routes are on `PEER_API_ALLOW` (a session route with a remote id is forwarded: listed, stopped and kept on that machine; answers are not mapped). **Devices (D73):** on `DEVICE_ALLOWED`.
 - **MCP:** the `switchboard` server's tool `process_keep` (`docs/mcp.md`).
+- **D202, the agent's only:** `GET /agent/v1/agents?query=&team=&crew=&state=&include_work=&limit=&cursor=` → 200 `AgentFindResult` (`src/core/agent-find.ts`; the `agent_find` tool, `docs/mcp.md`); 422 `invalid`.
 - **Spawned CLIs** (additive): every CLI Switchboard spawns gets `SWITCHBOARD_SESSION=<session id>`, `MSBUILDDISABLENODEREUSE=1`, `DOTNET_CLI_USE_MSBUILD_SERVER=0` and `UseSharedCompilation=false` in its environment.
 - No new `/hub` event: the views read again (every 15 s while open, and after Stop / Keep); the timeline note arrives as an `event`.
 

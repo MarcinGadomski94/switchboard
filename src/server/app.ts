@@ -41,6 +41,7 @@ import { agentTokenFor, agentTokenMatches } from './todos/agent-token.ts';
 import { agentMcpLaunch, withClaudeConfigFile } from './todos/agent-mcp.ts';
 import { HELPER_NODE_ARGS, helperScript } from './mcp/helper-bundle.ts';
 import { registerAgentToolRoutes } from './todos/agent-tools.ts';
+import { registerAgentFindRoutes } from './api/agent-find.ts';
 import { TodoService } from './todos/service.ts';
 import { TodoReminder } from './todos/reminder.ts';
 import { TodoWorkClock } from './todos/work-clock.ts';
@@ -1033,6 +1034,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const teamService = await installTeam(app, apiContext);
   // D172: a paired computer's crews name its profiles with its own ids (its `default` is its Default).
   teamService.mapProfile = (machineId, id) => userProfiles.fromRemote(machineId, id);
+  // D202: the agents' `agent_find` (docs/mcp.md → Finding another agent).
+  await registerAgentFindRoutes(app, apiContext, teamService);
   // ── Plans (D99) hook: the Plans service and its routes (docs/plans-removal.md). ──
   await installPlans(app, apiContext, options.plans);
   // ── Project memory (D107) hook: the Project memory service and its routes (docs/memory-removal.md). ──

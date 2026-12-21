@@ -16,7 +16,8 @@
  * D94's `loop_create`, `loop_list`, `loop_update`, `loop_pause`, `loop_resume`,
  * `loop_cancel` (`/agent/v1/loops`: loops Switchboard fires itself), and D124's `turn_status`
  * (`/agent/v1/turn-status`: how the turn ends, done or waiting for the developer), and D127's
- * `process_keep` (`/agent/v1/processes/keep`: a process the developer needs kept running).
+ * `process_keep` (`/agent/v1/processes/keep`: a process the developer needs kept running), and D202's
+ * `agent_find` (`/agent/v1/agents`: another agent by crew, team or name).
  * Names, descriptions, annotations and the instructions come from
  * `src/core/todos.ts` ({@link TODO_TOOLS}) and `src/core/artifacts.ts`
  * ({@link ARTIFACT_TOOLS}); the zod input schemas here carry the
@@ -38,6 +39,7 @@ import { LOOP_EVERY_MAX, LOOP_MAX_RUNS_MAX, LOOP_TOOLS, loopDetailText, loopList
 import { ARTIFACT_KINDS, ARTIFACT_TOOLS, ARTIFACT_VERSIONS_MAX, artifactLine, artifactListText, artifactSizeLabel } from '../core/artifacts.ts';
 import { TURN_ASK_MAX, TURN_STATUSES } from '../core/derive/turn-status.ts';
 import { TURN_STATUS_TOOL, turnStatusAnswer } from '../core/turn-status.ts';
+import { AGENT_FIND_CREW, AGENT_FIND_LIMIT_MAX, AGENT_FIND_STATES, AGENT_FIND_TEXT_MAX, AGENT_FIND_TOOL } from '../core/agent-find.ts';
 import { PROCESS_KEEP_REASON_MAX, PROCESS_KEEP_TOOL, processKeepAnswer } from '../core/process-keep.ts';
 import {
   AGENT_MCP_INSTRUCTIONS,
@@ -435,9 +437,20 @@ export async function processKeep(api: AgentApi, input: ToolInput): Promise<Call
   });
 }
 
-/** Tool `name`'s definition in {@link TODO_TOOLS}, (D89) {@link ARTIFACT_TOOLS}, (D94) {@link LOOP_TOOLS}, (D124) {@link TURN_STATUS_TOOL} or (D127) {@link PROCESS_KEEP_TOOL}. */
+/** `agent_find` (D202): the answer as JSON (its fields are the contract). */
+export async function agentFind(api: AgentApi, input: ToolInput): Promise<CallToolResult> {
+  const query = new URLSearchParams(Object.entries(input).flatMap(([key, value]) => (value === undefined || value === null ? [] : [[key, String(value)] as [string, string]])));
+  try {
+    const answer = await api('GET', `/agent/v1/agents${query.size > 0 ? `?${query}` : ''}`);
+    return answer.status === 200 ? textResult(JSON.stringify(answer.body, null, 2)) : failure(answer);
+  } catch (error) {
+    return textResult(`Switchboard could not be reached (${error instanceof Error ? error.message : String(error)}). Use ListAgents instead, and tell the user that crew names could not be checked.`, true);
+  }
+}
+
+/** Tool `name`'s definition in {@link TODO_TOOLS}, (D89) {@link ARTIFACT_TOOLS}, (D94) {@link LOOP_TOOLS}, (D124) {@link TURN_STATUS_TOOL} (D127) {@link PROCESS_KEEP_TOOL} or (D202) {@link AGENT_FIND_TOOL}. */
 function tool(name: string): TodoToolDefinition {
-  const found = [...TODO_TOOLS, ...ARTIFACT_TOOLS, ...LOOP_TOOLS, TURN_STATUS_TOOL, PROCESS_KEEP_TOOL].find((candidate) => candidate.name === name);
+  const found = [...TODO_TOOLS, ...ARTIFACT_TOOLS, ...LOOP_TOOLS, TURN_STATUS_TOOL, PROCESS_KEEP_TOOL, AGENT_FIND_TOOL].find((candidate) => candidate.name === name);
   if (!found) throw new Error(`no tool ${name} in TODO_TOOLS / ARTIFACT_TOOLS`);
   return found;
 }
@@ -505,7 +518,7 @@ function inOrder(): <T>(work: () => Promise<T>) => Promise<T> {
 
 /**
  * The `switchboard` MCP server ({@link AGENT_MCP_SERVER}, with
- * {@link AGENT_MCP_INSTRUCTIONS}) and its eighteen tools (D75: `todo_start`; D89: the three artifact tools; D94: the six loop tools; D124: `turn_status`; D127: `process_keep`), calling `api`. Connect it to a
+ * {@link AGENT_MCP_INSTRUCTIONS}) and its nineteen tools (D75: `todo_start`; D89: the three artifact tools; D94: the six loop tools; D124: `turn_status`; D127: `process_keep`; D202: `agent_find`), calling `api`. Connect it to a
  * transport (a `StdioServerTransport` in the helper process).
  */
 export function createTodoServer(api: AgentApi, version = '0.0.0'): McpServer {
@@ -696,6 +709,27 @@ export function createTodoServer(api: AgentApi, version = '0.0.0'): McpServer {
       annotations: { title: keep.annotations.title, readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     (input) => serial(() => processKeep(api, input)),
+  );
+
+  // D202: another agent by crew, team or name.
+  const find = tool('agent_find');
+  server.registerTool(
+    'agent_find',
+    {
+      title: find.annotations.title,
+      description: find.description,
+      inputSchema: inputSchema('agent_find', {
+        query: z.string().max(AGENT_FIND_TEXT_MAX).describe(about('agent_find', 'query')).optional(),
+        team: z.string().max(AGENT_FIND_TEXT_MAX).describe(about('agent_find', 'team')).optional(),
+        crew: z.enum(AGENT_FIND_CREW).describe(about('agent_find', 'crew')).optional(),
+        state: z.enum(AGENT_FIND_STATES).describe(about('agent_find', 'state')).optional(),
+        include_work: z.boolean().describe(about('agent_find', 'include_work')).optional(),
+        limit: z.int().min(1).max(AGENT_FIND_LIMIT_MAX).describe(about('agent_find', 'limit')).optional(),
+        cursor: field.text('agent_find', 'cursor'),
+      }),
+      annotations: { title: find.annotations.title, readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    (input) => serial(() => agentFind(api, input)),
   );
 
   return server;

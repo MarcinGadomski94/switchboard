@@ -128,6 +128,14 @@ Every session Switchboard starts gets a built-in `switchboard` server (its todo 
 ### A process the developer needs: `process_keep` (D127)
 `process_keep { pid | match, keep, reason? }` (`src/core/process-keep.ts`, registered in `src/hook/sb-mcp.ts`, always on; `docs/processes.md`): Switchboard stops what a session leaves running (build servers, test hosts, dev servers) when the session is closed or has been idle for the delay; a kept process never is. The agent keeps one by `pid`, or by `match` (a case-insensitive part of the command line or the short name; every process of the session that matches), with an optional one-line `reason` (at most 200 characters, shown in the row's tooltip); `keep: false` hands it back to the automatic stop. Its description tells the agent to keep a server **only when the developer needs it running** after the turn, and to say so in its reply. The helper refuses, sending nothing, without `keep` or without `pid` / `match`; else it calls `POST /agent/v1/processes/keep`, which acts only on the processes of the session the agent token belongs to (404 with the session's process list when nothing matches).
 
+### Finding another agent: `agent_find` (D202)
+`agent_find { query?, team?, crew?, state?, include_work?, limit?, cursor? }` (`src/core/agent-find.ts`, registered in `src/hook/sb-mcp.ts`, always on, read-only) answers the agents that fit, crew members or not, as JSON (`AgentFindResult`), from `GET /agent/v1/agents` (`src/server/api/agent-find.ts`). It starts, wakes and messages nothing and gives no conversation text.
+
+- **Matching:** the query is compared with the crew member's name, its crew, the session's name and its title; case, accents and punctuation are ignored. `match_score`: 1 the same, 0.9 its beginning, 0.8 every word, 0.7 and less with typing mistakes (two letters in a word of six or more, one in a word of four or five, none in a shorter one). Best score first, then running before stopped, then the last active. Nothing found: `did_you_mean`, at most three names that look alike.
+- **`address`** is what `SendMessage` takes: the name `claude agents --json` gives the session, read with the caller's own account folder, which is the list `ListAgents` shows. It is `null`, with the reason in `address_note`, when the agent is stopped, runs on Codex or OpenCode, runs under another account (its live list is another folder's), is on a paired computer (Switchboard cannot tell whether Remote Control reaches it), or shares its name with another live session (the caller then takes the `[ref]` from `ListAgents`, by `started_at`: the CLI gives Switchboard no refs).
+- **Who is listed:** the open sessions the caller's user profile may see, on this computer and on the paired ones, and the sessions of the caller's account started in a terminal. Archived sessions never. `open_todos` is `null` where it is not known here (paired computers, terminals).
+- **Errors:** an unknown `crew` / `state` names the allowed values, an unknown `team` the crews there are; with Switchboard not reachable the tool tells the agent to use `ListAgents` and to say crew names could not be checked.
+
 ### Tools that appear without a restart (2026-10-16)
 The feature tools of the `switchboard` server (Team's `team_*` and `request_access`, Plans' `plan_*`, Project memory's `memory_*`) depend on state that changes while a process runs. The helper (`src/hook/sb-feature-tools.ts`) therefore keeps them in step:
 
@@ -163,6 +171,7 @@ Every tool the `switchboard` server can expose declares a `title` and all four M
 | `loop_cancel` | always | false | true | true | false |
 | `turn_status` | always | false | false | true | false |
 | `process_keep` | always | false | false | true | false |
+| `agent_find` | always | true | false | true | false |
 | `team_handoff` | Team (member) | false | false | false | false |
 | `team_members` | Team (member) | true | false | true | false |
 | `team_report` | Team (member) | false | false | false | false |

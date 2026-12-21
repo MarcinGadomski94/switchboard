@@ -2680,6 +2680,24 @@ export const WHATS_NEW: readonly WhatsNewFeature[] = [
       },
     ],
   },
+  // D202: the agents' agent_find tool (docs/mcp.md → Finding another agent).
+  {
+    id: 'agent-find',
+    decision: 'D202',
+    version: V2_5_37,
+    title: 'Agents find each other by crew name',
+    ui: 'v2',
+    steps: [
+      {
+        id: 'ask',
+        title: 'Name a teammate, and the agent finds it',
+        what: 'Agents can now look up another agent by its crew name, its crew or its own name, small typing mistakes included, and see whether it is running and what it is working on. So you can say “tell the QA teammate the build is ready”. When two agents fit, the agent asks you which one. An agent that is already running gets the tool when it is started again.',
+        todo: ['Ask an agent which other agents are running and what they are working on.'],
+        anchors: ['v2-nav-agents', 'v2-tab-agents'],
+        missing: 'Open Agents, then any agent, and ask it.',
+      },
+    ],
+  },
 ];
 /** A tour's id: {@link MAIN_TOUR_ID} or a {@link WhatsNewFeature.id}. */
 export function isTourId(id: string, registry: readonly WhatsNewFeature[] = WHATS_NEW): boolean {

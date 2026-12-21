@@ -1761,6 +1761,19 @@ export class TeamService {
     return member ? { id: member.id, name: member.name, teamId: member.teamId, teamName: this.#teamName(member.teamId) } : null;
   }
 
+  /** D202 (`agent_find`): a session's crew membership (`machineId` `null`: this machine); `null` when it is no member. */
+  crewOf(machineId: string | null, sessionId: string): { readonly name: string; readonly team: string; readonly role: string | null } | null {
+    if (!this.#db) return null;
+    const machine = machineId ?? this.#selfId();
+    const member = this.#liveMembers().find((entry) => entry.machineId === machine && entry.sessionId === sessionId);
+    return member ? { name: member.name, team: this.#teamName(member.teamId), role: firstLine(member.charter.owns, 200) || null } : null;
+  }
+
+  /** D202: every crew's name and the user profile it belongs to. */
+  crewNames(): Array<{ readonly name: string; readonly profileId: string }> {
+    return this.#db ? this.#teams().map((team) => ({ name: team.name, profileId: team.userProfileId ?? DEFAULT_USER_PROFILE_ID })) : [];
+  }
+
   /** The member a session of this machine is (Team on), else `null`. */
   memberOfSession(sessionId: string): TeamMemberRecord | null {
     if (!this.#enabled || !this.#db) return null;
