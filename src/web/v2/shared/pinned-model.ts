@@ -186,6 +186,19 @@ export function pinnedEntries(pinned: readonly string[], sessions: readonly Sess
   return entries;
 }
 
+/**
+ * D201 · the `index` that puts pin `id` just before or after pin `target` (`POST /api/sidebar/place`
+ * counts without the moved pin). `pinned` is the layout's whole list: it also holds pins this
+ * computer does not show. `null` = nothing to do (itself, an unknown pin, or already there).
+ */
+export function pinMoveIndex(pinned: readonly string[], id: string, target: string, side: 'before' | 'after'): number | null {
+  const rest = pinned.filter((pin) => pin !== id);
+  const at = rest.indexOf(target);
+  if (at < 0 || rest.length === pinned.length) return null;
+  const index = side === 'after' ? at + 1 : at;
+  return index === pinned.indexOf(id) ? null : index;
+}
+
 /** `true` while the crew is pinned in the layout. */
 export function isCrewPinned(pinned: readonly string[], teamId: string): boolean {
   return pinned.includes(crewPinId(teamId));

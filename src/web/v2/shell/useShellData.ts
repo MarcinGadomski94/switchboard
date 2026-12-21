@@ -11,12 +11,16 @@ import { useThrottled } from '../../api/useThrottled.ts';
 import { unfinishedCount } from '../agents/tasks/tasks-model.ts';
 import { useNeedsYou } from '../shared/needs-you.ts';
 import { usePlans } from '../../plans/store.ts';
-import { type PinnedEntry, anyProjectWorking, needsByAgent, pinnedEntries, projectsNeedYou } from '../shared/pinned-model.ts';
+import { useToast } from '../components/index.ts';
+import { WORDS } from '../glossary.ts';
+import { type PinnedEntry, anyProjectWorking, needsByAgent, pinMoveIndex, pinnedEntries, projectsNeedYou } from '../shared/pinned-model.ts';
 import { useCrewsList, useTeamMembers } from '../shared/teammates.ts';
 import { useWarnAt } from '../shared/warn-at.ts';
 import { type RailCounts, type StatusPill, railCounts, statusPill } from './status-model.ts';
 
 export { type RailCounts, railCounts } from './status-model.ts';
+
+const NO_PINS: readonly string[] = [];
 
 /**
  * D131 · what the shell shows, from the APIs and hub events the classic sidebar
@@ -53,9 +57,10 @@ export function usePhones(): DevicesView['devices'] {
 
 /**
  * The Pinned list (the shared sidebar layout's pins, D71), in order: the pinned open agents
- * with their sessions and (2.4.4) the pinned crews with their teammates (`shared/pinned-model.ts`).
+ * with their sessions and (2.4.4) the pinned crews with their teammates (`shared/pinned-model.ts`);
+ * D201: `move` puts one before or after another.
  */
-export function usePinned(): readonly PinnedEntry[] {
+export function usePinned(): { readonly entries: readonly PinnedEntry[]; readonly move: (id: string, target: string, side: 'before' | 'after') => Promise<void> } {
   const layout = useApi(api.sidebarLayout);
   useHubEvent('sidebarLayoutChanged', () => layout.reload());
   const sessions = useSessionListOf();
@@ -63,10 +68,21 @@ export function usePinned(): readonly PinnedEntry[] {
   const { items } = useNeedsYou();
   // D161: pinned projects, live through the Projects store (`planChanged`).
   const { plans } = usePlans();
-  return useMemo(() => {
-    const pinned = (layout.data as SidebarLayout | null)?.pinned ?? [];
-    return pinnedEntries(pinned, sessions.data ?? [], crews, needsByAgent(items), plans);
-  }, [layout.data, sessions.data, crews, items, plans]);
+  const toast = useToast();
+  const pinned = (layout.data as SidebarLayout | null)?.pinned ?? NO_PINS;
+  const entries = useMemo(() => pinnedEntries(pinned, sessions.data ?? [], crews, needsByAgent(items), plans), [pinned, sessions.data, crews, items, plans]);
+  // D201: the order is the shared layout's, so it is kept and synced as a pin is.
+  const move = async (id: string, target: string, side: 'before' | 'after'): Promise<void> => {
+    const index = pinMoveIndex(pinned, id, target, side);
+    if (index === null) return;
+    try {
+      await api.placeSidebarSession({ sessionId: id, place: 'pinned', index });
+      layout.reload();
+    } catch {
+      toast({ text: WORDS.pinMoveFailed, tone: 'error' });
+    }
+  };
+  return { entries, move };
 }
 
 /** D161 · whether the Projects nav item pulses: a project is working right now ({@link anyProjectWorking}). */

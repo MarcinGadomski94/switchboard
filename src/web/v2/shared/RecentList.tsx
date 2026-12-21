@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { SessionListItem } from '../../../core/api.ts';
 import { useSessionListOf } from '../../api/session-list.ts';
 import { Icon, IconButton, Menu, StatusBadge } from '../components/index.ts';
@@ -7,6 +7,9 @@ import { V2Link } from '../nav.tsx';
 import { CrewTag, RowComputerTag, useAnyPaired } from './agent-row.tsx';
 import { agentStatusOf } from './agent-line.ts';
 import { useNeedsYou } from './needs-you.ts';
+import { clearOpen, markOpen, removeOpen, useOpenIds } from './open.ts';
+import { OPEN_FOLD_KEY, openAgents } from './open-model.ts';
+import { needsByAgent } from './pinned-model.ts';
 import { RECENT_OPEN_KEY, clearRecent, recentAgents, useRecentCount, useRecentMarks } from './recent.ts';
 import { agentDisplayName, teammateOf, useTeamMembers } from './teammates.ts';
 
@@ -17,41 +20,49 @@ export function useRecentAgents(pinned: readonly string[], cap: number): readonl
   return useMemo(() => recentAgents(marks, sessions.data ?? [], pinned, cap), [marks, sessions.data, pinned, cap]);
 }
 
-function readOpen(): boolean {
+function readUnfolded(key: string): boolean {
   try {
-    return window.localStorage.getItem(RECENT_OPEN_KEY) !== '0';
+    return window.localStorage.getItem(key) !== '0';
   } catch {
     return true;
   }
 }
 
+/** What tells the rail's two agent lists apart. */
+interface AgentListProps {
+  readonly agents: readonly SessionListItem[];
+  readonly currentId: string | null;
+  readonly variant?: 'rail' | 'phone';
+  /** The test ids' and `data-tour`'s prefix (`v2-recent`, `v2-open`). */
+  readonly testId: string;
+  readonly icon: string;
+  readonly title: string;
+  readonly foldKey: string;
+  readonly actionsLabel: string;
+  readonly clearLabel: string;
+  readonly onClear: () => void;
+  /** D201: a × after each row that takes it off the list. */
+  readonly onRemove?: (sessionId: string) => void;
+}
+
 /**
- * Fix after 2.0 · the rail's **Recent** (under Pinned) and the phone More tab's:
- * the last agents or conversations (5 by default; D181: Settings › Appearance › Recent agents) the developer interacted with, each with its
- * status (icon; the word in the tooltip), its name (a teammate's name with its
- * crew), a paired computer's tag and a Needs-you count; a click opens it. The
- * header folds the list (remembered) and its ⋯ clears it.
+ * One of the rail's agent lists (Recent, D201 Open): each agent with its status
+ * (icon; the word in the tooltip), its name (a teammate's name with its crew), a
+ * paired computer's tag and a Needs-you count; a click opens it. The header folds
+ * the list (remembered) and its ⋯ clears it.
  */
-export function RecentList({ pinned, currentId, variant = 'rail' }: { readonly pinned: readonly string[]; readonly currentId: string | null; readonly variant?: 'rail' | 'phone' }) {
-  const agents = useRecentAgents(pinned, useRecentCount());
+function AgentList({ agents, currentId, variant = 'rail', testId, icon, title, foldKey, actionsLabel, clearLabel, onClear, onRemove }: AgentListProps) {
   const anyPaired = useAnyPaired();
   const members = useTeamMembers();
   const { items } = useNeedsYou();
-  const [open, setOpen] = useState(readOpen);
+  const [open, setOpen] = useState(() => readUnfolded(foldKey));
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const [menu, setMenu] = useState(false);
-  const needsOf = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const item of items) {
-      const id = item.agent?.sessionId;
-      if (id) counts.set(id, (counts.get(id) ?? 0) + 1);
-    }
-    return counts;
-  }, [items]);
+  const needsOf = useMemo(() => needsByAgent(items), [items]);
   const toggle = (): void => {
     setOpen((v) => {
       try {
-        window.localStorage.setItem(RECENT_OPEN_KEY, v ? '0' : '1');
+        window.localStorage.setItem(foldKey, v ? '0' : '1');
       } catch {
         // No storage: the choice lasts until the page closes.
       }
@@ -60,15 +71,15 @@ export function RecentList({ pinned, currentId, variant = 'rail' }: { readonly p
   };
   if (agents.length === 0) return null;
   return (
-    <div className={variant === 'rail' ? 'v2-rail-pins v2-rail-recent' : 'v2-recent-phone'} role="group" aria-label={WORDS.recent} data-testid="v2-recent" data-tour="v2-recent">
+    <div className={variant === 'rail' ? 'v2-rail-pins v2-rail-recent' : 'v2-recent-phone'} role="group" aria-label={title} data-testid={testId} data-tour={testId}>
       <h5 className="v2-recent-head">
-        <button type="button" className="v2-recent-toggle" aria-expanded={open} onClick={toggle} data-testid="v2-recent-toggle">
-          <Icon name="clock" size="s" />
-          {WORDS.recent}
+        <button type="button" className="v2-recent-toggle" aria-expanded={open} onClick={toggle} data-testid={`${testId}-toggle`}>
+          <Icon name={icon} size="s" />
+          {title}
           <Icon name="chev" size="s" className="v2-recent-chev" />
         </button>
-        <IconButton ref={setAnchor} icon="more" label={WORDS.recentActions} aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((v) => !v)} data-testid="v2-recent-menu" />
-        <Menu items={[{ id: 'clear', label: WORDS.clearRecent, icon: 'x', onSelect: clearRecent }]} anchor={anchor} open={menu} onClose={() => setMenu(false)} label={WORDS.recentActions} testId="v2-recent-menu-list" />
+        <IconButton ref={setAnchor} icon="more" label={actionsLabel} aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((v) => !v)} data-testid={`${testId}-menu`} />
+        <Menu items={[{ id: 'clear', label: clearLabel, icon: 'x', onSelect: onClear }]} anchor={anchor} open={menu} onClose={() => setMenu(false)} label={actionsLabel} testId={`${testId}-menu-list`} />
       </h5>
       {open
         ? agents.map((session) => {
@@ -76,8 +87,8 @@ export function RecentList({ pinned, currentId, variant = 'rail' }: { readonly p
             const name = agentDisplayName(session, members);
             const mate = teammateOf(session.id, members);
             const needs = needsOf.get(session.id) ?? 0;
-            return (
-              <V2Link key={session.id} to={{ area: 'agent', id: session.id, tab: 'chat' }} className="v2-pin-item v2-recent-item" title={`${name}${mate ? ` · ${mate.crewName}` : ''} · ${STATUS[status].label}`} aria-current={currentId === session.id ? 'page' : undefined} data-testid="v2-recent-item" data-session={session.id}>
+            const row = (
+              <V2Link key={session.id} to={{ area: 'agent', id: session.id, tab: 'chat' }} className="v2-pin-item v2-recent-item" title={`${name}${mate ? ` · ${mate.crewName}` : ''} · ${STATUS[status].label}`} aria-current={currentId === session.id ? 'page' : undefined} data-testid={`${testId}-item`} data-session={session.id}>
                 <StatusBadge status={status} compact />
                 <span className="v2-pin-text">
                   <span className="v2-pin-line">
@@ -86,7 +97,7 @@ export function RecentList({ pinned, currentId, variant = 'rail' }: { readonly p
                       {mate ? <CrewTag crew={mate.crewName} /> : null}
                     </span>
                     {needs > 0 ? (
-                      <span className="v2-nav-badge" title={WORDS.needsYou} data-testid="v2-recent-needs">
+                      <span className="v2-nav-badge" title={WORDS.needsYou} data-testid={`${testId}-needs`}>
                         {needs}
                       </span>
                     ) : null}
@@ -96,8 +107,43 @@ export function RecentList({ pinned, currentId, variant = 'rail' }: { readonly p
                 </span>
               </V2Link>
             );
+            return onRemove ? (
+              <div key={session.id} className="v2-open-row">
+                {row}
+                <button type="button" className="v2-pin-chev v2-open-x" aria-label={WORDS.openRemove(name)} title={WORDS.openRemove(name)} onClick={() => onRemove(session.id)} data-testid={`${testId}-remove`}>
+                  <Icon name="x" size="s" />
+                </button>
+              </div>
+            ) : (
+              row
+            );
           })
         : null}
     </div>
   );
+}
+
+/**
+ * Fix after 2.0 · the rail's **Recent** (under Pinned) and the phone More tab's:
+ * the last agents or conversations (5 by default; D181: Settings › Appearance › Recent
+ * agents) the developer interacted with.
+ */
+export function RecentList({ pinned, currentId, variant = 'rail' }: { readonly pinned: readonly string[]; readonly currentId: string | null; readonly variant?: 'rail' | 'phone' }) {
+  const agents = useRecentAgents(pinned, useRecentCount());
+  return <AgentList agents={agents} currentId={currentId} variant={variant} testId="v2-recent" icon="clock" title={WORDS.recent} foldKey={RECENT_OPEN_KEY} actionsLabel={WORDS.recentActions} clearLabel={WORDS.clearRecent} onClear={clearRecent} />;
+}
+
+/**
+ * D201 · the rail's **Open** (above Recent): the agents and conversations opened in this
+ * browser, in the order they were opened, each with a × that takes it off the list only
+ * (the agent goes on). An agent joins when its page opens.
+ */
+export function OpenList({ skip, currentId }: { readonly skip: readonly string[]; readonly currentId: string | null }) {
+  useEffect(() => {
+    if (currentId) markOpen(currentId);
+  }, [currentId]);
+  const ids = useOpenIds();
+  const sessions = useSessionListOf();
+  const agents = useMemo(() => openAgents(ids, sessions.data ?? [], skip), [ids, sessions.data, skip]);
+  return <AgentList agents={agents} currentId={currentId} testId="v2-open" icon="agents" title={WORDS.open} foldKey={OPEN_FOLD_KEY} actionsLabel={WORDS.openActions} clearLabel={WORDS.clearOpen} onClear={clearOpen} onRemove={removeOpen} />;
 }

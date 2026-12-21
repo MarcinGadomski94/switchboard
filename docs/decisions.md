@@ -2010,6 +2010,7 @@ The read-only spike (`docs/spike-remote.md`) found no headless way to list or st
   1. **Both dates:** when the developer last opened it and when an agent last read it, on the v2 Artifacts page, an agent's Artifacts tab and the classic Artifacts page.
   2. **Group by agent** on the v2 Artifacts page, off by default, as on Tasks (D188).
   - **Decided while building:** opening is said explicitly by the UI (a thumbnail reads the same bytes); a **Last opened** order beside Newest (the default); the page's agents go by their crew member names, as on Tasks. `docs/artifacts.md` → *Last opened and last read (D200)*; migration `0067_artifact_access.sql`; What's new `artifact-access`.
+- **D201 The sidebar: pins in any order, and Open above Recent.** Developer request (2026-12-21). Rulings: pinned elements are reordered by drag and drop; Recent stays as it is and **Open** sits above it, each entry with a ×; the × **only removes the entry from the list**, it never closes the agent. **Decided while building:** Alt+↑ / ↓ as the keyboard way; Open is per browser, in opening order, and leaves out what Pinned and Everyone already show. `docs/v2.md` → *Pinned order and Open (D201)*; What's new `sidebar-open`.
 ## Open for the developer (not blocking the build)
 - Whether driving Claude Code from a local tool fits the Max subscription terms (handoff README open decision).
 - **Multi-user mode** (several human developers sharing Switchboard; not D100 Team): design proposal, not decided — `docs/design/team-mode.md` (its *Decisions for the developer* list).

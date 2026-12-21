@@ -369,6 +369,44 @@ body.v2-rail-resizing iframe {
 }
 
 /* 2.4.4 · a pinned crew: its row opens the crew page, the chevron shows its teammates. */
+/* D201: a pin being dragged, and the line that shows where it goes; an Open row and its ×. */
+.sb2 .v2-pin-row {
+  position: relative;
+}
+
+.sb2 .v2-pin-row[data-dragging] {
+  opacity: 0.5;
+}
+
+.sb2 .v2-pin-row[data-drop]::after {
+  content: '';
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--v2-accent);
+  pointer-events: none;
+}
+
+.sb2 .v2-pin-row[data-drop='before']::after {
+  top: -2px;
+}
+
+.sb2 .v2-pin-row[data-drop='after']::after {
+  bottom: -2px;
+}
+
+.sb2 .v2-open-row {
+  display: flex;
+  align-items: center;
+}
+
+.sb2 .v2-open-row > .v2-pin-item {
+  flex: 1;
+  min-width: 0;
+}
+
 .sb2 .v2-pin-crew-row {
   display: flex;
   align-items: center;

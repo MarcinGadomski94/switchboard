@@ -2654,6 +2654,32 @@ export const WHATS_NEW: readonly WhatsNewFeature[] = [
       },
     ],
   },
+  // D201: the rail's Pinned in any order, and Open above Recent (docs/v2.md → Shell).
+  {
+    id: 'sidebar-open',
+    decision: 'D201',
+    version: V2_5_37,
+    title: 'Order your pins, and see what you have open',
+    ui: 'v2',
+    steps: [
+      {
+        id: 'pins',
+        title: 'Pinned, in your order',
+        what: 'Drag a pinned agent, crew or project above or below another one; a line shows where it goes. With the keyboard: Alt+↑ or Alt+↓ on a focused pin.',
+        todo: ['Drag one of your pins to another place.'],
+        anchors: ['v2-rail-pins'],
+        missing: 'Pinned is in the sidebar of a wide window.',
+      },
+      {
+        id: 'open',
+        title: 'Open, above Recent',
+        what: 'Every agent you open joins Open, like a browser tab, and stays until you press its ×. The × only takes it off the list: the agent keeps running. Recent works as before.',
+        todo: ['Open an agent, then press × next to it in Open.'],
+        anchors: ['v2-open', 'v2-rail-pins'],
+        missing: 'Open is in the sidebar of a wide window, once you have opened an agent that is not pinned.',
+      },
+    ],
+  },
 ];
 /** A tour's id: {@link MAIN_TOUR_ID} or a {@link WhatsNewFeature.id}. */
 export function isTourId(id: string, registry: readonly WhatsNewFeature[] = WHATS_NEW): boolean {

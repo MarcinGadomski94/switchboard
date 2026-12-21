@@ -97,6 +97,12 @@ export const WORDS = {
   recent: 'Recent',
   recentActions: 'Recent: more',
   clearRecent: 'Clear recent',
+  /** D201: the rail's Open list. */
+  open: 'Open',
+  openActions: 'Open: more',
+  clearOpen: 'Clear list',
+  openRemove: (name: string): string => `Remove ${name} from Open`,
+  pinMoveFailed: 'The order could not be saved. Try again.',
   /** D181: Settings › Appearance › how many agents Recent shows. */
   recentCount: 'Recent agents',
   recentCountSub: 'How many agents the sidebar’s Recent list shows (0 hides it). In this browser.',
