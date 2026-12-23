@@ -182,6 +182,14 @@ The Timeline tab (`TimelineTab.tsx`, `timeline.ts`) shows the session's **last 5
 - `timelineWindow` cuts the loaded events at the start of the 50th newest turn (everything when the session has no more); the axis starts there. `windowAgents` keeps the lanes of the main agent, the agents with an event in the window and the agents still working (`run` / `need`, a subagent that just started may have none yet), in the session's order.
 - `/hub` events newer than the loaded pages (and updates of loaded ones) are added as before (`inWindow`); after the hub stream reopens the newest page is read again. A machine without paging answers every event: complete at once, still windowed by turns.
 
+### Disk use (D208)
+
+Measured on a copy of a long-lived install (400 MB, 384 sessions, 12 open): one status update, 16 session lists and the message / edited-file lookups of one agent read 586 MB and wrote 137 MB in 1.2 s; now 2.4 MB, 0 MB and 16 ms.
+
+- `SessionRepository.list` answers from `SessionMemo` (`src/server/db/repos/session-memo.ts`): temp triggers name the written rows and only those are read again; another connection's write (`PRAGMA data_version`) reads all of them. The records are shared: do not write into them.
+- `events_user` and `events_tool_name` (migration 0068) are partial indexes on the payload's type and tool name. A query uses them only when it spells the `json_extract` the same way (`tests/server/db/disk-use.test.ts`).
+- Each connection has a 64 MB cache and sorts in memory.
+
 ### Database maintenance
 `DatabaseMaintenance` (`src/server/db/maintenance.ts`): at start `PRAGMA analysis_limit=400; PRAGMA optimize=0x10002` (2 ms on the synthetic world); every 10 minutes, once no event was written for a minute, `PRAGMA optimize` and `PRAGMA wal_checkpoint(TRUNCATE)` (the WAL goes back to empty). No index was missing for the paths above: the hot queries use `(session_id, ts, id)`, `agents(session_id)`, and the remaining JSON scans are now memoized.
 

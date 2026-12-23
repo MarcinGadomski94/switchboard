@@ -8,7 +8,8 @@ import type { TurnWait } from '../../../core/derive/turn-status.ts';
 import type { SessionReview } from '../../../core/review.ts';
 import type { SessionKind } from '../../../core/chats.ts';
 import type { Coordination, FolderKind, Phase, QaStack, SessionMode, SessionOrigin, SessionStatus, WorkType } from '../../../core/model.ts';
-import { type CreateInput, type Patch, type RepoContext, placeholders } from '../context.ts';
+import { type CreateInput, type Patch, type RepoContext } from '../context.ts';
+import { SessionMemo } from './session-memo.ts';
 import { Table, type TableSpec, defined } from '../table.ts';
 import { DEFAULT_USER_PROFILE_ID } from '../../../core/user-profiles.ts';
 import { currentProfileForCreate } from '../../user-profiles/context.ts';
@@ -379,17 +380,19 @@ export class SessionRepository {
 
   /** Sessions, newest first. */
   async list(filter: SessionFilter = {}): Promise<SessionRecord[]> {
-    const where: string[] = [];
-    const params: string[] = [];
-    if (filter.statuses) {
-      if (filter.statuses.length === 0) return [];
-      where.push(`status IN (${placeholders(filter.statuses.length)})`);
-      params.push(...filter.statuses);
-    }
-    if (filter.closed !== undefined) where.push(filter.closed ? 'closed_at IS NOT NULL' : 'closed_at IS NULL');
-    if (filter.hooked !== undefined) where.push(filter.hooked ? 'hooked = 1' : 'hooked = 0');
-    return this.#table.select(where.join(' AND '), params, 'created_at DESC, id').map(fromStored);
+    // At first use: a database being migrated has no complete table yet.
+    this.#memo ??= new SessionMemo(
+      this.#ctx.db,
+      () => this.#table.select('').map(fromStored),
+      (id) => mapped(this.#table.get(id)),
+    );
+    const { statuses, closed, hooked } = filter;
+    return this.#memo.list().filter(
+      (record) => (statuses === undefined || statuses.includes(record.status)) && (closed === undefined || (record.closedAt !== null) === closed) && (hooked === undefined || record.hooked === hooked),
+    );
   }
+
+  #memo: SessionMemo<SessionRecord> | null = null;
 
   /** Updates the given fields (and `updatedAt`); `null` if there is no such session. */
   async update(id: string, patch: SessionPatch): Promise<SessionRecord | null> {

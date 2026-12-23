@@ -23,6 +23,9 @@ export async function openDatabase(file: string): Promise<DatabaseSync> {
     if (file !== ':memory:') db.exec('PRAGMA journal_mode = WAL');
     db.exec('PRAGMA synchronous = NORMAL');
     db.exec('PRAGMA foreign_keys = ON');
+    // D208: SQLite's defaults (a 2 MB cache, sorts in temp files) read and wrote the disk all the time.
+    db.exec('PRAGMA cache_size = -65536');
+    db.exec('PRAGMA temp_store = MEMORY');
   } catch (error) {
     db.close();
     throw error;
