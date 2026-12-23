@@ -93,7 +93,9 @@ async function crashed(w: SupervisorWorld, patch: Partial<SessionRecord> & { nam
     pid: patch.pid ?? null,
     stopReason: patch.stopReason ?? null,
   });
-  await w.store.agents.create({ sessionId: session.id, kind: 'main', name: 'acme-web-front', status: session.status });
+  const agent = await w.store.agents.create({ sessionId: session.id, kind: 'main', name: 'acme-web-front', status: session.status });
+  // It had answered: there is a conversation to resume.
+  await w.store.events.append({ sessionId: session.id, agentId: agent.id, ts: new Date().toISOString(), kind: 'text', label: 'OK', payload: { type: 'assistant', text: 'OK' } });
   return session;
 }
 
