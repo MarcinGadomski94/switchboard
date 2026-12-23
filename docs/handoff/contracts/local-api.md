@@ -7,7 +7,7 @@ Base: `http://127.0.0.1:4870`. JSON, camelCase. Auth: the `sb_token` cookie.
 |---|---|---|---|
 | GET | /api/sessions | — | Session[] (with agents, open question count) |
 | POST | /api/sessions | NewSession | Session |
-| GET | /api/sessions/{id} | — | SessionDetail (agents, recent events, files, artifacts) |
+| GET | /api/sessions/{id} | — | SessionDetail (agents, recent events, files without their diff `lines` (2026-12-23; `/diff` has them), artifacts) |
 | POST | /api/sessions/{id}/messages | { text } | 202 |
 | POST | /api/sessions/{id}/pause · /resume | — | Session |
 | POST | /api/sessions/{id}/detach · /attach | — | { resumeCommand } |

@@ -430,7 +430,8 @@ export async function toSessionDetail(
     ...session,
     task: record.task,
     events: events.map(toEvent),
-    files,
+    // 2026-12-23: without the diff lines (only the count is read; the Diff tab reads `/diff`): a workspace agent's were 73 MB, re-read on every update.
+    files: files.map((file) => ({ ...file, lines: [] })),
     ...(filesStale ? { filesStale: true as const } : {}),
     artifacts: artifacts.map(toArtifact),
     questions: await sessionQuestions(store, record.id),

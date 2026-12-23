@@ -96,7 +96,7 @@ describe('GET /api/sessions/{id}/diff (M4.5)', () => {
     expect((committed.json() as FileDiff[]).map((f) => [f.path, f.uncommitted])).toEqual([['src/app.txt', false]]);
     expect((await get(`/api/sessions/${id}/diff?file=nope.txt`)).json()).toEqual([]);
 
-    // The session detail carries the same files (D144: read in the background; `filesStale` until then).
+    // The session detail carries the same files without their lines (D144: read in the background; `filesStale` until then).
     const detail = await vi.waitFor(
       async () => {
         const answer = (await get(`/api/sessions/${id}`)).json() as { files: FileDiff[]; filesStale?: true };
@@ -105,7 +105,7 @@ describe('GET /api/sessions/{id}/diff (M4.5)', () => {
       },
       { timeout: 10_000, interval: 100 },
     );
-    expect(detail.files).toEqual(response.json());
+    expect(detail.files).toEqual((response.json() as FileDiff[]).map((file) => ({ ...file, lines: [] })));
     // Reading a diff never changes anyone's tree.
     expect(forbiddenGitCalls(await w.gitCalls())).toEqual([]);
     expect(w.errors).toEqual([]);
