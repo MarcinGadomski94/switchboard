@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.5.38 (2026-12-23)
+
+### Paired computers
+- **Far less traffic between computers:** crew records were sent whole, both ways, on every status update of a paired computer (several times a minute), and the list of archived agents was fetched again about every ten seconds while an agent there was working. Now an exchange with nothing new sends two short hashes, a list that has not changed is not sent again, and what is sent is compressed. In a test with two computers and 330 KB of crew records, a quiet minute went from about 5 MB to 6 KB. Update every paired computer for the full saving; older versions keep working with it (D203).
+- **Crew sync timeouts:** a slow connection could log `TimeoutError: The operation was aborted due to timeout`. Crew sync has more time now, and a computer that answers too slowly counts as unreachable until the next try.
+
+### Crews
+- **New crew members no longer fail with "No conversation found with session ID":** saving a new member's charter before its first message restarted it with a conversation that did not exist yet, and every later message failed the same way. It now starts its conversation. A member that is stuck like this works again with the next message you send it.
+
+### Sidebar
+- **Open lists pinned agents and crew members too,** when you open them.
+
 ## 2.5.37 (2026-12-22)
 
 ### Sidebar
