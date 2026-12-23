@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.5.40 (2026-12-23)
+
+### Crews
+- **A hand-off is delivered once:** a busy crew member could get the same hand-off many times (16 times in one case), because it only counted as delivered after its message had gone out, and other deliveries started meanwhile. The repeats also used up tokens (D205).
+- **Answers no longer wait behind repeated hand-offs:** each repeat took a save point first, one at a time, so answering that agent's questions could take minutes.
+- **Handing off work no longer times out while the receiver is busy:** the sender gets its answer once the hand-off is stored, and the receiver is told in the background.
+
 ## 2.5.39 (2026-12-23)
 
 ### Speed
