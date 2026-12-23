@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.5.39 (2026-12-23)
+
+### Speed
+- **Pages no longer hang because of an agent with many changed files:** an agent's details carried every changed line of its files (73 MB for one workspace agent) and were read again on each update, which held up everything else in the browser. They now come without those lines; the Changes tab still reads them when you open it.
+
+### Agents
+- **The context usage bar is always shown,** in the status line above the message box, for example "45% of 400k". It used to appear only from 50 % of the model's full window, and Claude Code now compacts 1M conversations near 400k by default, so most agents never showed it (D204).
+- **It is measured on the size the session is configured to compact at:** your own auto-compact setting for the session, otherwise Claude Code's default. An agent already past 400k on the default is measured on the model's full window. The clean-slate offer uses the same scale, so it can appear earlier than before.
+- **The status row stays readable when it is narrow:** the Message, Terminal and Both tabs you are not using show only their icon, and the clean-slate offer takes a second line, so nothing overlaps or is cut off.
+
 ## 2.5.38 (2026-12-23)
 
 ### Paired computers
