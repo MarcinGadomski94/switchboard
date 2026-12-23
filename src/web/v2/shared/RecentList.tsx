@@ -138,12 +138,12 @@ export function RecentList({ pinned, currentId, variant = 'rail' }: { readonly p
  * browser, in the order they were opened, each with a × that takes it off the list only
  * (the agent goes on). An agent joins when its page opens.
  */
-export function OpenList({ skip, currentId }: { readonly skip: readonly string[]; readonly currentId: string | null }) {
+export function OpenList({ currentId }: { readonly currentId: string | null }) {
   useEffect(() => {
     if (currentId) markOpen(currentId);
   }, [currentId]);
   const ids = useOpenIds();
   const sessions = useSessionListOf();
-  const agents = useMemo(() => openAgents(ids, sessions.data ?? [], skip), [ids, sessions.data, skip]);
+  const agents = useMemo(() => openAgents(ids, sessions.data ?? []), [ids, sessions.data]);
   return <AgentList agents={agents} currentId={currentId} testId="v2-open" icon="agents" title={WORDS.open} foldKey={OPEN_FOLD_KEY} actionsLabel={WORDS.openActions} clearLabel={WORDS.clearOpen} onClear={clearOpen} onRemove={removeOpen} />;
 }

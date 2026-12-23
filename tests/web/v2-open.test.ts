@@ -17,9 +17,9 @@ describe('D201 · Open', () => {
     for (const raw of [null, '', '{', '{"a":1}']) expect(parseOpen(raw)).toEqual([]);
   });
 
-  it('shows the listed agents that are there, not archived and not shown by another list', () => {
+  it('shows the listed agents that are there, not archived', () => {
     const sessions = [{ id: 'a', closedAt: null }, { id: 'b', closedAt: '2026-12-01T00:00:00Z' }, { id: 'c', closedAt: null }, { id: 'd', closedAt: null }];
-    expect(openAgents(['d', 'gone', 'b', 'a', 'c'], sessions, ['c']).map((session) => session.id)).toEqual(['d', 'a']);
+    expect(openAgents(['d', 'gone', 'b', 'a', 'c'], sessions).map((session) => session.id)).toEqual(['d', 'a', 'c']);
   });
 });
 

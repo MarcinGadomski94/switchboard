@@ -45,20 +45,21 @@ test('pins are dragged and moved by keyboard; Open lists what was opened until i
   await expect(pins).toHaveText([/two/, /one/, /three/]);
   await expect.poll(pinned).toEqual([two, one, three]);
 
-  // Open: in the order opened; a pinned agent stays in Pinned only.
+  // Open: in the order opened; a pinned agent too (it stays in Pinned).
   const open = page.getByTestId('v2-open-item');
-  for (const [id, listed] of [[five, 1], [one, 1], [four, 2]] as const) {
+  for (const [id, listed] of [[five, 1], [one, 2], [four, 3]] as const) {
     await page.goto(`${world.baseUrl}/agents/${encodeURIComponent(id)}`);
-    await expect(page.locator(`[data-testid="v2-rail-pins"] a[aria-current="page"], [data-testid="v2-open-item"][aria-current="page"]`)).toHaveCount(1);
     await expect(open).toHaveCount(listed);
   }
-  await expect(open).toHaveText([/five/, /four/]);
+  await expect(open).toHaveText([/five/, /one/, /four/]);
   await page.reload();
   await expect(pins).toHaveText([/two/, /one/, /three/]);
-  await expect(open).toHaveText([/five/, /four/]);
+  await expect(open).toHaveText([/five/, /one/, /four/]);
   await page.screenshot({ path: test.info().outputPath('rail.png') });
   await page.getByRole('button', { name: 'Remove five from Open' }).click();
-  await expect(open).toHaveText([/four/]);
+  await expect(open).toHaveText([/one/, /four/]);
+  await page.getByRole('button', { name: 'Remove one from Open' }).click();
+  await expect(pins).toHaveCount(3);
   // The one on screen can go too: its page stays, and so does the agent.
   await page.getByRole('button', { name: 'Remove four from Open' }).click();
   await expect(page.getByTestId('v2-open')).toHaveCount(0);

@@ -2676,7 +2676,7 @@ export const WHATS_NEW: readonly WhatsNewFeature[] = [
         what: 'Every agent you open joins Open, like a browser tab, and stays until you press its ×. The × only takes it off the list: the agent keeps running. Recent works as before.',
         todo: ['Open an agent, then press × next to it in Open.'],
         anchors: ['v2-open', 'v2-rail-pins'],
-        missing: 'Open is in the sidebar of a wide window, once you have opened an agent that is not pinned.',
+        missing: 'Open is in the sidebar of a wide window, once you have opened an agent.',
       },
     ],
   },

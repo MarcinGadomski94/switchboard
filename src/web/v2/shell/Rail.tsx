@@ -205,7 +205,7 @@ export function Rail({ route, counts, pill }: { readonly route: V2Route; readonl
       {/* D193: the agents every profile shares, in their own group (Recent leaves them out). */}
       <EveryoneList currentId={route.area === 'agent' ? route.id : null} />
       {/* D201: the agents opened here, each with a × that takes it off this list only. */}
-      <OpenList skip={recentSkips} currentId={route.area === 'agent' ? route.id : null} />
+      <OpenList currentId={route.area === 'agent' ? route.id : null} />
       <RecentList pinned={recentSkips} currentId={route.area === 'agent' ? route.id : null} />
       <div className="v2-rail-foot" data-testid="v2-rail-foot">
         {pill.computerRows.map((row) => (

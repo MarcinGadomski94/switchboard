@@ -29,11 +29,11 @@ export function parseOpen(raw: string | null): readonly string[] {
   }
 }
 
-/** The rows: the listed agents that are still there and not archived, without `skip` (Pinned and Everyone show those). */
-export function openAgents<T extends Pick<SessionListItem, 'id' | 'closedAt'>>(ids: readonly string[], sessions: readonly T[], skip: readonly string[]): T[] {
+/** The rows: the listed agents that are still there and not archived (pinned ones and crew members too: they were opened). */
+export function openAgents<T extends Pick<SessionListItem, 'id' | 'closedAt'>>(ids: readonly string[], sessions: readonly T[]): T[] {
   const byId = new Map(sessions.map((session) => [session.id, session]));
   return ids.flatMap((id) => {
     const session = byId.get(id);
-    return session && !session.closedAt && !skip.includes(id) ? [session] : [];
+    return session && !session.closedAt ? [session] : [];
   });
 }
