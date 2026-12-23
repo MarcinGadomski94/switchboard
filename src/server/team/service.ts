@@ -374,6 +374,7 @@ export class TeamService {
       this.#error(error);
     }
     this.#refreshRoles();
+    this.#delivering = this.#mergeHandoffCopies().catch((error: unknown) => this.#error(error));
     this.#start();
     await this.#republishMembers();
     this.#publish(['state']);
@@ -1727,6 +1728,37 @@ export class TeamService {
       }
       await this.#deliverHandoffs();
     })().catch((error: unknown) => this.#error(error));
+  }
+
+  /**
+   * D207 · before D205 a busy receiver got the todo of one hand-off again and again (over 100 in one list): at
+   * start the copies become one. Kept: the finished one, else the started one, else the hand-off's own; a copy that
+   * is finished, started, run in its own session or edited is never removed.
+   */
+  async #mergeHandoffCopies(): Promise<void> {
+    if (!this.#enabled || !this.#db) return;
+    for (const member of this.#liveMembers()) {
+      if (member.machineId !== this.#selfId() || !(await this.#o.store.sessions.get(member.sessionId))) continue;
+      const copies = Map.groupBy((await this.#o.todos.list(member.sessionId)).todos, (todo) => /^Hand-off ([0-9a-f-]{36}) from /.exec(todo.plan)?.[1] ?? '');
+      let relinked = false;
+      for (const handoff of this.#need().handoffs()) {
+        const todos = handoff.toMemberId === member.id && !handoff.deleted ? (copies.get(handoff.id) ?? []) : [];
+        if (todos.length < 2) continue;
+        const keep = todos.find((t) => t.state === 'done') ?? todos.find((t) => t.state === 'in_progress') ?? todos.find((t) => t.id === handoff.todoId) ?? (todos[0] as SessionTodo);
+        if (keep.id !== handoff.todoId) {
+          await this.#serial(async () => {
+            this.#need().putHandoff({ ...handoff, todoId: keep.id, clock: this.#stamp(), updatedAt: this.#iso() });
+          });
+          relinked = true;
+        }
+        const words = (t: SessionTodo): string => JSON.stringify([t.title, t.description, t.plan]);
+        for (const todo of todos) {
+          const edited = !todos.some((other) => other !== todo && words(other) === words(todo));
+          if (todo !== keep && todo.state === 'open' && !todo.runSessionId && !edited) await this.#o.todos.remove(member.sessionId, todo.id);
+        }
+      }
+      if (relinked) await this.#todosChanged(member.sessionId);
+    }
   }
 
   async #deliverPass(): Promise<void> {

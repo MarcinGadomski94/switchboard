@@ -32,7 +32,8 @@ async function setup() {
   const bus = new HubBus();
   const todos = new TodoService({ store: world.store, bus });
   const loops = new LoopService({ store: world.store, deliver: async () => undefined });
-  const team = new TeamService({ dataDir: world.root, store: world.store, bus, supervisor: world.supervisor, loops, todos, peers, takeover: null, isHooked: async () => false, pushDelayMs: 10_000, tickMs: 3_600_000, syncMs: 3_600_000, onError: () => undefined });
+  const open = () => new TeamService({ dataDir: world.root, store: world.store, bus, supervisor: world.supervisor, loops, todos, peers, takeover: null, isHooked: async () => false, pushDelayMs: 10_000, tickMs: 3_600_000, syncMs: 3_600_000, onError: () => undefined });
+  let team = open();
   cleanup = async () => {
     await team.close();
     await loops.close();
@@ -49,7 +50,13 @@ async function setup() {
   const sent: { text: string; go: () => void; fail: () => void }[] = [];
   vi.spyOn(world.supervisor, 'sendMessage').mockImplementation(((_id: string, text: string) => new Promise((resolve, reject) => sent.push({ text, go: () => resolve(undefined), fail: () => reject(new Error('no')) }))) as never);
   const give = (brief: string) => team.createHandoff({ from: planner.id, to: 'Builder', brief, expected: '', links: [] });
-  return { team, todos, sent, give, builder: s2.id };
+  const restart = async () => {
+    await team.close();
+    team = open();
+    await team.init();
+    return team;
+  };
+  return { team, todos, sent, give, builder: s2.id, restart };
 }
 
 describe('D205 · a hand-off is delivered once', () => {
@@ -82,5 +89,42 @@ describe('D205 · a hand-off is delivered once', () => {
     });
     sent[1]?.go();
     await vi.waitFor(async () => expect((await team.view()).handoffs[0]).toMatchObject({ state: 'accepted', notifiedAt: expect.any(String) }));
+  });
+});
+
+describe('D207 · the copies an older version made of a hand-off’s todo become one at start', () => {
+  async function copies(states: readonly ('open' | 'in_progress' | 'done')[], edited: number | null = null) {
+    const rig = await setup();
+    const { todos, give, builder } = rig;
+    const { todoId } = await give('Check the export.');
+    await todos.add(builder, { title: 'My own task', plan: 'Something else' }, 'developer');
+    const first = await todos.get(builder, todoId as string);
+    const ids = [first.id];
+    for (let i = 1; i < states.length; i += 1) ids.push((await todos.add(builder, { title: first.title, description: first.description, plan: first.plan, priority: 'medium' }, 'agent')).todo.id);
+    for (const [i, state] of states.entries()) if (state !== 'open') await todos.update(builder, ids[i] as string, { state });
+    if (edited !== null) await todos.update(builder, ids[edited] as string, { description: 'My note' });
+    const team = await rig.restart();
+    await team.tick();
+    const left = (await todos.list(builder)).todos;
+    return { ids, left: left.filter((t) => t.id !== undefined && t.title !== 'My own task').map((t) => ids.indexOf(t.id)), own: left.some((t) => t.title === 'My own task'), handoff: (await team.view()).handoffs[0] };
+  }
+
+  it('keeps the hand-off’s own todo, and every other task', async () => {
+    const { ids, left, own, handoff } = await copies(['open', 'open', 'open', 'open']);
+    expect(left).toEqual([0]);
+    expect(own).toBe(true);
+    expect(handoff).toMatchObject({ todoId: ids[0], state: 'open' });
+  });
+
+  it('a copy that was finished counts: the hand-off is done', async () => {
+    const { ids, left, handoff } = await copies(['open', 'open', 'done', 'open']);
+    expect(left).toEqual([2]);
+    expect(handoff).toMatchObject({ todoId: ids[2], state: 'done' });
+  });
+
+  it('keeps a started copy and an edited one', async () => {
+    const { ids, left, handoff } = await copies(['open', 'in_progress', 'open', 'open'], 3);
+    expect(left).toEqual([1, 3]);
+    expect(handoff).toMatchObject({ todoId: ids[1], state: 'accepted' });
   });
 });
