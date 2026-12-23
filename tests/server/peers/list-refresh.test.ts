@@ -27,11 +27,14 @@ let schedules: Array<{ id: string; name: string; runs: never[] }>;
 let reads: number;
 /** Set: a read of the schedules takes the list now and answers once this resolves. */
 let gate: Promise<void> | null;
+/** Reads of the archived agents: `sent` whole, or answered 304. */
+let archive: { sent: number; same: number };
 
 beforeEach(async () => {
   schedules = [];
   reads = 0;
   gate = null;
+  archive = { sent: 0, same: 0 };
   dir = await makeTempDir('peer-list-refresh');
   store = await openTempStore(dir);
   server = http.createServer((request, response) => {
@@ -46,6 +49,19 @@ beforeEach(async () => {
         const body = [...schedules];
         await gate;
         return json(200, body);
+      }
+      if (request.url === '/peer/v1/api/sessions?closed=only') {
+        const etag = '"archive-1"';
+        if (request.headers['if-none-match'] === etag) {
+          archive.same += 1;
+          return response.writeHead(304, { etag }).end();
+        }
+        archive.sent += 1;
+        return response.writeHead(200, { 'content-type': 'application/json', etag }).end(JSON.stringify([{ id: 'old', name: 'Old', status: 'closed', closedAt: '2026-12-01T00:00:00.000Z', archivedAt: '2026-12-01T00:00:00.000Z' }]));
+      }
+      if (route === 'POST /peer/v1/api/slow') {
+        response.writeHead(200, { 'content-type': 'application/json' }).write('{"half":');
+        return;
       }
       if (route === 'POST /peer/v1/api/schedules') {
         const created = { id: `s${schedules.length + 1}`, name: 'kept', runs: [] };
@@ -86,4 +102,34 @@ it('a schedule made while the list is being fetched is listed (and stored) once 
   expect(peers.remoteSchedules().map((schedule) => schedule.name)).toEqual(['kept', 'kept', 'kept']);
   expect(await store.peerSnapshots.get(PEER, 'schedules', '')).toHaveLength(3);
   expect(reads).toBe(2);
+});
+
+it('D203 · a list the peer has not changed is not sent again, and a lookup never fetches it', async () => {
+  await peers.start();
+  await waitFor('the archived agents', async () => peers.remoteArchived({ refresh: false }).length === 1);
+  expect(archive).toEqual({ sent: 1, same: 0 });
+
+  expect(await peers.refreshList(PEER, 'archived')).toBe(false);
+  expect(archive).toEqual({ sent: 1, same: 1 });
+  expect(peers.remoteArchived({ refresh: false })).toHaveLength(1);
+
+  // The copy is old now: a page's read fetches it again, a lookup does not.
+  const now = Date.now;
+  Date.now = () => now() + 60_000;
+  try {
+    peers.remoteArchived({ refresh: false });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(archive.same).toBe(1);
+    peers.remoteArchived();
+    await waitFor('the page\'s read', async () => archive.same === 2);
+  } finally {
+    Date.now = now;
+  }
+  expect(archive.sent).toBe(1);
+});
+
+it('D203 · an answer that stops halfway counts as an unreachable computer, not as an error', async () => {
+  await peers.start();
+  await waitFor('the peer online', async () => (await peers.machines())[0]?.state === 'online');
+  expect(await peers.ask(PEER, 'POST', '/api/slow', {}, { timeoutMs: 300 })).toMatchObject({ status: null, reason: expect.stringContaining('could not be reached') });
 });

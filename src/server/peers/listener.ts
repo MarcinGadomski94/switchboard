@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+import { promisify } from 'node:util';
+import { gzip } from 'node:zlib';
 import type { ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import websocket from '@fastify/websocket';
@@ -48,7 +51,7 @@ export interface PeerHandlers {
   /** `DELETE /peer/v1/pair`: the caller removed us; forget it too. */
   unpair(machine: MachineRecord): Promise<void>;
   /** `GET /peer/v1/events`: take over the raw response as an event stream (D95 follow-up: `?delta=1` = agent deltas). */
-  events(machine: MachineRecord, res: ServerResponse, options?: { readonly agentDeltas?: boolean }): void;
+  events(machine: MachineRecord, res: ServerResponse, options?: { readonly agentDeltas?: boolean; readonly gzip?: boolean }): void;
   /** `/peer/v1/api/*`: the allow-listed local API, answered as the local UI would get it. */
   api(machine: MachineRecord, method: string, url: string, body: unknown, userProfileId?: string | null): Promise<PeerApiAnswer>;
   /** D71 · `POST /peer/v1/sidebar`: the caller's sidebar layout records (the shared layout, when switched on here for it). */
@@ -95,6 +98,15 @@ export interface PeerApiAnswer {
 
 function deny(reply: FastifyReply, status: number, error: string): FastifyReply {
   return reply.code(status).header('cache-control', 'no-store').send({ error });
+}
+
+const gzipAsync = promisify(gzip);
+/** D203: shorter answers go as they are (compressing them saves nothing). */
+const GZIP_MIN = 1024;
+
+/** `true` when the caller reads gzip (Node's `fetch` always says so: older Switchboards too). */
+function acceptsGzip(request: FastifyRequest): boolean {
+  return /\bgzip\b/.test(String(request.headers['accept-encoding'] ?? ''));
 }
 
 /** `true` for the pairing exchange (the one route without a token). */
@@ -179,7 +191,7 @@ export function buildPeerApp(options: { readonly host: string; readonly port: nu
   });
   app.get<{ Querystring: { delta?: string } }>('/peer/v1/events', { exposeHeadRoute: false }, (request, reply) => {
     reply.hijack();
-    handlers.events(request.peerMachine as MachineRecord, reply.raw, { agentDeltas: wantsDeltas(request.query) });
+    handlers.events(request.peerMachine as MachineRecord, reply.raw, { agentDeltas: wantsDeltas(request.query), gzip: acceptsGzip(request) });
   });
   const api = async (request: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> => {
     const url = request.url.slice('/peer/v1'.length);
@@ -189,6 +201,15 @@ export function buildPeerApp(options: { readonly host: string; readonly port: nu
     reply.code(answer.status).header('cache-control', 'no-store');
     if (answer.contentType) reply.header('content-type', answer.contentType);
     for (const [name, value] of Object.entries(answer.headers ?? {})) reply.header(name, value);
+    // D203: a text answer goes compressed, and a list the caller already has is not sent again.
+    if (typeof answer.body === 'string' && answer.body.length >= GZIP_MIN) {
+      if (request.method === 'GET' && answer.status === 200) {
+        const etag = `"${createHash('sha256').update(answer.body).digest('base64url')}"`;
+        reply.header('etag', etag);
+        if (request.headers['if-none-match'] === etag) return reply.code(304).send();
+      }
+      if (acceptsGzip(request)) return reply.header('content-encoding', 'gzip').send(await gzipAsync(answer.body));
+    }
     return reply.send(answer.body.length === 0 ? undefined : answer.body);
   };
   // D57: uploads carry a file (base64) and get the attachments' own body limit; everything else keeps 1 MiB.

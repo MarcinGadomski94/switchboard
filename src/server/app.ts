@@ -337,7 +337,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     store: options.store,
     bus,
     secret: options.token,
-    remoteSessions: () => (peersRef ? [...peersRef.remoteSessions(), ...peersRef.remoteArchived()] : []),
+    remoteSessions: () => (peersRef ? [...peersRef.remoteSessions(), ...peersRef.remoteArchived({ refresh: false })] : []),
     archiveSession: async (sessionId) => {
       if (!apiContextRef) throw new Error('Switchboard is still starting');
       await closeSession(apiContextRef, sessionId, true);

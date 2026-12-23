@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { TEAM_SYNC_SAME } from '../../core/team-sync.ts';
 import { AGENT_SESSION_HEADER } from '../../core/todos.ts';
 import { isPeerRequest } from '../api/machines.ts';
 import { peerCall } from './peer-call.ts';
@@ -114,6 +115,8 @@ export async function registerTeamRoutes(app: FastifyInstance, team: TeamService
   // The exchange of a paired machine (its records in, this machine's out).
   app.post('/api/team/sync', (request, reply) =>
     run(request, reply, async () => {
+      // D203: nothing new on either side: the whole records stay home.
+      if (isPeerRequest(request) && (await team.unchanged(request.body))) return TEAM_SYNC_SAME;
       if (isPeerRequest(request) && !(await team.receive(request.body))) throw new TeamError(422, 'invalid', 'not a team sync message');
       return team.message();
     }),

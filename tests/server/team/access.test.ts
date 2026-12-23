@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import http from 'node:http';
@@ -483,6 +484,25 @@ describe('D100-T2 · over the routes (in-memory keychain)', () => {
     }
     expect(peerApiAllowed('GET', '/api/team/members/m1/access')).toBe(true);
     expect(peerApiAllowed('GET', '/api/team/access/catalog')).toBe(true);
+  });
+
+  it('D203 · a probe is answered "same" until a record changes on either side; from an unknown computer never', async () => {
+    const a = await setup(4962);
+    const b = await setup(4963);
+    await member(a, await session(a, 'marketing-session'), 'Marketing');
+    const sync = async (body: unknown) => (await ui(b, 'POST', '/api/team/sync', body, { [PEER_REQUEST_HEADER]: 'a' })).json();
+    const hash = (message: { snapshot: unknown }): string => createHash('sha256').update(JSON.stringify(message.snapshot)).digest('base64url');
+    const fromA = (await ui(a, 'POST', '/api/team/sync', {})).json();
+    const probe = (mine: string, yours: string) => ({ v: 1, machine: fromA.machine, probe: { mine, yours } });
+
+    // Nothing exchanged yet: no probe is "same" (422: the caller sends everything).
+    expect((await ui(b, 'POST', '/api/team/sync', probe(hash(fromA), 'x'), { [PEER_REQUEST_HEADER]: 'a' })).statusCode).toBe(422);
+    const fromB = await sync(fromA);
+    expect(await sync(probe(hash(fromA), hash(fromB)))).toEqual({ same: true });
+    // Changed on A, then on B.
+    expect(await sync(probe('changed', hash(fromB)))).not.toEqual({ same: true });
+    await ui(b, 'POST', '/api/team/teams', { name: 'Growth' });
+    expect(await sync(probe(hash(fromA), hash(fromB)))).not.toEqual({ same: true });
   });
 
   it('paired machines: the record syncs without the value ("set up on <A> only", Set up here too); after a move it needs setup on the target', async () => {

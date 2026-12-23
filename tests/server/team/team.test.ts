@@ -51,7 +51,7 @@ afterEach(async () => {
   rig = undefined;
 });
 
-async function setup(options: { readonly hooked?: (id: string) => Promise<boolean> } = {}): Promise<Rig> {
+async function setup(options: { readonly hooked?: (id: string) => Promise<boolean>; readonly peers?: Partial<TeamPeers> } = {}): Promise<Rig> {
   const world = await makeSupervisorWorld();
   const bus = new HubBus();
   const todos = new TodoService({ store: world.store, bus });
@@ -64,7 +64,7 @@ async function setup(options: { readonly hooked?: (id: string) => Promise<boolea
     supervisor: world.supervisor,
     loops,
     todos,
-    peers,
+    peers: { ...peers, ...options.peers },
     takeover: null,
     isHooked: options.hooked ?? (async () => false),
     // As install.ts wires it (POST /api/sessions' logic), reduced to the supervisor's start in the world's folder.
@@ -306,6 +306,51 @@ describe('D100 follow-up 2026-10-14 · the members\' order', () => {
     expect(await r.team.receive({ v: 1, machine: { id: 'm-old-0003', name: 'Old' }, snapshot: { ...mine.snapshot, members: older } })).toBe(true);
     expect(await names()).toEqual(['Charlie', 'Bravo', 'Alpha renamed']);
     expect((await r.team.view()).members.map((m) => m.order)).toEqual([0, 1, 2]);
+  });
+});
+
+describe('D203 · an exchange with nothing new', () => {
+  it('sends two hashes instead of every record; a change, or an older computer, gets the whole records', async () => {
+    const PC = { id: 'm-pc-0002', name: 'PC' };
+    const sent: string[] = [];
+    let older = false;
+    let r: Rig | null = null;
+    r = await setup({
+      peers: {
+        machines: async () => [{ ...PC, state: 'online' }] as never,
+        ask: async (_id, _method, _path, body) => {
+          const probe = 'probe' in (body as object);
+          sent.push(probe ? 'probe' : 'all');
+          if (probe) return older ? { status: 422, body: { error: 'invalid' } } : { status: 200, body: { same: true } };
+          return { status: 200, body: { v: 1, machine: PC, snapshot: { ...((await r?.team.message())?.snapshot as object), activity: [] } } };
+        },
+      },
+    });
+    await r.team.init();
+    const session = await r.world.store.sessions.create({ name: 'alpha', claudeSessionId: '00000001-2222-4333-8444-955566667777', attached: true });
+    await r.team.adopt({ sessionId: session.id, name: 'Alpha' });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await r.team.syncNow();
+    sent.length = 0;
+    await r.team.syncNow();
+    expect(sent).toEqual(['probe']);
+
+    // Coming online starts an exchange; the status updates that follow do not.
+    sent.length = 0;
+    const settled = () => new Promise((resolve) => setTimeout(resolve, 100));
+    for (let i = 0; i < 3; i++) {
+      r.bus.publish('machineState', { ...PC, state: 'online' } as never);
+      await settled();
+    }
+    expect(sent).toEqual(['probe']);
+    r.bus.publish('machineState', { ...PC, state: 'offline' } as never);
+    r.bus.publish('machineState', { ...PC, state: 'online' } as never);
+    await settled();
+    expect(sent).toEqual(['probe', 'probe']);
+    older = true;
+    sent.length = 0;
+    await r.team.syncNow();
+    expect(sent).toEqual(['probe', 'all']);
   });
 });
 

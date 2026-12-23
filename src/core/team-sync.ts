@@ -26,7 +26,8 @@ import {
  * T2 access entries carry names and machines only).
  *
  * Exchange: `POST /api/team/sync` with a {@link TeamSyncMessage}; the answer is the
- * other machine's message. Both sides merge.
+ * other machine's message. Both sides merge. D203: a {@link TeamSyncProbe} goes first, so an
+ * exchange with nothing new sends two hashes.
  */
 
 /** Wire version of the exchange. */
@@ -52,6 +53,28 @@ export interface TeamSyncMessage {
   readonly v: number;
   readonly machine: { readonly id: string; readonly name: string };
   readonly snapshot: TeamSnapshot;
+}
+
+/**
+ * D203 · asked before a whole exchange: `mine` is the hash of the caller's snapshot now, `yours` that of the
+ * snapshot the other machine last gave it. Both still right = nothing to exchange ({@link TEAM_SYNC_SAME}).
+ */
+export interface TeamSyncProbe {
+  readonly v: number;
+  readonly machine: { readonly id: string; readonly name: string };
+  readonly probe: { readonly mine: string; readonly yours: string };
+}
+
+/** The answer to a {@link TeamSyncProbe} when nothing changed; any other answer means a whole exchange. */
+export const TEAM_SYNC_SAME = { same: true } as const;
+
+/** A probe; `null` when the body is not one. */
+export function readTeamSyncProbe(value: unknown): TeamSyncProbe | null {
+  if (!isRecord(value) || !isRecord(value['machine']) || !isRecord(value['probe'])) return null;
+  const id = str(value['machine']['id'], 100);
+  const mine = str(value['probe']['mine'], 100);
+  const yours = str(value['probe']['yours'], 100);
+  return id && mine && yours ? { v: Number(value['v']), machine: { id, name: id }, probe: { mine, yours } } : null;
 }
 
 /** An empty snapshot. */

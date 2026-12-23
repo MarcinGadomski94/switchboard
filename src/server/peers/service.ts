@@ -1,3 +1,4 @@
+import { constants as zlib, createGzip } from 'node:zlib';
 import type { ServerResponse } from 'node:http';
 import os from 'node:os';
 import { AgentDeltaEncoder } from '../../core/agent-delta.ts';
@@ -44,7 +45,7 @@ import type { RecordChanges } from '../../core/sidebar-records.ts';
 import { KEEPALIVE_FRAME, SSE_CONTENT_TYPE, formatEvent } from '../hub/hub.ts';
 import { inboxChangedPayload, inboxCount } from '../inbox/wire.ts';
 import { TOKEN_COOKIE } from '../security.ts';
-import { PEER_RAW_HEADERS, PeerConnection, type PeerConnectionStatus, PeerUnreachableError } from './client.ts';
+import { PEER_RAW_HEADERS, type PeerAnswer, PeerConnection, type PeerConnectionStatus, PeerUnreachableError } from './client.ts';
 import { type PeerApiAnswer, type PeerHandlers, buildPeerApp, listenPeer } from './listener.ts';
 import { PairingCodes } from './pairing.ts';
 import { SidebarSync } from './sidebar-sync.ts';
@@ -520,6 +521,8 @@ export class PeerService implements PeerHandlers {
   readonly #lists = new Map<string, Map<PeerListKind, unknown[]>>();
   /** D52: when each `<machine> <kind>` list was last fetched (ms), and the fetch in flight. */
   readonly #listFetched = new Map<string, number>();
+  /** D203: what the peer named each kept list (`<machine> <kind>`): asked again with it, an unchanged list is not sent. */
+  readonly #listEtags = new Map<string, string>();
   readonly #listRefresh = new Map<string, Promise<boolean>>();
   /** The one fetch that follows a running one, shared by everyone who asked meanwhile. */
   readonly #listRefreshNext = new Map<string, Promise<boolean>>();
@@ -1071,6 +1074,8 @@ export class PeerService implements PeerHandlers {
     clearTimeout(this.#saveTimers.get(id));
     this.#saveTimers.delete(id);
     this.#lists.delete(id);
+    // D203: paired again, its lists are fetched whole.
+    for (const kind of Object.keys(PEER_LISTS)) this.#listEtags.delete(`${id} ${kind}`);
     for (const stream of [...this.#inbound]) if (stream.machineId === id) stream.close();
     if (ref) for (const session of sessions) this.#publishFromPeer('sessionUpdated', peerSession({ ...ref, state: 'offline' }, session));
     // Fix · peer reconnects: Settings → Machines (and every note) drop it at once.
@@ -1323,9 +1328,11 @@ export class PeerService implements PeerHandlers {
    * /api/sessions?closed=only` there: its newest `ARCHIVE_PEER_LIMIT`, each with that machine's
    * own `deletesAt` / `keptReason`, passed on unchanged), namespaced and tagged; an unreachable
    * machine's from its snapshot, tagged with its state (like its open sessions). See {@link remoteSchedules}.
+   * `refresh: false` (D203): only looks something up (whose agent, archived or not), so an older copy is not
+   * fetched again: every event of a peer's agent asks, and its archive and restore events patch the copy.
    */
-  remoteArchived(): SessionListItem[] {
-    return this.#remoteList('archived', (ref, item) => (isArchivedSession(item) ? peerSession(ref, item as Session) : null)).filter((session): session is Session => session !== null);
+  remoteArchived(options: { readonly refresh?: boolean } = {}): SessionListItem[] {
+    return this.#remoteList('archived', (ref, item) => (isArchivedSession(item) ? peerSession(ref, item as Session) : null), options.refresh).filter((session): session is Session => session !== null);
   }
 
   /**
@@ -1343,6 +1350,7 @@ export class PeerService implements PeerHandlers {
       ? [withoutAgents(session), ...rest].sort((a, b) => Date.parse(String((b as Session).closedAt ?? '')) - Date.parse(String((a as Session).closedAt ?? ''))).slice(0, ARCHIVE_PEER_LIMIT)
       : rest;
     this.#setList(id, 'archived', next);
+    this.#listEtags.delete(`${id} archived`);
     void this.#store.peerSnapshots.put(id, 'archived', '', next).catch((error: unknown) => this.#onError(error));
     // The next read fetches the list again (its countdowns and Kept reasons as that machine computes them now).
     this.#listFetched.delete(`${id} archived`);
@@ -1412,12 +1420,13 @@ export class PeerService implements PeerHandlers {
     return this.#remoteList('terminal-loops', (ref, item) => peerTerminalLoop(ref, item as TerminalLoop));
   }
 
-  #remoteList<T>(kind: PeerListKind, map: (ref: PeerMachineRef, item: unknown) => T): T[] {
+  #remoteList<T>(kind: PeerListKind, map: (ref: PeerMachineRef, item: unknown) => T, refresh = true): T[] {
     const out: T[] = [];
     for (const id of this.#records.keys()) {
       const ref = this.#ref(id);
       if (!ref) continue;
-      if (ref.state === 'online' && Date.now() - (this.#listFetched.get(`${id} ${kind}`) ?? 0) > PEER_LIST_STALE_MS) void this.refreshList(id, kind);
+      // A fetch already running is enough for a read (on a slow link one that queued another would never end).
+      if (refresh && ref.state === 'online' && !this.#listRefresh.has(`${id} ${kind}`) && Date.now() - (this.#listFetched.get(`${id} ${kind}`) ?? 0) > PEER_LIST_STALE_MS) void this.refreshList(id, kind);
       for (const item of this.#lists.get(id)?.get(kind) ?? []) {
         if (typeof item === 'object' && item !== null) out.push(map(ref, item));
       }
@@ -1467,11 +1476,15 @@ export class PeerService implements PeerHandlers {
       if (synced) this.#setListSync(id, synced, true, false);
       let arrived = false;
       try {
-        let answer: { status: number; body: unknown };
+        let answer: PeerAnswer;
         try {
-          answer = await connection.request('GET', `/peer/v1${PEER_LISTS[kind]}`, undefined, { timeoutMs: PEER_FORWARD_TIMEOUT_MS });
+          answer = await connection.request('GET', `/peer/v1${PEER_LISTS[kind]}`, undefined, { timeoutMs: PEER_FORWARD_TIMEOUT_MS, etag: this.#listEtags.get(key) });
         } catch (error) {
           if (!(error instanceof PeerUnreachableError)) this.#onError(error);
+          return false;
+        }
+        if (answer.status === 304) {
+          arrived = true;
           return false;
         }
         // Plans (D99) hook: a 1.x machine with Plans off answers 404 `plans-off` (D132: 2.0 has no switch): it has no plans to show.
@@ -1480,6 +1493,8 @@ export class PeerService implements PeerHandlers {
         arrived = true;
         const before = JSON.stringify(this.#lists.get(id)?.get(kind) ?? []);
         this.#setList(id, kind, body);
+        if (answer.etag) this.#listEtags.set(key, answer.etag);
+        else this.#listEtags.delete(key);
         if (before === JSON.stringify(body)) return false;
         await this.#store.peerSnapshots.put(id, kind, '', body).catch((error: unknown) => this.#onError(error));
         return true;
@@ -2120,19 +2135,24 @@ export class PeerService implements PeerHandlers {
     await this.#forget(machine.id);
   }
 
-  events(machine: MachineRecord, res: ServerResponse, options: { readonly agentDeltas?: boolean } = {}): void {
+  events(machine: MachineRecord, res: ServerResponse, options: { readonly agentDeltas?: boolean; readonly gzip?: boolean } = {}): void {
     if (this.#closed) {
       res.writeHead(503, { 'content-type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ error: 'closing' }));
       return;
     }
-    res.writeHead(200, { 'content-type': SSE_CONTENT_TYPE, 'cache-control': 'no-store', connection: 'keep-alive' });
+    res.writeHead(200, { 'content-type': SSE_CONTENT_TYPE, 'cache-control': 'no-store', connection: 'keep-alive', ...(options.gzip ? { 'content-encoding': 'gzip' } : {}) });
     res.flushHeaders();
+    // D203: compressed as one stream (each event repeats most of the last one), every event sent at once.
+    const packed = options.gzip ? createGzip({ flush: zlib.Z_SYNC_FLUSH }) : null;
+    packed?.pipe(res);
+    packed?.on('error', () => stream.close());
+    const out = packed ?? res;
     const write = (frame: string): void => {
-      if (res.writableEnded || res.destroyed) return;
-      res.write(frame);
+      if (out.writableEnded || res.destroyed) return;
+      out.write(frame);
       // A peer that stopped reading is dropped (it reconnects and refetches).
-      if (res.writableLength > 8 * 1024 * 1024) stream.close();
+      if (res.writableLength + (packed?.writableLength ?? 0) > 8 * 1024 * 1024) stream.close();
     };
     // D95 follow-up: a caller that asked for agent deltas (a machine with D95's follow-up; an older one does not ask).
     const deltas = options.agentDeltas ? new AgentDeltaEncoder() : null;
@@ -2178,7 +2198,7 @@ export class PeerService implements PeerHandlers {
         unsubscribe();
         clearInterval(keepalive);
         this.#inbound.delete(stream);
-        if (!res.writableEnded) res.end();
+        if (!out.writableEnded) out.end();
       },
     };
     this.#inbound.add(stream);

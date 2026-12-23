@@ -89,6 +89,16 @@ The New-session form has a **Machine** row when at least one machine is paired (
 - the name check uses that machine's open sessions;
 - **Start** posts to `/api/machines/{id}/api/sessions`; the answer is the new session with its remote id, and the view opens it. (`POST /api/sessions` with an additive `machine` field does the same; `machine` naming this machine, or empty, starts here.) The peer's own validation answers (422 fields, 409 refusals) are shown as for a local start.
 
+## Traffic (D203)
+
+Paired computers talk all day, often over a relayed (slow) Tailscale link, so what has not changed is not sent:
+
+- **Compressed:** `/peer/v1/api/*` text answers of 1 KB and more and the event stream go gzip-compressed when the caller accepts it (Node's `fetch` always does, so an older Switchboard gets them too). The stream is one gzip stream flushed after every event.
+- **Unchanged lists:** a `GET` answer carries an `ETag` (a hash of the answer). The kept lists (`PEER_LISTS`: schedules, loops, todos, artifacts, plans, archived agents, moves) are asked for with `If-None-Match`; the same list is answered 304 without a body. The tag is dropped when the copy here is patched or the computer is unpaired.
+- **Lookups do not fetch:** `remoteArchived({ refresh: false })` answers from the copy, for code that only asks whose agent an id is (every event of a peer's agent does). Pages still refresh a copy older than 10 s.
+- **Crew and shared-account syncs** start when a computer comes online, not on each of its status updates (CPU and memory, every few seconds; before D203 each one sent every crew record both ways). Crew sync sends two hashes when nothing changed (`docs/team.md` → *Sync between paired machines*).
+- Tests: `tests/server/peers/compression.test.ts`, `tests/server/peers/list-refresh.test.ts`, `tests/server/team/access.test.ts`, `tests/server/team/team.test.ts`.
+
 ## A peer's schedules and loops (D52)
 
 Developer request and rulings, 2026-09-29 (`docs/decisions.md` → D52). Code: `src/core/peer-wire.ts` (`peerSchedule`, `peerTerminalLoop`, the answer kinds `schedule`, `schedules`, `terminal-loops`), `src/server/peers/service.ts` (`remoteSchedules`, `remoteTerminalLoops`, `refreshList`), `src/server/api/machines.ts` (forwarding `POST /api/schedules`), `src/server/loops/terminal.ts` + `src/core/derive/terminal-loops.ts` (terminal loops), `src/web/views/ScheduleTable.tsx`, `LoopCards.tsx`, `src/web/modals/NewSessionModal.tsx`.

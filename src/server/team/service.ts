@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { effectiveSessionStatus } from '../../core/derive/turn-status.ts';
 import type { InboxItem, OwnedLoop, Session, SessionModelInput, SessionTodo } from '../../core/api.ts';
 import { type BackgroundWait, backgroundWait } from '../../core/derive/background.ts';
@@ -72,7 +72,7 @@ import {
 } from '../../core/team.ts';
 import { TEAM_TEMPLATES, isTemplateCharter, templateById } from '../../core/team-templates.ts';
 import { dayStart, overBudget, pointsUsedSince, shareOfDaily } from '../../core/team-budget.ts';
-import { type TeamSnapshot, type TeamSyncMessage, TEAM_SYNC_PATH, TEAM_SYNC_VERSION, keepOrder, newActivity, newerRecords, readTeamSyncMessage } from '../../core/team-sync.ts';
+import { type TeamSnapshot, type TeamSyncMessage, type TeamSyncProbe, TEAM_SYNC_PATH, TEAM_SYNC_VERSION, keepOrder, newActivity, newerRecords, readTeamSyncMessage, readTeamSyncProbe } from '../../core/team-sync.ts';
 import type { Store } from '../db/store.ts';
 import type { HubBus } from '../hub/bus.ts';
 import { listInbox } from '../inbox/wire.ts';
@@ -115,6 +115,11 @@ export class TeamError extends Error {
     this.code = code;
     this.body = body;
   }
+}
+
+/** D203: names a snapshot's content. */
+function snapshotHash(snapshot: unknown): string {
+  return createHash('sha256').update(JSON.stringify(snapshot)).digest('base64url');
 }
 
 /** The parts of the peer service Team uses. */
@@ -391,14 +396,30 @@ export class TeamService {
     }
     this.#offBus ??= this.#o.bus.subscribe((message) => {
       if (message.name === 'todosChanged') void this.#todosChanged(message.payload.sessionId).catch((error: unknown) => this.#error(error));
-      else if (message.name === 'machineState' && message.payload.state === 'online' && !message.payload.removed) this.#syncSoon();
+      else if (message.name === 'machineState') this.#machineState(message.payload);
       else if (message.name === 'sessionUpdated') this.#memberSessionUpdated(message.payload);
       else if (message.name === 'inboxChanged') this.#inboxChanged();
     });
     this.#syncSoon();
   }
 
+  /** The paired machines last said to be online. */
+  readonly #online = new Set<string>();
+
+  /** A machine that comes online is synced with; its later status updates (CPU and memory, every few seconds) are not a reason to. */
+  #machineState(machine: { readonly id: string; readonly state: string; readonly removed?: boolean }): void {
+    if (machine.state !== 'online' || machine.removed) {
+      this.#online.delete(machine.id);
+      // Paired again or updated meanwhile, it may hold other records: the next exchange is whole.
+      if (machine.removed) this.#snapshotOf.delete(machine.id);
+    } else if (!this.#online.has(machine.id)) {
+      this.#online.add(machine.id);
+      this.#syncSoon();
+    }
+  }
+
   #stop(): void {
+    this.#online.clear();
     clearInterval(this.#tick);
     clearInterval(this.#sync);
     clearTimeout(this.#soon);
@@ -627,7 +648,7 @@ export class TeamService {
     const session = this.#o.peers.remoteSessions().find((s) => s.id === ref) as (Session & { readonly title?: string | null; readonly unreachable?: boolean }) | undefined;
     const reachable = machine?.online === true;
     // D137 follow-up 2026-10-26: its archived list (last known, also while it is unreachable); an open session wins.
-    const archived = !session && this.#o.peers.remoteArchived().some((s) => s.id === ref && memberSessionArchived(s));
+    const archived = !session && this.#o.peers.remoteArchived({ refresh: false }).some((s) => s.id === ref && memberSessionArchived(s));
     return {
       reachable,
       archived,
@@ -651,7 +672,7 @@ export class TeamService {
     }
     const ref = remoteId(member.machineId, member.sessionId);
     if (this.#o.peers.remoteSessions().some((session) => session.id === ref)) return false;
-    return this.#o.peers.remoteArchived().some((session) => session.id === ref && memberSessionArchived(session));
+    return this.#o.peers.remoteArchived({ refresh: false }).some((session) => session.id === ref && memberSessionArchived(session));
   }
 
   async #toMember(member: TeamMemberRecord, machines: Map<string, { readonly name: string; readonly online: boolean }>): Promise<TeamMember> {
@@ -2199,6 +2220,15 @@ export class TeamService {
     return { v: TEAM_SYNC_VERSION, machine: self, snapshot };
   }
 
+  /** D203: the hash of the snapshot each paired machine last gave (as it sent it): what a probe compares. */
+  readonly #snapshotOf = new Map<string, string>();
+
+  /** D203 · a paired machine asks whether anything is new since the last exchange, here or there. */
+  async unchanged(body: unknown): Promise<boolean> {
+    const probe = readTeamSyncProbe(body);
+    return probe !== null && this.#snapshotOf.get(probe.machine.id) === probe.probe.mine && snapshotHash((await this.message()).snapshot) === probe.probe.yours;
+  }
+
   /** A paired machine's records: merged, last writer wins per record; activity is a union. `false` when the body is not a message. */
   async receive(body: unknown): Promise<boolean> {
     const message = readTeamSyncMessage(body);
@@ -2244,6 +2274,7 @@ export class TeamService {
       return { any: teams.length + members.length + handoffs.length + requests.length + activity.length + access.length > 0, members, access, models, reowned };
     });
     this.#syncedWith.add(message.machine.id);
+    this.#snapshotOf.set(message.machine.id, snapshotHash((body as TeamSyncMessage).snapshot));
     if (changed.any) {
       this.#refreshRoles();
       this.#publish(['teams', 'members', 'handoffs', 'requests', 'activity']);
@@ -2299,9 +2330,16 @@ export class TeamService {
     const online = (await this.#o.peers.machines()).filter((machine) => machine.state === 'online');
     if (online.length === 0) return;
     const message = await this.message();
+    const mine = snapshotHash(message.snapshot);
     await Promise.all(
       online.map(async (machine) => {
-        const answer = await this.#o.peers.ask(machine.id, 'POST', TEAM_SYNC_PATH, message, { timeoutMs: 10_000 });
+        const last = this.#snapshotOf.get(machine.id);
+        if (last !== undefined) {
+          const probe: TeamSyncProbe = { v: TEAM_SYNC_VERSION, machine: message.machine, probe: { mine, yours: last } };
+          const same = await this.#o.peers.ask(machine.id, 'POST', TEAM_SYNC_PATH, probe, { timeoutMs: 10_000 });
+          if (same.status === 200 && (same.body as { same?: unknown } | null)?.same === true) return;
+        }
+        const answer = await this.#o.peers.ask(machine.id, 'POST', TEAM_SYNC_PATH, message, { timeoutMs: 30_000 });
         // An older Switchboard (403: not on its allow-list) or Team off there (404): nothing to merge.
         if (answer.status === null || answer.status < 200 || answer.status >= 300) {
           this.#syncedWith.delete(machine.id);

@@ -134,8 +134,9 @@ export class SharedAccounts implements SharedAccountsSource {
           this.#entries.delete(machine.id);
           this.#online.delete(machine.id);
         } else if (machine.state === 'online') {
+          // Its status updates (CPU and memory, every few seconds) say online too.
+          if (!this.#online.has(machine.id)) this.soon();
           this.#online.add(machine.id);
-          this.soon();
         } else {
           this.#online.delete(machine.id);
         }

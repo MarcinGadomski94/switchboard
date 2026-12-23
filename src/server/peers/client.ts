@@ -37,6 +37,8 @@ const RECENT_FAILURES = 5;
 export interface PeerAnswer {
   readonly status: number;
   readonly body: unknown;
+  /** D203: names this answer's content; sent back (`options.etag`), an unchanged one is answered 304 without a body. */
+  readonly etag?: string | null;
 }
 
 /** D57: a peer's answer as bytes (an attachment), with the headers that describe it. */
@@ -646,11 +648,11 @@ export class PeerConnection {
    * One request to the peer (`path` under `/peer/v1`). Throws {@link PeerUnreachableError}
    * when there is no address or the peer cannot be reached in time.
    */
-  async request(method: string, path: string, body?: unknown, options: { readonly timeoutMs?: number } = {}): Promise<PeerAnswer> {
+  async request(method: string, path: string, body?: unknown, options: { readonly timeoutMs?: number; readonly etag?: string | undefined } = {}): Promise<PeerAnswer> {
     const target = await this.#options.target();
     if (!target) throw new PeerUnreachableError('the machine is not paired');
     if (!target.address) throw new PeerUnreachableError('the machine has not told an address (its peer listener is off)');
-    return this.#call(target, method, path, body, { timeoutMs: options.timeoutMs ?? PEER_REQUEST_TIMEOUT_MS });
+    return this.#call(target, method, path, body, { timeoutMs: options.timeoutMs ?? PEER_REQUEST_TIMEOUT_MS, etag: options.etag });
   }
 
   /**
@@ -717,17 +719,19 @@ export class PeerConnection {
     method: string,
     path: string,
     body?: unknown,
-    options: { readonly signal?: AbortSignal; readonly timeoutMs?: number } = {},
+    options: { readonly signal?: AbortSignal; readonly timeoutMs?: number; readonly etag?: string | undefined } = {},
   ): Promise<PeerAnswer> {
     const signals = [AbortSignal.timeout(options.timeoutMs ?? PEER_REQUEST_TIMEOUT_MS)];
     if (options.signal) signals.push(options.signal);
     let response: Response;
+    let text: string;
     try {
       response = await this.#fetch(`http://${target.address}${path}`, {
         method,
         headers: {
           authorization: `Bearer ${target.token}`,
           accept: 'application/json',
+          ...(options.etag ? { 'if-none-match': options.etag } : {}),
           ...(body === undefined ? {} : { 'content-type': 'application/json' }),
           // D165: the profile this computer's request works in: the paired computer creates and scopes in it too.
           ...profileHeader(),
@@ -735,10 +739,11 @@ export class PeerConnection {
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         signal: AbortSignal.any(signals),
       });
+      // Inside the try: a slow link can run into the time limit while the answer arrives too.
+      text = await response.text();
     } catch (error) {
       throw new PeerUnreachableError(`${target.address} could not be reached: ${describe(error)}`, { cause: error });
     }
-    const text = await response.text();
     let parsed: unknown = null;
     if (text) {
       try {
@@ -747,7 +752,7 @@ export class PeerConnection {
         parsed = text;
       }
     }
-    return { status: response.status, body: parsed };
+    return { status: response.status, body: parsed, etag: response.headers.get('etag') };
   }
 }
 
