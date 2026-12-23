@@ -659,8 +659,9 @@ function StatusRow({
             ·
           </span>
           <span className="v2-ag-spart" data-tone={mem.tone} data-testid="v2-agent-memory" data-tour="v2-agent-memory" title={mem.title} tabIndex={0}>
-            <Icon name={memory.running ? 'refresh' : 'cpu'} size="s" />
-            {memory.running ? null : (
+            {memory.running ? (
+              <Icon name="refresh" size="s" />
+            ) : (
               <span className="v2-ag-meter v2-ag-status-meter" data-full={mem.tone === 'amber' ? 'true' : undefined} aria-hidden="true">
                 <b style={{ width: `${memory.pct ?? 0}%` }} />
               </span>

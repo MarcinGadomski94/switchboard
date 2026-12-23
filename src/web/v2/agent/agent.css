@@ -1055,10 +1055,12 @@
 }
 
 /* The one status row: live line · tasks · memory · queue, then Stop / Resume. */
+/* D204: the live line shrinks to 120 px, then the row takes a second line: nothing is cut off or overlaps. */
 .sb2 .v2-ag-status {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 2px 6px;
   min-height: 32px;
   min-width: 0;
   font-size: var(--v2-fs-sm);
@@ -1075,7 +1077,8 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
-  flex: 0 1 auto;
+  max-width: max-content;
+  flex: 1000 1 120px;
   color: var(--v2-grey);
   font-weight: 600;
 }
