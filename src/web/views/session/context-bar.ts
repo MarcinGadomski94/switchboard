@@ -31,13 +31,14 @@ function grouped(n: number): string {
 /** What the bar shows for `context`. */
 export function contextBarView(context: SessionContext): ContextBarView {
   const known = context.tokens !== null && context.percent !== null;
-  const text = known ? `Context ${context.percent}% · ${formatTokens(context.tokens ?? 0)} / ${formatTokens(context.window)}` : CONTEXT_UNKNOWN_TEXT;
+  const text = known ? `Context ${context.percent}% · ${formatTokens(context.tokens ?? 0)} / ${formatTokens(context.scale ?? context.window)}` : CONTEXT_UNKNOWN_TEXT;
   const at = context.compaction ? formatClockTime(context.compaction.at) : '';
   const compacted = context.compactedRecently && context.compaction && at ? `compacted ${at}` : null;
   const windowLine = `Context window: ${grouped(context.window)} tokens${context.model ? ` · ${context.model}` : ''}`;
   const compactionLine = context.compaction && at
     ? `Last compacted: ${at}${context.compaction.trigger ? ` (${context.compaction.trigger})` : ''}`
     : 'Not compacted yet';
+  const scaleLine = context.scale !== undefined && context.scale < context.window ? `\nCompacts at the size set for this session: ${grouped(context.scale)} tokens` : '';
   const tick = context.autoCompactPercent ?? null;
   const autoLine = tick === null ? 'Auto-compact off' : `Auto-compact at ${Math.round(tick)}%`;
   return {
@@ -46,6 +47,6 @@ export function contextBarView(context: SessionContext): ContextBarView {
     text,
     compacted,
     tick,
-    tooltip: `${windowLine}\n${autoLine}\n${compactionLine}`,
+    tooltip: `${windowLine}${scaleLine}\n${autoLine}\n${compactionLine}`,
   };
 }

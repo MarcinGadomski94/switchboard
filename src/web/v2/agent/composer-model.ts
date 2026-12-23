@@ -8,6 +8,7 @@
  */
 import type { QueuedReason } from '../../../core/event-payload.ts';
 import type { ChatRow } from './chat-model.ts';
+import { formatTokens } from '../../activity/activity.ts';
 import { AGENT_WORDS } from '../glossary.ts';
 
 /** What the live line says and offers. */
@@ -143,8 +144,8 @@ export interface DockStatusInput {
   readonly live: LiveLine;
   /** This agent's tasks (`null` / total 0 = none). */
   readonly tasks: { readonly total: number; readonly done: number; readonly current: string | null } | null;
-  /** Working memory: its percentage (`null` = unknown), the clean-slate offer, a continuation's step. */
-  readonly memory: { readonly pct: number | null; readonly offer: boolean; readonly running: string | null } | null;
+  /** Working memory: its percentage (`null` = not measured yet) of `scale` tokens (the size it is configured to compact at), the clean-slate offer, a continuation's step. */
+  readonly memory: { readonly pct: number | null; readonly scale: number; readonly offer: boolean; readonly running: string | null } | null;
   readonly queued: number;
   readonly paused: number;
 }
@@ -166,9 +167,6 @@ export interface DockStatus {
   readonly offer: boolean;
 }
 
-/** Working memory shows in the row from this percentage (the strip's old threshold). */
-export const MEMORY_SHOWN_FROM = 50;
-
 function liveTone(kind: LiveKind): DockStatusPart['tone'] {
   if (kind === 'working' || kind === 'background') return 'blue';
   if (kind === 'needs' || kind === 'held' || kind === 'reconnecting') return 'amber';
@@ -189,8 +187,9 @@ export function dockStatus(input: DockStatusInput): DockStatus {
   }
   const memory = input.memory;
   if (memory?.running) parts.push({ id: 'memory', text: memory.running, title: memory.running, tone: 'blue' });
-  else if (memory && memory.pct !== null && (memory.offer || memory.pct >= MEMORY_SHOWN_FROM)) {
-    parts.push({ id: 'memory', text: `Memory ${memory.pct}%`, title: memory.offer ? AGENT_WORDS.memoryFullBanner(memory.pct) : `${AGENT_WORDS.workingMemory} · ${AGENT_WORDS.memoryUsed(memory.pct)}`, tone: memory.offer || memory.pct >= 80 ? 'amber' : 'grey' });
+  else if (memory && memory.pct === null) parts.push({ id: 'memory', text: 'Memory —', title: `${AGENT_WORDS.workingMemory} · ${AGENT_WORDS.memoryUnknown}`, tone: 'grey' });
+  else if (memory && memory.pct !== null) {
+    parts.push({ id: 'memory', text: `Memory ${memory.pct}% of ${formatTokens(memory.scale)}`, title: memory.offer ? AGENT_WORDS.memoryFullBanner(memory.pct) : `${AGENT_WORDS.workingMemory} · ${AGENT_WORDS.memoryUsed(memory.pct, memory.scale)}`, tone: memory.offer || memory.pct >= 80 ? 'amber' : 'grey' });
   }
   const waiting = input.queued + input.paused;
   if (waiting > 0) {

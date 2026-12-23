@@ -144,7 +144,7 @@ describe('contextWindow (the window follows the model)', () => {
       { ...opus, windows: { 'claude-opus-4-7': 200_000, 'claude-sonnet-4-6': 1_000_000 } },
       { kind: 'usage', model: 'claude-sonnet-4-6', usage: usage(3, 100_000, 100_000), at: T1 },
     );
-    expect(resolveContext(switched, 'sonnet')).toMatchObject({ model: 'claude-sonnet-4-6', window: 1_000_000, percent: 20, band: 'ok' });
+    expect(resolveContext(switched, 'sonnet')).toMatchObject({ model: 'claude-sonnet-4-6', window: 1_000_000, scale: 400_000, percent: 50, band: 'ok' });
   });
 });
 
@@ -175,6 +175,7 @@ describe('percent and band', () => {
       window: 1_000_000,
       windowSource: 'reported',
       model: 'claude-opus-4-7',
+      scale: 1_000_000,
       percent: 82,
       band: 'high',
       updatedAt: T0,
@@ -262,6 +263,30 @@ describe('auto-compact threshold (ruling D49-autocompact-mark; CLI 2.1.284 kK + 
     expect(cfg({}, [{ env: { CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: '70' } }]).pctOverride).toBe(70);
     expect(cfg({})).toEqual(DEFAULT_AUTO_COMPACT);
     expect([parseAutoCompactWindow('auto'), parseAutoCompactWindow('600'), parseAutoCompactWindow('1.5m'), parseAutoCompactWindow('250000')]).toEqual([null, 600_000, 1_500_000, 250_000]);
+  });
+
+  it('D204 · the percentage is of the size the session is configured to compact at', () => {
+    const at = (tokens: number, config: Partial<typeof DEFAULT_AUTO_COMPACT> = {}, version: string | null = '2.1.354') =>
+      resolveContext(feed(EMPTY_CONTEXT, { kind: 'usage', model: 'claude-opus-5-6', usage: usage(0, 0, tokens), at: T0 }, { kind: 'result', modelUsage: { 'claude-opus-5-6': { contextWindow: 1_000_000, maxOutputTokens: 128_000 } } }, { kind: 'config', autoCompact: { ...DEFAULT_AUTO_COMPACT, ...config } }), 'opus', version);
+    // Claude Code's default: 400K, compacting near 367K; the model's window stays what it is.
+    expect(at(180_000)).toMatchObject({ window: 1_000_000, scale: 400_000, percent: 45, autoCompactTokens: 367_000 });
+    // Before it had that default, with auto-compact off or the percentage override, and when it compacts later: the window.
+    expect(at(180_000, {}, '2.1.319').scale).toBe(1_000_000);
+    expect(at(180_000, { enabled: false }).scale).toBe(1_000_000);
+    expect(at(180_000, { pctOverride: 90 }).scale).toBe(1_000_000);
+    expect(at(734_000)).toMatchObject({ scale: 1_000_000, percent: 73 });
+    // The developer's own size, wherever it is set; never more than the window.
+    const set = (settings: unknown[], env: Record<string, string> = {}) => at(180_000, autoCompactConfig(env, settings)).scale;
+    const perModel = { autoCompactWindow: 200_000, modelSettings: { 'claude-opus-5-6': { autoCompactWindow: 600_000 }, 'claude-sonnet-5-6': { autoCompactWindow: 300_000 } } };
+    expect(set([{ autoCompactWindow: 200_000 }])).toBe(200_000);
+    expect(set([perModel])).toBe(600_000);
+    expect(set([perModel, { autoCompactWindow: '500k' }])).toBe(500_000);
+    expect(set([{ autoCompactWindow: 200_000, modelSettings: { 'claude-opus-5-6': { autoCompactWindow: 'auto' } } }])).toBe(400_000);
+    expect(set([perModel], { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '250k' })).toBe(250_000);
+    expect(set([{ autoCompactWindow: 3_000_000 }])).toBe(1_000_000);
+    // Stored and read back.
+    const state = reduceContext(EMPTY_CONTEXT, { kind: 'config', autoCompact: autoCompactConfig({}, [perModel]) });
+    expect(readContextState(JSON.parse(JSON.stringify(state)))).toEqual(state);
   });
 
   it('resolveContext: the tick follows the reported maxOutputTokens, the window and the stored config', () => {

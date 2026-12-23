@@ -27,6 +27,12 @@ describe('contextBarView', () => {
     expect(contextBarView(context(47_780))).toMatchObject({ text: 'Context 24% · 47k / 200k', band: 'ok' });
   });
 
+  it('D204 · the size the session compacts at is the scale, and the tooltip says so', () => {
+    const view = contextBarView(context(180_000, 1_000_000, { scale: 400_000, percent: 45 }));
+    expect(view.text).toBe('Context 45% · 180k / 400k');
+    expect(view.tooltip).toContain('Context window: 1,000,000 tokens · claude-opus-4-7\nCompacts at the size set for this session: 400,000 tokens');
+  });
+
   it('unknown: an empty neutral bar, "Context —"', () => {
     expect(contextBarView(context(null))).toMatchObject({ text: CONTEXT_UNKNOWN_TEXT, band: 'unknown', fill: 0 });
     expect(CONTEXT_UNKNOWN_TEXT).toBe('Context —');

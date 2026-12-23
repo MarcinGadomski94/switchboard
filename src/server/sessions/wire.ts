@@ -352,11 +352,11 @@ async function sessionLink(store: Store, id: string | null): Promise<SessionLink
  * (`remoteAvailable` is `null`, as for {@link toSessionModel}) and nothing is
  * stored, i.e. the demo seed, whose composer shows no bar.
  */
-export function toSessionContext(record: Pick<SessionRecord, 'remoteAvailable' | 'context' | 'model'>): SessionContext | null {
+export function toSessionContext(record: Pick<SessionRecord, 'remoteAvailable' | 'context' | 'model' | 'cliVersion'>): SessionContext | null {
   if (record.remoteAvailable === null && record.context === null) return null;
   const state = readContextState(record.context);
   learnWindows(state.windows);
-  return resolveContext(state, record.model);
+  return resolveContext(state, record.model, record.cliVersion);
 }
 
 /**

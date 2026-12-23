@@ -658,8 +658,13 @@ function StatusRow({
           <span className="v2-ag-sep" aria-hidden="true">
             ·
           </span>
-          <span className="v2-ag-spart" data-tone={mem.tone} data-testid="v2-agent-memory" title={mem.title} tabIndex={0}>
+          <span className="v2-ag-spart" data-tone={mem.tone} data-testid="v2-agent-memory" data-tour="v2-agent-memory" title={mem.title} tabIndex={0}>
             <Icon name={memory.running ? 'refresh' : 'cpu'} size="s" />
+            {memory.running ? null : (
+              <span className="v2-ag-meter v2-ag-status-meter" data-full={mem.tone === 'amber' ? 'true' : undefined} aria-hidden="true">
+                <b style={{ width: `${memory.pct ?? 0}%` }} />
+              </span>
+            )}
             {mem.text}
           </span>
         </>
@@ -763,9 +768,11 @@ function useFreshSettings(): { readonly enabled: boolean; readonly pct: number }
 
 /** Working memory as the status row shows it, and what its offer does. */
 export interface MemoryState {
-  /** Something to show (from 50 %, the offer, or a continuation running). */
+  /** The agent has a working memory (D204: shown always, not from 50 %). */
   readonly shown: boolean;
   readonly pct: number | null;
+  /** What `pct` is a share of: the size the session is configured to compact at, in tokens. */
+  readonly scale: number;
   readonly offer: boolean;
   readonly running: string | null;
   readonly busy: boolean;
@@ -775,7 +782,7 @@ export interface MemoryState {
 }
 
 /**
- * D49 / D83 · working memory for the status row: its percentage from 50 %; past
+ * D49 / D83 · working memory for the status row: its percentage and scale; past
  * the offer's threshold (between replies) the clean-slate offer with Not now;
  * while a continuation runs, which step.
  */
@@ -817,6 +824,6 @@ export function useMemoryState(data: AgentData): MemoryState {
     setSnoozedAt(pct);
     saveSnooze(browserStorage(), sessionId, pct ?? 0);
   };
-  const shown = session !== null && context !== null && !data.conversation && (running !== null || offer || (pct !== null && pct >= 50));
-  return { shown, pct, offer, running, busy, error, clean, snooze };
+  const shown = session !== null && context !== null && !data.conversation;
+  return { shown, pct, scale: context?.scale ?? context?.window ?? 0, offer, running, busy, error, clean, snooze };
 }

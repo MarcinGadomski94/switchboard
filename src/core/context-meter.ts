@@ -23,11 +23,16 @@
  * `parent_tool_use_id` on stdout or `isSidechain: true` in the transcript, and
  * `<synthetic>` filler lines never change the reading.
  *
+ * D204: the percentage is a share of {@link ResolvedContext.scale}, the size the session is configured to compact at
+ * (`/autocompact`, its settings or environment; else Claude Code's own default), not of the model's whole window.
+ *
  * The state ({@link ContextState}) is stored as JSON on the session
  * (`sessions.context`, migration 0015) and resolved per read against the
  * session's model choice ({@link resolveContext}), so the window follows D31 /
  * D42 model changes.
  */
+
+import { isNewerRelease } from './semver.ts';
 
 /** The window of a model without a reported one and without `[1m]` (the CLI's `J$e`). */
 export const DEFAULT_CONTEXT_WINDOW = 200_000;
@@ -69,13 +74,17 @@ export interface ContextState {
  * - `enabled`: the `autoCompactEnabled` setting (default on), off when `DISABLE_COMPACT` or `DISABLE_AUTO_COMPACT` is set;
  * - `pctOverride`: `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` (a percentage, 0 < p ≤ 100) or `null`;
  * - `windowOverride`: `CLAUDE_CODE_AUTO_COMPACT_WINDOW` in tokens (`auto` / unset = `null`);
- * - `maxOutputOverride`: `CLAUDE_CODE_MAX_OUTPUT_TOKENS` or `null`.
+ * - `maxOutputOverride`: `CLAUDE_CODE_MAX_OUTPUT_TOKENS` or `null`;
+ * - `windowSetting`, `modelWindows` (D204): the `autoCompactWindow` setting for every model, and per model
+ *   (`modelSettings.<model>.autoCompactWindow`, where `/autocompact` saves it); `null` = `auto`. Absent in states stored before.
  */
 export interface AutoCompactConfig {
   readonly enabled: boolean;
   readonly pctOverride: number | null;
   readonly windowOverride: number | null;
   readonly maxOutputOverride: number | null;
+  readonly windowSetting?: number | null;
+  readonly modelWindows?: Readonly<Record<string, number | null>>;
 }
 
 /** The CLI's defaults: auto-compact on, no overrides. */
@@ -84,6 +93,16 @@ export const DEFAULT_AUTO_COMPACT: AutoCompactConfig = { enabled: true, pctOverr
 export const AUTO_COMPACT_OUTPUT_RESERVE = 20_000;
 /** The CLI's buffer below the effective window (`_Q`: `effective - 13 000`). */
 export const AUTO_COMPACT_BUFFER = 13_000;
+
+/** D204: Claude Code's `auto` window on models with a 1M window: it compacts near 400K "to lower the cost of long sessions". */
+export const AUTO_COMPACT_AUTO_WINDOW = 400_000;
+/** The first Claude Code with it. */
+const AUTO_WINDOW_SINCE = '2.1.334';
+
+/** An `autoCompactWindow` setting: a number or text like `400k`; `null` = `auto`; `undefined` = not set. */
+function windowSettingOf(value: unknown): number | null | undefined {
+  return typeof value === 'string' || typeof value === 'number' ? parseAutoCompactWindow(String(value)) : undefined;
+}
 
 /** An env value the CLI reads as true (`DISABLE_COMPACT=1`, `true`, `yes`, `on`). */
 function envTrue(value: string | undefined): boolean {
@@ -113,9 +132,21 @@ export function parseAutoCompactWindow(value: string | undefined): number | null
 export function autoCompactConfig(env: Readonly<Record<string, string | undefined>>, settings: readonly unknown[] = []): AutoCompactConfig {
   let enabledSetting = true;
   const merged: Record<string, string | undefined> = { ...env };
+  let windowSetting: number | null = null;
+  let modelWindows: Record<string, number | null> = {};
   for (const file of settings) {
     if (!isRecord(file)) continue;
     if (typeof file['autoCompactEnabled'] === 'boolean') enabledSetting = file['autoCompactEnabled'];
+    // A later file's window for every model wins over an earlier file's per-model one; within one file the model's wins.
+    const every = windowSettingOf(file['autoCompactWindow']);
+    if (every !== undefined) {
+      windowSetting = every;
+      modelWindows = {};
+    }
+    for (const [model, entry] of Object.entries(isRecord(file['modelSettings']) ? file['modelSettings'] : {})) {
+      const own = isRecord(entry) ? windowSettingOf(entry['autoCompactWindow']) : undefined;
+      if (own !== undefined) modelWindows[model] = own;
+    }
     if (isRecord(file['env'])) for (const [key, value] of Object.entries(file['env'])) if (typeof value === 'string' || typeof value === 'number') merged[key] = String(value);
   }
   const pct = merged['CLAUDE_AUTOCOMPACT_PCT_OVERRIDE'] === undefined ? Number.NaN : Number.parseFloat(merged['CLAUDE_AUTOCOMPACT_PCT_OVERRIDE']);
@@ -125,6 +156,8 @@ export function autoCompactConfig(env: Readonly<Record<string, string | undefine
     pctOverride: pct > 0 && pct <= 100 ? pct : null,
     windowOverride: parseAutoCompactWindow(merged['CLAUDE_CODE_AUTO_COMPACT_WINDOW']),
     maxOutputOverride: Number.isFinite(maxOut) && maxOut > 0 ? maxOut : null,
+    ...(windowSetting !== null ? { windowSetting } : {}),
+    ...(Object.keys(modelWindows).length > 0 ? { modelWindows } : {}),
   };
 }
 
@@ -364,7 +397,12 @@ export interface ResolvedContext {
   readonly windowSource: ContextWindowSource;
   /** The model of the reading (`null` before one). */
   readonly model: string | null;
-  /** `round(tokens / window × 100)` clamped 0–100; `null` without a reading. */
+  /**
+   * D204: the size the session is configured to compact at, in tokens: what {@link percent} is a share of.
+   * The whole {@link window} when auto-compact is off. Absent from a computer before 2.5.39 (its percent is of the window).
+   */
+  readonly scale?: number;
+  /** `round(tokens / scale × 100)` clamped 0–100; `null` without a reading. */
   readonly percent: number | null;
   readonly band: ContextBand;
   /** When the reading last changed (ISO), `null` before one. */
@@ -378,25 +416,44 @@ export interface ResolvedContext {
    * count the bar shows ({@link autoCompactThreshold}); `null` when auto-compact is off.
    */
   readonly autoCompactTokens: number | null;
-  /** The same as a percentage of {@link window} (one decimal), where the bar's tick sits; `null` when off. */
+  /** The same as a percentage of {@link scale} (one decimal), where the bar's tick sits; `null` when off. */
   readonly autoCompactPercent: number | null;
 }
 
-/** The stored state resolved against the session's model choice (the window follows it). */
-export function resolveContext(state: ContextState, choice: string | null): ResolvedContext {
+/**
+ * D204 · the size the session is configured to compact at: `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, else the setting of the
+ * reading's model, else the one for every model, else Claude Code's `auto` (400K on a 1M window since 2.1.334; the
+ * whole window with `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`). Never more than the window. On `auto` the CLI sometimes
+ * compacts later: a context that is already larger is measured against the window.
+ */
+export function contextScale(state: ContextState, window: number, cliVersion: string | null = null): number {
+  const config = state.autoCompact ?? DEFAULT_AUTO_COMPACT;
+  if (!config.enabled) return window;
+  const base = stripOneM(state.model ?? state.initModel ?? '');
+  const own = Object.entries(config.modelWindows ?? {}).find(([key]) => stripOneM(key) === base || base.startsWith(`${stripOneM(key)}-20`))?.[1];
+  const configured = config.windowOverride ?? (own !== undefined ? own : (config.windowSetting ?? null));
+  if (configured !== null) return Math.min(configured, window);
+  const auto = window >= ONE_M_CONTEXT_WINDOW && config.pctOverride === null && (cliVersion === null || !isNewerRelease(AUTO_WINDOW_SINCE, cliVersion));
+  return auto && (state.tokens ?? 0) <= AUTO_COMPACT_AUTO_WINDOW ? AUTO_COMPACT_AUTO_WINDOW : window;
+}
+
+/** The stored state resolved against the session's model choice (the window follows it) and the Claude Code it runs on. */
+export function resolveContext(state: ContextState, choice: string | null, cliVersion: string | null = null): ResolvedContext {
   const { window, source } = contextWindow(state, choice);
-  const percent = state.tokens === null ? null : contextPercent(state.tokens, window);
+  const scale = contextScale(state, window, cliVersion);
+  const percent = state.tokens === null ? null : contextPercent(state.tokens, scale);
   return {
     tokens: state.tokens,
     window,
     windowSource: source,
     model: state.model,
+    scale,
     percent,
     band: contextBand(percent),
     updatedAt: state.updatedAt,
     compaction: state.compaction,
     compactedRecently: state.compactedRecently,
-    ...autoCompactOf(state, window),
+    ...autoCompactOf(state, scale),
   };
 }
 
@@ -409,9 +466,9 @@ function maxOutputOf(state: ContextState, model: string | null): number | null {
   return key !== undefined ? (outputs[key] ?? null) : null;
 }
 
-function autoCompactOf(state: ContextState, window: number): { autoCompactTokens: number | null; autoCompactPercent: number | null } {
-  const tokens = autoCompactThreshold(window, maxOutputOf(state, state.model), state.autoCompact ?? DEFAULT_AUTO_COMPACT);
-  return { autoCompactTokens: tokens, autoCompactPercent: tokens === null ? null : Math.round((tokens / window) * 1000) / 10 };
+function autoCompactOf(state: ContextState, scale: number): { autoCompactTokens: number | null; autoCompactPercent: number | null } {
+  const tokens = autoCompactThreshold(scale, maxOutputOf(state, state.model), state.autoCompact ?? DEFAULT_AUTO_COMPACT);
+  return { autoCompactTokens: tokens, autoCompactPercent: tokens === null ? null : Math.round((tokens / scale) * 1000) / 10 };
 }
 
 function storedWindows(value: unknown): Record<string, number> {
@@ -452,7 +509,16 @@ export function readContextState(value: unknown): ContextState {
 
 function readAutoCompact(value: Record<string, unknown>): AutoCompactConfig {
   const n = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null);
-  return { enabled: value['enabled'] !== false, pctOverride: n(value['pctOverride']), windowOverride: n(value['windowOverride']), maxOutputOverride: n(value['maxOutputOverride']) };
+  const models = isRecord(value['modelWindows']) ? Object.entries(value['modelWindows']).map(([model, window]) => [model, n(window)] as const) : [];
+  const setting = n(value['windowSetting']);
+  return {
+    enabled: value['enabled'] !== false,
+    pctOverride: n(value['pctOverride']),
+    windowOverride: n(value['windowOverride']),
+    maxOutputOverride: n(value['maxOutputOverride']),
+    ...(setting !== null ? { windowSetting: setting } : {}),
+    ...(models.length > 0 ? { modelWindows: Object.fromEntries(models) } : {}),
+  };
 }
 
 /**

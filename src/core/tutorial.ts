@@ -231,6 +231,7 @@ const V2_5_31 = '2.5.31';
 const V2_5_34 = '2.5.34';
 const V2_5_35 = '2.5.35';
 const V2_5_37 = '2.5.37';
+const V2_5_39 = '2.5.39';
 
 /** Team (D100): the steps on the Team page say this when it is not on screen (D132: Team is always on, so they point to its sidebar icon). */
 const TEAM_OPEN = 'Open Team in the sidebar (the ⚑ icon) to see this. ';
@@ -2695,6 +2696,24 @@ export const WHATS_NEW: readonly WhatsNewFeature[] = [
         todo: ['Ask an agent which other agents are running and what they are working on.'],
         anchors: ['v2-nav-agents', 'v2-tab-agents'],
         missing: 'Open Agents, then any agent, and ask it.',
+      },
+    ],
+  },
+  // D204: working memory always shown, on the size the session compacts at (docs/chat.md → Context bar).
+  {
+    id: 'memory-scale',
+    decision: 'D204',
+    version: V2_5_39,
+    title: 'Working memory, always in view',
+    ui: 'v2',
+    steps: [
+      {
+        id: 'bar',
+        title: 'How full its memory is, and of what',
+        what: 'The row above the message box always shows how full the agent’s working memory is, and the size it is measured against, such as “45% of 400k”. That is the size this agent is set to summarize its conversation at: Claude Code’s own default is 400k; /autocompact in a terminal changes it. At 100% it summarizes.',
+        todo: ['Open an agent and find Memory above the message box.'],
+        anchors: ['v2-agent-memory', 'v2-tab-agents'],
+        missing: 'Open an agent: it is in the row above the message box.',
       },
     ],
   },

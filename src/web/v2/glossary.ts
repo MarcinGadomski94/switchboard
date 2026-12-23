@@ -4,6 +4,7 @@ import type { PlanItemState } from '../../core/plans.ts';
 import type { TeamMemberStatus } from '../../core/team.ts';
 import type { MachineState } from '../../core/peers.ts';
 import { remoteAgentsText, remoteConfirmText, remoteConfirmTitle } from '../../core/updates.ts';
+import { formatTokens } from '../activity/activity.ts';
 import { CONTINUE_ANYWAY, CONTINUE_IN_SWITCHBOARD } from '../views/history-move.ts';
 
 /**
@@ -2377,7 +2378,7 @@ export const AGENT_WORDS = {
   readOnly: 'Read-only: this conversation was continued as an agent.',
   // Working memory and tasks above the composer.
   workingMemory: 'Working memory',
-  memoryUsed: (pct: number): string => `${pct}% used`,
+  memoryUsed: (pct: number, scale: number): string => `${pct}% of ${formatTokens(scale)} used`,
   memoryUnknown: 'not measured yet',
   plentyLeft: 'Plenty left',
   almostFull: 'Almost full',

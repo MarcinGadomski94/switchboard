@@ -1797,7 +1797,7 @@ export class SessionSupervisor {
     let created: SessionRecord | null = null;
     try {
       const current = await this.#get(sessionId);
-      const percent = options.percent ?? resolveContext(readContextState(current.context), current.model).percent;
+      const percent = options.percent ?? resolveContext(readContextState(current.context), current.model, current.cliVersion).percent;
       const asked = await this.#askHandover(sessionId, freshHandoverRequest(percent), options.handoverTimeoutMs ?? HANDOVER_TIMEOUT_MS);
       if (!('text' in asked)) throw new Error(asked.reason);
       state.step = 'starting';

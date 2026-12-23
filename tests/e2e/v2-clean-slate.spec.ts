@@ -86,7 +86,7 @@ test('the side panel: idle with a dev server left running → Continue with a cl
   await openWithHub(page, `${world.baseUrl}/agents/${encodeURIComponent(id)}`);
   const side = page.getByTestId('v2-agent-side');
   await openDetails(page, 'mem');
-  await expect(side.getByTestId('v2-agent-group-mem').locator('summary')).toContainText('85% used');
+  await expect(side.getByTestId('v2-agent-group-mem').locator('summary')).toContainText('85% of 200k used');
   const { button, why } = cleanSlate(side);
   await expect(button).toBeEnabled();
   await expect(why).toHaveCount(0);

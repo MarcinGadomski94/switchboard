@@ -162,7 +162,7 @@ export function SidePanel({
       {data.conversation ? null : <WorksInLine sessionId={data.sessionId} status={session.status === 'run' ? 'run' : `${session.status}:${session.lastActivityAt ?? ''}`} folded={folded} />}
       {data.conversation ? null : <NotesLine sessionId={data.sessionId} folderPath={session.folderPath} remote={Boolean(session.machine)} />}
       {data.conversation ? null : (
-        <Group id="mem" title={AGENT_WORDS.workingMemory} icon="cpu" summary={pct === null ? AGENT_WORDS.memoryUnknown : AGENT_WORDS.memoryUsed(Math.round(pct))} open={open.mem} onToggle={toggle}>
+        <Group id="mem" title={AGENT_WORDS.workingMemory} icon="cpu" summary={pct === null ? AGENT_WORDS.memoryUnknown : AGENT_WORDS.memoryUsed(Math.round(pct), session.context?.scale ?? session.context?.window ?? 0)} open={open.mem} onToggle={toggle}>
           <MemoryGroup data={data} />
         </Group>
       )}

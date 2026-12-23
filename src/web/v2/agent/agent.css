@@ -1223,6 +1223,11 @@
   overflow: hidden;
 }
 
+.sb2 .v2-ag-status-meter {
+  width: 48px;
+  height: 6px;
+}
+
 .sb2 .v2-ag-meter b {
   display: block;
   height: 100%;
