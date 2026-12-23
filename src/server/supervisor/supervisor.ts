@@ -2463,6 +2463,16 @@ export class SessionSupervisor {
   }
 
   /**
+   * `true` when Claude Code never wrote this session's conversation: no transcript, and no answer in its chat
+   * (a crew member started without a message, then restarted for its charter). `--resume` would fail every time;
+   * it starts as new with the same id. A session that has answers and lost its transcript still fails with the reason.
+   */
+  async #neverSpoke(session: SessionRecord): Promise<boolean> {
+    if (session.provider !== 'claude' || (await this.findTranscript(session.claudeSessionId)) !== null) return false;
+    return !(await this.#store.events.latest(session.id, 200)).some((event) => ['assistant', 'tool'].includes(String((event.payload as { readonly type?: unknown } | null)?.type)));
+  }
+
+  /**
    * Why moving a terminal conversation now might split it (D16): the Attach-here
    * check (M4.1) for an id no session has yet: its transcript changed less than 2
    * minutes ago, `claude agents --json` (run in `cwd`) lists it, or that list
@@ -3545,6 +3555,7 @@ export class SessionSupervisor {
     // D14: a session always runs in its own stored cwd (its folder or its repo worktree), never a global root.
     const cwd = session.cwd;
     if (!cwd) throw new SupervisorError('folder-missing', `the session ${session.name} has no working folder`);
+    if (start.kind === 'resume' && (await this.#neverSpoke(session))) start = { kind: 'new', claudeSessionId: start.claudeSessionId };
     // D193 review backstop: an Everyone agent never runs on an account bound to a profile (a resume, a restart, a respawn).
     if (session.userProfileId === EVERYONE_USER_PROFILE_ID && this.#accounts && !(await this.#accounts.usableBy(session.profileId, session.provider, EVERYONE_USER_PROFILE_ID))) {
       throw new SupervisorError('bound-elsewhere', `${session.title ?? session.name} is shared with every profile but its account belongs to one profile: switch it to an account bound to no profile first`);

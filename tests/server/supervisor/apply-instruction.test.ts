@@ -61,6 +61,31 @@ async function idleSession(w: SupervisorWorld, name: string) {
 }
 
 describe('D91 · apply the standing instruction to open sessions', () => {
+  it('an agent restarted before its first message starts its conversation (there is none to resume); one that answered and lost its transcript still says so', async () => {
+    world = await makeSupervisorWorld({ standingInstruction: true });
+    const w = world;
+    await w.store.settings.set('agents.standingInstruction', 'Old rule.');
+    // A new crew member: started without a message, then its charter is saved.
+    const fresh = await w.supervisor.start(newSession({ name: 'new-member', task: '' }), w.place, '');
+    const first = await pidOf(w, fresh.id);
+    await w.store.settings.set('agents.standingInstruction', NEW_TEXT);
+    expect(await w.supervisor.reloadInstruction(fresh.id)).toBe('restarted');
+    const second = await pidOf(w, fresh.id);
+    expect(second).not.toBe(first);
+    const argv = (await spawnOf(w, second)).argv ?? [];
+    expect(argv).not.toContain('--resume');
+    expect(argv[argv.indexOf('--session-id') + 1]).toBe(fresh.claudeSessionId);
+    expect(textAfterFlag(argv)).toBe(NEW_TEXT);
+    await w.supervisor.sendMessage(fresh.id, 'work on your hand-off');
+    await waitForStatus(w.store, fresh.id, ['done']);
+
+    const lost = await idleSession(w, 'lost-one');
+    await w.supervisor.pause(lost.id);
+    await rm(String(await w.supervisor.findTranscript(lost.claudeSessionId)));
+    await w.supervisor.sendMessage(lost.id, 'go on').catch(() => undefined);
+    await waitForEvent(w.store, lost.id, (e) => e.kind === 'error' && JSON.stringify(e.payload).includes('No conversation found'));
+  });
+
   it('idle → restarted with --resume and the new text (same id, no message); busy → after its turn; paused counted; hooked / closed skipped', async () => {
     world = await makeSupervisorWorld({ standingInstruction: true });
     const w = world;
