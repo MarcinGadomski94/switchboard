@@ -78,6 +78,7 @@ Developer request (2026-10-28): "In the crews, there is very long text for every
 A written work item between members: from (a member or the developer), to, brief, expected result, state (`open` → `accepted` → `done`, or `declined`), links, the receiver's todo id, and `planRef`, the **seam for Plans (D99)** (null until Plans uses it).
 
 - Created by the developer (`POST /api/team/handoffs`; the page names the receiver by id, a role name is looked up in `teamId`, else the first team) or a member (`team_handoff`). Multiple teams: the receiver is looked up in the sender's team unless the hand-off names another (see *The agent's tools*); the hand-off belongs to the receiver's team (its activity line too, plus one in the sender's team for a cross-team hand-off). Moving a member to another team leaves its hand-offs as they are. The **receiver's machine** turns it into a todo (D68) in the receiver's session (title "Hand-off from <sender>: …", the brief and expected result in the description, a plan for an agent), so the existing todo machinery runs it. With rhythm "on hand-off" (and not paused) the agent also gets a service message naming the todo.
+- The answer comes once the hand-off is stored and has its todo; the receiver is told in the background, once, one message at a time (D205; `tests/server/team/handoff-once.test.ts`).
 - The hand-off follows its todo: in progress → `accepted`, done → `done`. The developer can set the state (`PUT /api/team/handoffs/{id}`).
 
 ## The agent's tools

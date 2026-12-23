@@ -1693,7 +1693,43 @@ export class TeamService {
   }
 
   /** The hand-offs whose receiver runs here and has no todo yet get one; with "on hand-off" (and not paused) the agent is told. */
-  async #deliverHandoffs(): Promise<void> {
+  #deliverHandoffs(): Promise<void> {
+    // D205: one pass at a time (ticks, syncs and new hand-offs start them): overlapping ones made the same todo and message again.
+    const run = this.#delivering.then(() => this.#deliverPass());
+    this.#delivering = run.catch(() => undefined);
+    return run;
+  }
+
+  #delivering: Promise<void> = Promise.resolve();
+  /** D205: the receivers (session ids) a hand-off's message is on its way to. */
+  readonly #notifying = new Set<string>();
+
+  /**
+   * D205 · tells the receiver, in the background: the message waits for its save point (seconds, more on a
+   * busy computer), and a sender that waited for it timed out and sent the hand-off again. One at a time per
+   * receiver, the next one after it; a failed one is tried again by the next pass.
+   */
+  #notify(handoffId: string, sessionId: string, text: string): void {
+    if (this.#notifying.has(sessionId)) return;
+    this.#notifying.add(sessionId);
+    void (async () => {
+      try {
+        await this.#o.supervisor.sendMessage(sessionId, text, 'service');
+        if (!this.#db) return;
+        await this.#serial(async () => {
+          // As it is now: the receiver may have started or finished it meanwhile.
+          const current = this.#need().handoffs().find((h) => h.id === handoffId);
+          if (current) this.#need().putHandoff({ ...current, notifiedAt: this.#iso(), clock: this.#stamp(), updatedAt: this.#iso() });
+        });
+        this.#changed(['handoffs']);
+      } finally {
+        this.#notifying.delete(sessionId);
+      }
+      await this.#deliverHandoffs();
+    })().catch((error: unknown) => this.#error(error));
+  }
+
+  async #deliverPass(): Promise<void> {
     if (!this.#enabled || !this.#db) return;
     const members = new Map(this.#liveMembers().map((member) => [member.id, member]));
     let changed = false;
@@ -1729,15 +1765,7 @@ export class TeamService {
         }
       }
       if (current.notifiedAt === null && to.rhythm.onHandoff && !to.paused) {
-        try {
-          await this.#o.supervisor.sendMessage(to.sessionId, `New hand-off from ${fromName} (team ${this.#teamName(to.teamId)}): ${current.brief}${current.expected ? `\nExpected result: ${current.expected}` : ''}\nIt is todo [${current.todoId}] in your list: start it with todo_start and mark it done with todo_done when finished.`, 'service');
-          await this.#serial(async () => {
-            this.#need().putHandoff({ ...current, notifiedAt: this.#iso(), clock: this.#stamp(), updatedAt: this.#iso() });
-          });
-          changed = true;
-        } catch (error) {
-          this.#error(error);
-        }
+        this.#notify(current.id, to.sessionId, `New hand-off from ${fromName} (team ${this.#teamName(to.teamId)}): ${current.brief}${current.expected ? `\nExpected result: ${current.expected}` : ''}\nIt is todo [${current.todoId}] in your list: start it with todo_start and mark it done with todo_done when finished.`);
       }
     }
     if (changed) this.#changed(['handoffs']);
