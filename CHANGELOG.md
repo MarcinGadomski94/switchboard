@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.5.41 (2026-12-23)
+
+### Speed
+- **Switchboard no longer keeps the disk busy:** on a long-used install it could read and write well over 100 MB per second all the time, because it kept re-reading every session and searching an agent's whole history for its last message. On a copy of such an install the same work went from 586 MB read and 137 MB written to 2.4 MB and nothing. The first start after the update takes a moment longer (D208).
+- **What an agent waits with shows at once:** a question marked "needs you" in the sidebar could take many seconds to appear in the chat. It now shows while the rest of the agent is still loading (D206).
+
+### Crews
+- **Repeated hand-off tasks are cleaned up:** the repeated deliveries fixed in 2.5.40 had also added a task each time, more than a hundred for one agent. At the first start the copies of one hand-off become one task again. Finished, started and edited tasks are never removed (D207).
+
 ## 2.5.40 (2026-12-23)
 
 ### Crews
