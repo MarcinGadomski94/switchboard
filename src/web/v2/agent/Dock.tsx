@@ -666,7 +666,10 @@ function StatusRow({
                 <b style={{ width: `${memory.pct ?? 0}%` }} />
               </span>
             )}
-            {mem.text}
+            <span>
+              {mem.text.startsWith('Memory ') ? <span className="v2-ag-mem-word">Memory </span> : null}
+              {mem.text.replace(/^Memory /, '')}
+            </span>
           </span>
         </>
       ) : null}

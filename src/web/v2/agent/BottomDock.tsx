@@ -109,7 +109,7 @@ export function BottomDock({ sessionId, phone, refusal, computer = null, childre
     value: mode,
     label: mode === 'message' ? W.message : mode === 'terminal' ? W.terminal : W.both,
     icon: mode === 'message' ? 'chat' : mode === 'terminal' ? 'cmd' : 'sheet',
-    title: mode === 'terminal' ? W.terminalTitle : mode === 'both' ? W.bothTitle : undefined,
+    title: mode === 'terminal' ? W.terminalTitle : mode === 'both' ? W.bothTitle : W.message,
   }));
   const terminalShown = showsTerminal(shown);
   const height = shown === 'both' ? clampDockHeight(settings.height, room()) : undefined;

@@ -941,7 +941,39 @@
   padding: 6px 28px 0;
 }
 
+/* D204: beside the side panel the row is too narrow for every word: the tabs not in use keep only their icon
+   (the name stays for screen readers and in the tooltip), the memory keeps its bar and numbers. */
+@container v2-ag-bar (max-width: 720px) {
+  .sb2 .v2-ag-bottom-bar .v2-seg button {
+    padding: 0 7px;
+  }
+
+  .sb2 .v2-ag-bottom-bar .v2-seg button:not([aria-pressed='true']) {
+    font-size: 0;
+    gap: 0;
+  }
+
+  .sb2 .v2-ag-bottom-bar .v2-ag-mem-word,
+  .sb2 .v2-ag-bottom-bar .v2-btn[data-testid='v2-agent-stop-background'] .v2-i {
+    display: none;
+  }
+
+  .sb2 .v2-ag-bottom-bar .v2-ag-status-meter {
+    width: 32px;
+  }
+
+  .sb2 .v2-ag-bottom-bar .v2-ag-rt-ind {
+    flex: 500 1 140px;
+  }
+
+  /* The clean-slate offer is what takes the second line, never the tabs. */
+  .sb2 .v2-ag-bottom-bar .v2-ag-offer {
+    order: 1;
+  }
+}
+
 .sb2 .v2-ag-bottom-bar > .v2-ag-status {
+  container: v2-ag-bar / inline-size;
   max-width: var(--v2-ag-col);
   width: 100%;
   margin-left: auto;
@@ -1055,7 +1087,7 @@
 }
 
 /* The one status row: live line · tasks · memory · queue, then Stop / Resume. */
-/* D204: the live line shrinks to 120 px, then the row takes a second line: nothing is cut off or overlaps. */
+/* D204: the live line shrinks to 96 px, then the row takes a second line: nothing is cut off or overlaps. */
 .sb2 .v2-ag-status {
   display: flex;
   flex-wrap: wrap;
@@ -1078,7 +1110,7 @@
   gap: 6px;
   min-width: 0;
   max-width: max-content;
-  flex: 1000 1 120px;
+  flex: 1000 1 96px;
   color: var(--v2-grey);
   font-weight: 600;
 }
