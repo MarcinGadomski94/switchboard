@@ -113,6 +113,7 @@ import type { DraftPutInput, SessionDraft } from '../../core/drafts.ts';
 import type { Device, DeviceAccessInput, DeviceAccessState, DevicePairingCode, DevicePushInput, DeviceSelfView, DevicesView } from '../../core/devices.ts';
 import type { DeviceComputer } from '../../core/devices-sync.ts';
 import type { AddMachineInput, Machine, MachinesView, PairingCode, PeerListenerInput, PeerListenerState, ReconnectResult } from '../../core/peers.ts';
+import { Lane, SLOW_READS_MAX, isSlowRead } from './lane.ts';
 
 /**
  * Typed client for the local API (`docs/handoff/contracts/local-api.md`). Every
@@ -184,7 +185,14 @@ export function keepaliveNow(): boolean {
   return keepaliveDepth > 0;
 }
 
-async function request<T>(method: Method, path: string, body?: unknown, options: { readonly keepalive?: boolean } = {}): Promise<T> {
+const slowReads = new Lane(SLOW_READS_MAX);
+
+function request<T>(method: Method, path: string, body?: unknown, options: { readonly keepalive?: boolean } = {}): Promise<T> {
+  const run = (): Promise<T> => send<T>(method, path, body, options);
+  return method === 'GET' && isSlowRead(path) ? slowReads.run(run) : run();
+}
+
+async function send<T>(method: Method, path: string, body: unknown, options: { readonly keepalive?: boolean }): Promise<T> {
   let response: Response;
   try {
     response = await fetch(path, {

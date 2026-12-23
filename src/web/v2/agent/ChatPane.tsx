@@ -148,16 +148,26 @@ export function ChatPane({ data, rows, fullText, focusEventId, stick, variant, o
   // they turn into the compact line for a few seconds (fix after 2.0: they are not history, the reply is), then leave.
   const needs = useNeedsItemsOf(sessionId);
   const { answered, settled } = useNeedsYou();
-  const batchKeys = useMemo(() => new Set(rows.flatMap((row) => (row.kind === 'questions' ? [`inbox:${row.batchId}`] : []))), [rows]);
+  // D206: while the chat loads, the agent's waiting questions show already, as the rows they become: the card stays the same element.
+  const placeholder = !loaded || session === null;
+  const shown = useMemo<readonly ChatRow[]>(
+    () =>
+      placeholder
+        ? needs.flatMap((item) => (item.source === 'inbox' && item.inbox?.kind === 'questions' ? [{ kind: 'questions' as const, key: item.key, batchId: item.id, questions: item.inbox.questions ?? [], waiting: true }] : []))
+        : rows,
+    [placeholder, needs, rows],
+  );
+  const batchKeys = useMemo(() => new Set(shown.flatMap((row) => (row.kind === 'questions' ? [`inbox:${row.batchId}`] : []))), [shown]);
   const [extraKeys, setExtraKeys] = useState<readonly string[]>([]);
+  // Before the effect that fills them: after it, opening an agent cleared its cards until the chat loaded again (D206).
+  useEffect(() => setExtraKeys([]), [sessionId]);
   useEffect(() => {
     const fresh = needs.filter((item) => !batchKeys.has(item.key)).map((item) => item.key);
     setExtraKeys((current) => {
       const next = [...current.filter((key) => fresh.includes(key) || (answered.has(key) && !settled.has(key))), ...fresh.filter((key) => !current.includes(key))];
       return next.length === current.length && next.every((key, i) => key === current[i]) ? current : next;
     });
-  }, [needs, batchKeys, answered, settled]);
-  useEffect(() => setExtraKeys([]), [sessionId]);
+  }, [sessionId, needs, batchKeys, answered, settled]);
   const needsByKey = useMemo(() => new Map(needs.map((item) => [item.key, item])), [needs]);
 
   useLayoutEffect(() => {
@@ -192,7 +202,6 @@ export function ChatPane({ data, rows, fullText, focusEventId, stick, variant, o
     if (el.scrollHeight - el.scrollTop - el.clientHeight < OLDER_PX && later.available && !later.loading && !later.failed) later.load();
   };
 
-  const placeholder = !loaded || session === null;
   const empty = !placeholder && rows.length === 0 && extraKeys.length === 0;
   return (
     <div className="v2-ag-scroll" ref={scroller} onScroll={onScroll} data-testid="v2-agent-chat" data-session-id={sessionId} aria-busy={placeholder || undefined}>
@@ -210,16 +219,15 @@ export function ChatPane({ data, rows, fullText, focusEventId, stick, variant, o
           </div>
         ) : null}
         {empty ? <EmptyState icon="chat" tone="grey" title={AGENT_WORDS.emptyChat} text={data.conversation ? AGENT_WORDS.placeholderConversation : AGENT_WORDS.emptyChatText} /> : null}
-        {placeholder
-          ? null
-          : rows.map((row) => <Row key={row.key} row={row} data={rowData} variant={variant} fullText={fullText} focusEventId={focusEventId} need={row.kind === 'questions' ? (needsByKey.get(`inbox:${row.batchId}`) ?? null) : null} onSave={onSave} onOpenResult={onOpenResult} helperHref={helperHref} />)}
-        {placeholder
-          ? null
-          : extraKeys.map((key) => (
-              <div className="v2-ag-card" key={key} data-testid="v2-agent-card">
-                <AnswerSlot itemKey={key} item={needsByKey.get(key) ?? null} variant={variant === 'phone' ? 'phone' : 'chat'} where="chat" transient />
-              </div>
-            ))}
+        {shown.map((row) => (
+          <Row key={row.kind === 'questions' ? `inbox:${row.batchId}` : row.key} row={row} data={rowData} variant={variant} fullText={fullText} focusEventId={focusEventId} need={row.kind === 'questions' ? (needsByKey.get(`inbox:${row.batchId}`) ?? null) : null} onSave={onSave} onOpenResult={onOpenResult} helperHref={helperHref} />
+        ))}
+        {/* D206: also while the chat still loads. */}
+        {extraKeys.map((key) => (
+          <div className="v2-ag-card" key={key} data-testid="v2-agent-card">
+            <AnswerSlot itemKey={key} item={needsByKey.get(key) ?? null} variant={variant === 'phone' ? 'phone' : 'chat'} where="chat" transient />
+          </div>
+        ))}
         {loaded && newer.available ? (
           <div className="v2-ag-paging" data-testid="v2-agent-newer">
             {newer.loading ? (

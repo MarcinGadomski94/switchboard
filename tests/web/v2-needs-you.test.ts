@@ -552,3 +552,54 @@ describe('a paired computer’s memory item in Needs you (Review notes)', () => 
     expect(store.getSnapshot().items.map((item) => `${item.key}:${item.computer?.id ?? ''}`)).toEqual(['notes:n7:m-laptop']);
   });
 });
+
+describe('D206 · a waiting item shows as soon as the Inbox has it', () => {
+  function slowStore() {
+    const inboxReads: Array<(items: InboxItem[]) => void> = [];
+    const teamReads: Array<(items: TeamNeedsYouItem[]) => void> = [];
+    const store = createNeedsYouStore({
+      inbox: () => new Promise<InboxItem[]>((resolve) => inboxReads.push(resolve)),
+      team: () => new Promise<TeamNeedsYouItem[]>((resolve) => teamReads.push(resolve)),
+      notes: async () => [],
+      system: async () => ({}) as SystemInfo,
+      send: async () => undefined,
+      now: () => Date.parse(AT),
+      storage: { getItem: () => null, setItem: () => undefined },
+      undoMs: 5_000,
+    } satisfies NeedsYouDeps);
+    const keys = (): string[] => store.getSnapshot().items.map((item) => item.key);
+    return { store, inboxReads, teamReads, keys };
+  }
+
+  it('does not wait for the crews', async () => {
+    const { store, inboxReads, keys } = slowStore();
+    void store.reload();
+    inboxReads[0]?.([QUESTION]);
+    await vi.waitFor(() => expect(keys()).toEqual(['inbox:b1']));
+    expect(store.getSnapshot().loaded).toBe(true);
+  });
+
+  it('an empty Inbox is not "nothing needs you" until the crews answered', async () => {
+    const { store, inboxReads, teamReads } = slowStore();
+    const done = store.reload();
+    inboxReads[0]?.([]);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(store.getSnapshot().loaded).toBe(false);
+    teamReads[0]?.([]);
+    await done;
+    expect(store.getSnapshot().loaded).toBe(true);
+  });
+
+  it('updates while a read is on its way do not drop it; one more read follows, however many came', async () => {
+    const { store, inboxReads, keys } = slowStore();
+    void store.reload();
+    for (let i = 0; i < 5; i += 1) void store.reload();
+    expect(inboxReads).toHaveLength(1);
+    inboxReads[0]?.([QUESTION]);
+    await vi.waitFor(() => expect(keys()).toEqual(['inbox:b1']));
+    await vi.waitFor(() => expect(inboxReads).toHaveLength(2));
+    inboxReads[1]?.([QUESTION, MULTI]);
+    await vi.waitFor(() => expect(keys()).toEqual(['inbox:b2', 'inbox:b1']));
+    expect(inboxReads).toHaveLength(2);
+  });
+});

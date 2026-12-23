@@ -147,6 +147,26 @@ export function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** Runs `work` one at a time: asked while it runs, it runs once more after (all who asked meanwhile share that run). `work` never throws. */
+function oneAtATime(work: () => Promise<void>): () => Promise<void> {
+  let running: Promise<void> | null = null;
+  let next: Promise<void> | null = null;
+  const run = (): Promise<void> => {
+    if (!running) {
+      running = work().finally(() => {
+        running = null;
+      });
+      return running;
+    }
+    next ??= running.then(() => {
+      next = null;
+      return run();
+    });
+    return next;
+  };
+  return run;
+}
+
 /** Builds a store over `deps` (the page uses {@link needsYouStore}). */
 export function createNeedsYouStore(deps: NeedsYouDeps): NeedsYouStore {
   let snapshot: NeedsYouSnapshot = EMPTY;
@@ -175,7 +195,6 @@ export function createNeedsYouStore(deps: NeedsYouDeps): NeedsYouStore {
   const leaving = new Map<string, string>();
   const settled = new Map<string, string>();
   let readers = 0;
-  let generation = 0;
 
   const dismissed = (): Set<string> => {
     try {
@@ -271,23 +290,35 @@ export function createNeedsYouStore(deps: NeedsYouDeps): NeedsYouStore {
     return out;
   };
 
-  const reload = async (): Promise<void> => {
-    const mine = ++generation;
-    const [inboxResult, teamResult] = await Promise.allSettled([deps.inbox(), deps.team()]);
-    if (mine !== generation) return;
-    if (inboxResult.status === 'fulfilled') {
-      inbox = inboxResult.value;
-      loaded = true;
+  // D206: each source shows as soon as it is there, and a read on its way always lands: a reload meanwhile reads once
+  // more after it (dropping it for the newer one kept a card away for as long as busy agents sent updates).
+  const readInbox = oneAtATime(async () => {
+    try {
+      inbox = await deps.inbox();
       error = null;
-      notes = await readNotes(inbox);
-      if (mine !== generation) return;
-    } else {
-      error = errorText(inboxResult.reason);
+    } catch (caught) {
+      error = errorText(caught);
     }
-    // Team is always on (D132); a failed read only means no crew items this time.
-    team = teamResult.status === 'fulfilled' ? teamResult.value : [];
+    // Not "nothing needs you" before the crews answered too.
+    if (error === null && (inbox?.length || team !== null)) loaded = true;
     prune();
     emit();
+  });
+  const readMemory = oneAtATime(async () => {
+    if (error !== null || inbox === null) return;
+    notes = await readNotes(inbox);
+    prune();
+    emit();
+  });
+  const readTeam = oneAtATime(async () => {
+    // Team is always on (D132); a failed read only means no crew items this time.
+    team = await deps.team().catch(() => []);
+    if (inbox !== null) loaded = true;
+    prune();
+    emit();
+  });
+  const reload = async (): Promise<void> => {
+    await Promise.all([readInbox().then(readMemory), readTeam()]);
   };
 
   const commit = async (key: string): Promise<void> => {
