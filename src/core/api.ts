@@ -1344,6 +1344,8 @@ export interface Artifact {
   readonly openedAt?: string | null;
   /** D200: when an agent last read it (`null` / absent as {@link openedAt}). */
   readonly agentReadAt?: string | null;
+  /** D209: an artifact older than these two dates: since when they are noted, so an empty one reads "not since …" (`null` / absent: always noted). */
+  readonly accessSince?: string | null;
 }
 
 /** D89: one version of an artifact (`n` from 1). */

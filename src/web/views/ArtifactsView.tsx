@@ -11,7 +11,7 @@ import { useFolderTags } from '../folders/useFolders.ts';
 import { Link } from '../router.tsx';
 import { UNKNOWN, formatAge } from '../shell/format.ts';
 import { ArtifactDeleteConfirm, ArtifactRowMenu, deleteErrorText } from './session/ArtifactDelete.tsx';
-import { KIND_FILTERS, artifactKey, artifactMeta, bulkDeleteFailure, keepSelected, kindTag } from './session/artifacts.ts';
+import { KIND_FILTERS, accessExact, artifactKey, artifactMeta, bulkDeleteFailure, keepSelected, kindTag } from './session/artifacts.ts';
 import './session/session-loading.css';
 import './artifacts.css';
 
@@ -342,9 +342,9 @@ function ArtifactRow({ artifact, now, folderTag, checked, onCheck, onDeleted }: 
   );
 }
 
-/** D200: an access date's age; `never`, or `—` from a paired machine too old to say. */
-function seenAge(iso: string | null | undefined, now: number): string {
-  return iso ? formatAge(iso, now) : iso === null ? 'never' : UNKNOWN;
+/** D200: an access date's age; `never`, or `—` when it is not known (a paired machine too old to say; D209: an artifact older than these dates). */
+function seenAge(iso: string | null | undefined, since: string | null | undefined, now: number): string {
+  return iso ? formatAge(iso, now) : iso === null && !since ? 'never' : UNKNOWN;
 }
 
 function ArtifactLink({ artifact, now, folderTag }: { readonly artifact: ArtifactListItem; readonly now: number; readonly folderTag: string | null }) {
@@ -361,11 +361,11 @@ function ArtifactLink({ artifact, now, folderTag }: { readonly artifact: Artifac
         v{artifact.versions}
       </span>
       <span className="sb-art-meta">{artifact.createdBy === 'agent' ? 'agent' : 'you'}</span>
-      <span className="sb-art-seen" data-testid="artifact-opened" title={`You last opened it: ${artifact.openedAt ? new Date(artifact.openedAt).toLocaleString() : 'never'}`}>
-        {seenAge(artifact.openedAt, now)}
+      <span className="sb-art-seen" data-testid="artifact-opened" title={`You last opened it: ${accessExact(artifact.openedAt, artifact.accessSince)}`}>
+        {seenAge(artifact.openedAt, artifact.accessSince, now)}
       </span>
-      <span className="sb-art-seen" data-testid="artifact-agent-read" title={`An agent last read it: ${artifact.agentReadAt ? new Date(artifact.agentReadAt).toLocaleString() : 'never'}`}>
-        {seenAge(artifact.agentReadAt, now)}
+      <span className="sb-art-seen" data-testid="artifact-agent-read" title={`An agent last read it: ${accessExact(artifact.agentReadAt, artifact.accessSince)}`}>
+        {seenAge(artifact.agentReadAt, artifact.accessSince, now)}
       </span>
       <span className="sb-art-age">{formatAge(artifact.updatedAt, now)}</span>
     </>

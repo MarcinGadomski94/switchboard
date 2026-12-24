@@ -943,9 +943,9 @@ export const RESULTS_WORDS = {
   sectionFold: (name: string): string => `Fold ${name}’s artifacts`,
   sectionUnfold: (name: string): string => `Show ${name}’s artifacts`,
   sectionCount: (n: number): string => `${n} ${n === 1 ? 'artifact' : 'artifacts'}`,
-  /** D200: when you last opened it and an agent last read it (`never`: not since Switchboard began to note it). */
-  access: (you: string | null, agent: string | null): string => `You: ${you ?? 'never'} · Agent: ${agent ?? 'never'}`,
-  accessTitle: (you: string | null, agent: string | null): string => `You last opened it: ${you ?? 'never'}\nAn agent last read it: ${agent ?? 'never'}`,
+  /** D200: when you last opened it and an agent last read it (D209: `not since …` for one older than these dates). */
+  access: (you: string, agent: string): string => `You: ${you} · Agent: ${agent}`,
+  accessTitle: (you: string, agent: string): string => `You last opened it: ${you}\nAn agent last read it: ${agent}`,
   typeFilter: 'Type',
   filters: {
     all: 'All',

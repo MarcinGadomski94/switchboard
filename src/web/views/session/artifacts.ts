@@ -105,3 +105,9 @@ export function bulkDeleteFailure(reasons: readonly string[], total: number): st
   const why = [...new Set(reasons)].join(' · ');
   return `${reasons.length} of ${total} could not be deleted: ${why}`;
 }
+
+/** D200, D209: an access date in full; an empty one says since when it is noted, or `never`. */
+export function accessExact(iso: string | null | undefined, since: string | null | undefined): string {
+  if (iso) return new Date(iso).toLocaleString();
+  return since ? `not since ${new Date(since).toLocaleString()}` : 'never';
+}

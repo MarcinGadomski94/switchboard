@@ -5,6 +5,7 @@
  */
 import type { Artifact, ArtifactKind, ArtifactListItem } from '../../../core/api.ts';
 import { isTextKind } from '../../../core/artifacts.ts';
+import { accessExact } from '../../views/session/artifacts.ts';
 import { RESULTS_WORDS } from '../glossary.ts';
 import { type TeamMembers, displayNameById } from '../shared/teammate-name.ts';
 import { timeAgo } from '../shared/time.ts';
@@ -134,10 +135,12 @@ export function resultSections(items: readonly ArtifactListItem[]): ResultSectio
 }
 
 /** D200: a row's access line and its hover text (the exact times); `null` from a paired computer too old to say. */
-export function accessOf(item: Pick<Artifact, 'openedAt' | 'agentReadAt'>, now: number): { readonly text: string; readonly title: string } | null {
+export function accessOf(item: Pick<Artifact, 'openedAt' | 'agentReadAt' | 'accessSince'>, now: number): { readonly text: string; readonly title: string } | null {
   if (item.openedAt === undefined && item.agentReadAt === undefined) return null;
-  const exact = (iso: string | null | undefined): string | null => (iso ? new Date(iso).toLocaleString() : null);
-  return { text: RESULTS_WORDS.access(timeAgo(item.openedAt, now) || null, timeAgo(item.agentReadAt, now) || null), title: RESULTS_WORDS.accessTitle(exact(item.openedAt), exact(item.agentReadAt)) };
+  const since = item.accessSince ? new Date(item.accessSince) : null;
+  const day = since ? `not since ${since.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}` : 'never';
+  const exact = (iso: string | null | undefined): string => accessExact(iso, item.accessSince);
+  return { text: RESULTS_WORDS.access(timeAgo(item.openedAt, now) || day, timeAgo(item.agentReadAt, now) || day), title: RESULTS_WORDS.accessTitle(exact(item.openedAt), exact(item.agentReadAt)) };
 }
 
 /** Toggles one key in a selection (a new set). */

@@ -119,7 +119,10 @@ no migration drops it).
 ## Last opened and last read (D200)
 Every list says when **you** last opened an artifact and when an **agent** last read it
 (`artifacts_saved.opened_at` / `agent_read_at`, migration **0067**; `Artifact.openedAt` /
-`agentReadAt`). `null` reads **never**: artifacts opened before 0067 were not noted.
+`agentReadAt`). `null` reads **never**, or, on an artifact
+older than 0067, **not since <the day 0067 ran here>** (`Artifact.accessSince`, D209; classic: `—` with
+that in the tooltip). Agents' earlier reads were filled in from their saved history (migration
+**0069**); your own earlier opens were never recorded.
 
 - **You:** the UI says so, `POST /api/sessions/{id}/artifacts/{artifactId}/opened` (204), when it
   shows the artifact (the v2 drawer, the classic viewer) and on Home's Download. Reading a version's

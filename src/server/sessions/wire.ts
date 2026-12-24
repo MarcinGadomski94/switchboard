@@ -195,6 +195,7 @@ export function toArtifact(record: ArtifactRecord): Artifact {
     updatedAt: record.updatedAt,
     openedAt: record.openedAt,
     agentReadAt: record.agentReadAt,
+    accessSince: record.accessSince,
   };
 }
 

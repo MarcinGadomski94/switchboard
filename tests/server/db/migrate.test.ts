@@ -1230,6 +1230,40 @@ describe('0048 artifact pdf (D126)', () => {
   });
 });
 
+describe('0069 artifact reads backfill (D209)', () => {
+  it('fills in the agents\u2019 last read from the history, not a refused one; an artifact older than 0067 says since when', async () => {
+    const shipped = await loadMigrations();
+    const file = path.join(tmp, 'd209', 'switchboard.db');
+    const earlier = await openStore(file, { migrations: shipped.filter((m) => m.version < 67) });
+    const old = '2026-11-01T10:00:00.000Z';
+    try {
+      const sessionId = (await earlier.sessions.create({ name: 'older', claudeSessionId: 'c-older-209' })).id;
+      for (const id of ['a000000001', 'a000000002', 'a000000003']) {
+        earlier.db.prepare("INSERT INTO artifacts_saved (id, session_id, title, kind, created_by, created_at, updated_at) VALUES (?, ?, 'T', 'markdown', 'agent', ?, ?)").run(id, sessionId, old, old);
+        earlier.db.prepare("INSERT INTO artifact_versions (artifact_id, n, content, size, created_by, created_at) VALUES (?, 1, 'x', 1, 'agent', ?)").run(id, old);
+      }
+      const read = async (ts: string, name: string, input: object, result: string) => {
+        await earlier.events.append({ sessionId, ts, kind: 'tool', label: name, payload: { type: 'tool', name: `mcp__switchboard__${name}`, toolUseId: `t-${ts}`, input, result } as never });
+      };
+      await read('2026-11-02T10:00:00.000Z', 'artifact_get', { id: 'a000000001' }, '[a000000001] T');
+      await read('2026-11-03T10:00:00.000Z', 'plan_get_artifact', { plan_id: 'p', artifact_id: 'a000000001' }, '[a000000001] T');
+      await read('2026-11-04T10:00:00.000Z', 'artifact_get', { id: 'a000000002' }, 'No artifact a000000002');
+    } finally {
+      await earlier.close();
+    }
+    const store = await openStore(file);
+    try {
+      const dates = async (id: string) => (await store.artifacts.get(id))?.agentReadAt;
+      expect([await dates('a000000001'), await dates('a000000002'), await dates('a000000003')]).toEqual(['2026-11-03T10:00:00.000Z', null, null]);
+      expect(Date.parse((await store.artifacts.get('a000000003'))?.accessSince ?? '')).toBeGreaterThan(Date.parse(old));
+      const fresh = await store.artifacts.create({ id: 'a000000004', sessionId: null, title: 'New', kind: 'markdown', language: null, version: { content: 'x', file: null, mediaType: null, size: 1, createdBy: 'agent' } });
+      expect(fresh.accessSince).toBeNull();
+    } finally {
+      await store.close();
+    }
+  });
+});
+
 describe('0029 sidebar shared layout (D71)', () => {
   it('rebuilds the sidebar tables as records: every folder and place keeps its place and order, clocks empty; no foreign keys; the D54 triggers again', async () => {
     const file = path.join(tmp, 'switchboard.db');

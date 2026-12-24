@@ -158,6 +158,10 @@ describe('D200 · last opened, last read, by agent', () => {
     expect(accessOf(item('a', 'markdown', { openedAt: '2026-12-18T12:00:00Z', agentReadAt: '2026-12-21T10:00:00Z' }), NOW)?.text).toBe('You: 3d ago · Agent: 2h ago');
     expect(accessOf(item('a', 'markdown', { openedAt: null, agentReadAt: null }), NOW)).toEqual({ text: 'You: never · Agent: never', title: 'You last opened it: never\nAn agent last read it: never' });
     expect(accessOf(item('a', 'markdown'), NOW)).toBeNull();
+    // D209: older than the dates themselves.
+    const old = accessOf(item('a', 'markdown', { openedAt: null, agentReadAt: '2026-12-21T10:00:00Z', accessSince: '2026-12-20T12:00:00Z' }), NOW);
+    expect(old?.text).toBe('You: not since 20 Dec · Agent: 2h ago');
+    expect(old?.title).toMatch(/^You last opened it: not since .+2026.*\n/);
   });
 
   it('Last opened puts the latest opened first and keeps the service’s order for the never opened', () => {

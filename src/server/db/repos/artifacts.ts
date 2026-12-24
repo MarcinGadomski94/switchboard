@@ -17,6 +17,8 @@ export interface ArtifactRecord {
   readonly openedAt: string | null;
   /** D200 (0067): when an agent last read it, `null` = not yet. */
   readonly agentReadAt: string | null;
+  /** D209: when this install began to note the two dates (0067), for an artifact older than that; else `null`. */
+  readonly accessSince: string | null;
   /** The latest version's number (= how many versions there are). */
   readonly versions: number;
   /** The latest version's size in bytes. */
@@ -64,6 +66,7 @@ const VERSION_SPEC: TableSpec<ArtifactVersionRecord> = {
 
 /** The artifact columns plus its latest version's number and size. */
 const SELECT = `SELECT a.id, a.session_id, a.title, a.kind, a.language, a.created_by, a.created_at, a.updated_at, a.opened_at, a.agent_read_at,
+  (SELECT applied_at FROM schema_migrations WHERE version = 67 AND applied_at > a.created_at) AS access_since,
   v.n AS versions, v.size AS size
   FROM artifacts_saved a JOIN artifact_versions v ON v.artifact_id = a.id AND v.n = (SELECT MAX(n) FROM artifact_versions WHERE artifact_id = a.id)`;
 
@@ -79,6 +82,7 @@ function fromRow(row: Row): ArtifactRecord {
     updatedAt: String(row['updated_at']),
     openedAt: row['opened_at'] === null ? null : String(row['opened_at']),
     agentReadAt: row['agent_read_at'] === null ? null : String(row['agent_read_at']),
+    accessSince: row['access_since'] === null ? null : String(row['access_since']),
     versions: Number(row['versions']),
     size: Number(row['size']),
   };
