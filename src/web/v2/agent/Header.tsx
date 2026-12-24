@@ -28,6 +28,7 @@ import type { AgentTab } from '../routes.ts';
 import { AgentComputerTag, AgentHomeTag, CrewTag, EveryoneTag } from '../shared/agent-row.tsx';
 import { MoveBadge } from '../shared/MoveBadge.tsx';
 import { agentName, agentStatusOf, statusWithApps } from '../shared/agent-line.ts';
+import { useNeedsYou, withAnswers } from '../shared/needs-you.ts';
 import { type TeamMemberRef, agentDisplayName, reloadTeammates, sessionOwnName, teammateOf, useCrewsList, useTeamMembers } from '../shared/teammates.ts';
 import { continueAsAgent } from './agent-bits.ts';
 import { pinToggle } from '../agents/useTreeActions.ts';
@@ -108,7 +109,10 @@ export function AgentHeader({ data, tab, onTab, view, onView, sideShown, onToggl
   const [infoAnchor, setInfoAnchor] = useState<HTMLElement | null>(null);
   const [infoOpen, setInfoOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const needs = needsYouOf(session);
+  // D210: answered here, it stops asking at once.
+  const { answeredAgents } = useNeedsYou();
+  const shown = session ? (withAnswers([session], answeredAgents)[0] ?? session) : null;
+  const needs = needsYouOf(shown);
   const { mate } = useCrews(sessionId);
   const members = useTeamMembers();
   const name = session ? agentDisplayName(session, members) : '';
@@ -151,7 +155,7 @@ export function AgentHeader({ data, tab, onTab, view, onView, sideShown, onToggl
         { id: 'timeline', label: AGENT_TAB_LABELS.timeline, icon: 'clock' },
         ...(phone ? [{ id: 'helpers' as const, label: AGENT_TAB_LABELS.helpers, icon: 'crew', ...(counts.helpers ? { count: counts.helpers } : {}) }] : []),
       ];
-  const status = session ? agentStatusOf(session) : null;
+  const status = shown ? agentStatusOf(shown) : null;
   // D143: an agent whose turn is over with a dev server left running reads "Idle · 1 background app".
   const statusLabel = status ? statusWithApps(status, data.activity) : null;
   const head = useRef<HTMLDivElement | null>(null);

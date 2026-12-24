@@ -6,7 +6,7 @@ import { STATUS, WORDS } from '../glossary.ts';
 import { V2Link } from '../nav.tsx';
 import { CrewTag, RowComputerTag, useAnyPaired } from './agent-row.tsx';
 import { agentStatusOf } from './agent-line.ts';
-import { useNeedsYou } from './needs-you.ts';
+import { useNeedsYou, useWithAnswers } from './needs-you.ts';
 import { clearOpen, markOpen, removeOpen, useOpenIds } from './open.ts';
 import { OPEN_FOLD_KEY, openAgents } from './open-model.ts';
 import { needsByAgent } from './pinned-model.ts';
@@ -51,9 +51,10 @@ interface AgentListProps {
  * paired computer's tag and a Needs-you count; a click opens it. The header folds
  * the list (remembered) and its ⋯ clears it.
  */
-function AgentList({ agents, currentId, variant = 'rail', testId, icon, title, foldKey, actionsLabel, clearLabel, onClear, onRemove }: AgentListProps) {
+function AgentList({ agents: listed, currentId, variant = 'rail', testId, icon, title, foldKey, actionsLabel, clearLabel, onClear, onRemove }: AgentListProps) {
   const anyPaired = useAnyPaired();
   const members = useTeamMembers();
+  const agents = useWithAnswers(listed);
   const { items } = useNeedsYou();
   const [open, setOpen] = useState(() => readUnfolded(foldKey));
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);

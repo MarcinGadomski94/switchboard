@@ -7,7 +7,7 @@ import { commandOf, fromInbox, fromNote, inboxKindOf, memoryScopeOf, mergeNeedsY
 import { NEEDS_KIND_LOOK } from '../../src/web/v2/glossary.ts';
 import { toV2Path } from '../../src/web/v2/routes.ts';
 import { peerInboxItem } from '../../src/core/peer-wire.ts';
-import { ANSWERED_FADE_MS, ANSWERED_LINE_MS, DISMISSED_ALERTS_KEY, type NeedsYouDeps, createNeedsYouStore, isImmediateAnswer, usageAlerts } from '../../src/web/v2/shared/needs-you-store.ts';
+import { ANSWERED_AGENT_MS, ANSWERED_FADE_MS, ANSWERED_LINE_MS, DISMISSED_ALERTS_KEY, type NeedsYouDeps, createNeedsYouStore, isImmediateAnswer, plansWithAnswers, usageAlerts, withAnswers } from '../../src/web/v2/shared/needs-you-store.ts';
 
 const AT = '2026-10-25T12:00:00.000Z';
 const LATER = '2026-10-25T12:05:00.000Z';
@@ -246,6 +246,42 @@ describe('D131 · the store: answering anywhere answers it everywhere, with Undo
     });
     return { store, sent, storage, setList: (next: InboxItem[]) => (list = next) };
   }
+
+  it('D210: the agent stops needing you with its last answer, before it is sent, until the server says so; Undo and a refusal bring it back', async () => {
+    let refuse = false;
+    let list: InboxItem[] = [QUESTION, PERMISSION];
+    const { store } = setup({
+      inbox: async () => list,
+      send: async (item) => {
+        if (refuse) throw new Error('no');
+        list = list.filter((entry) => `inbox:${entry.id}` !== item.key);
+      },
+    });
+    await store.reload();
+    const session = { id: 's1', status: 'need', turnWait: { ask: 'x' } };
+    const other = { id: 's2', status: 'need' };
+    const shown = () => withAnswers([session, other], store.getSnapshot().answeredAgents).map((s) => s.status);
+    const item = (key: string) => store.getSnapshot().items.find((entry) => entry.key === key) as NeedsItem;
+    store.answer(item('inbox:b1'), { type: 'questions', answers: [{ questionId: 'q1', answerIndex: 0 }] }, 'home');
+    expect(shown()).toEqual(['need', 'need']); // its permission still waits
+    store.answer(item('inbox:p1'), { type: 'permission', decision: 'allow-once' } as never, 'home');
+    expect(shown()).toEqual(['run', 'need']);
+    expect(plansWithAnswers([{ items: [{ state: 'question', runSessionId: 's1' }, { state: 'question', runSessionId: 's2' }] }], store.getSnapshot().answeredAgents)[0]?.items.map((i) => i.state)).toEqual(['running', 'question']);
+    store.undo('inbox:p1');
+    expect(shown()).toEqual(['need', 'need']);
+    store.answer(item('inbox:p1'), { type: 'permission', decision: 'allow-once' } as never, 'home');
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(shown()).toEqual(['run', 'need']); // sent; the server's update may still be on its way
+    await vi.advanceTimersByTimeAsync(ANSWERED_AGENT_MS);
+    expect(shown()).toEqual(['need', 'need']); // the server's word counts again
+    list = [{ ...QUESTION, id: 'b7' }];
+    await store.reload();
+    refuse = true;
+    store.answer(item('inbox:b7'), { type: 'questions', answers: [{ questionId: 'q1', answerIndex: 0 }] }, 'home');
+    expect(shown()).toEqual(['run', 'need']);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(shown()).toEqual(['need', 'need']);
+  });
 
   it('an answer hides the item at once everywhere, is sent after the Undo window, and stays gone', async () => {
     const { store, sent } = setup();

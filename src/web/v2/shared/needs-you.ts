@@ -10,9 +10,9 @@ import { teamApi } from '../../team/api.ts';
 import type { AnsweredWhere } from '../glossary.ts';
 import type { AnswerAction } from './answer-model.ts';
 import { type NeedsItem, itemsOfSession, planIdOf } from './needs-you-model.ts';
-import { type NeedsYouSnapshot, type NeedsYouStore, UNDO_WINDOW_MS, createNeedsYouStore } from './needs-you-store.ts';
+import { type NeedsYouSnapshot, type NeedsYouStore, UNDO_WINDOW_MS, createNeedsYouStore, withAnswers } from './needs-you-store.ts';
 
-export { ANSWERED_FADE_MS, ANSWERED_LINE_MS, DISMISSED_ALERTS_KEY, UNDO_WINDOW_MS, createNeedsYouStore, errorText, usageAlerts, type NeedsYouDeps, type NeedsYouSnapshot, type NeedsYouStore } from './needs-you-store.ts';
+export { ANSWERED_AGENT_MS, ANSWERED_FADE_MS, ANSWERED_LINE_MS, DISMISSED_ALERTS_KEY, UNDO_WINDOW_MS, createNeedsYouStore, errorText, plansWithAnswers, usageAlerts, withAnswers, type NeedsYouDeps, type NeedsYouSnapshot, type NeedsYouStore } from './needs-you-store.ts';
 
 /**
  * D131 · the page's "Needs you" store and its hooks (`docs/v2.md` → *Needs you*;
@@ -164,6 +164,12 @@ export function useNeedsYou(): NeedsYouSnapshot {
   const key = machines.map((m) => `${m.id}=${m.state}`).join('|');
   useEffect(() => needsYouStore.computersChanged(Object.fromEntries(machines.map((m) => [m.id, m.state])) as Record<string, MachineState>), [key]);
   return useSyncExternalStore(needsYouStore.subscribe, needsYouStore.getSnapshot, needsYouStore.getSnapshot);
+}
+
+/** D210: `sessions` with the answers given here counted in ({@link withAnswers}). */
+export function useWithAnswers<S extends { readonly id: string; readonly status: string; readonly turnWait?: unknown }>(sessions: readonly S[]): readonly S[] {
+  const { answeredAgents } = useNeedsYou();
+  return useMemo(() => withAnswers(sessions, answeredAgents), [sessions, answeredAgents]);
 }
 
 /** How many items wait (the badges). */

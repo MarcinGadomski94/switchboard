@@ -8,13 +8,13 @@ import { V2Link } from '../nav.tsx';
 import { RowComputerTag, useAnyPaired } from './agent-row.tsx';
 import { agentStatusOf } from './agent-line.ts';
 import { everyoneAgents } from './everyone-model.ts';
-import { useNeedsYou } from './needs-you.ts';
+import { useNeedsYou, useWithAnswers } from './needs-you.ts';
 import { agentDisplayName, useTeamMembers } from './teammates.ts';
 
 /** D193: the open Everyone agents and conversations, live (this computer's and the paired ones'). */
 export function useEveryoneAgents(): readonly SessionListItem[] {
   const sessions = useSessionListOf();
-  return useMemo(() => everyoneAgents(sessions.data ?? []), [sessions.data]);
+  return useWithAnswers(useMemo(() => everyoneAgents(sessions.data ?? []), [sessions.data]));
 }
 
 /**

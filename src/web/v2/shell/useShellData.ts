@@ -9,7 +9,7 @@ import { useMachines } from '../../api/useMachines.ts';
 import { useSessionListOf } from '../../api/session-list.ts';
 import { useThrottled } from '../../api/useThrottled.ts';
 import { unfinishedCount } from '../agents/tasks/tasks-model.ts';
-import { useNeedsYou } from '../shared/needs-you.ts';
+import { plansWithAnswers, useNeedsYou, withAnswers } from '../shared/needs-you.ts';
 import { usePlans } from '../../plans/store.ts';
 import { useToast } from '../components/index.ts';
 import { WORDS } from '../glossary.ts';
@@ -65,12 +65,12 @@ export function usePinned(): { readonly entries: readonly PinnedEntry[]; readonl
   useHubEvent('sidebarLayoutChanged', () => layout.reload());
   const sessions = useSessionListOf();
   const crews = useCrewsList();
-  const { items } = useNeedsYou();
+  const { items, answeredAgents } = useNeedsYou();
   // D161: pinned projects, live through the Projects store (`planChanged`).
   const { plans } = usePlans();
   const toast = useToast();
   const pinned = (layout.data as SidebarLayout | null)?.pinned ?? NO_PINS;
-  const entries = useMemo(() => pinnedEntries(pinned, sessions.data ?? [], crews, needsByAgent(items), plans), [pinned, sessions.data, crews, items, plans]);
+  const entries = useMemo(() => pinnedEntries(pinned, withAnswers(sessions.data ?? [], answeredAgents), crews, needsByAgent(items), plansWithAnswers(plans, answeredAgents)), [pinned, sessions.data, crews, items, plans, answeredAgents]);
   // D201: the order is the shared layout's, so it is kept and synced as a pin is.
   const move = async (id: string, target: string, side: 'before' | 'after'): Promise<void> => {
     const index = pinMoveIndex(pinned, id, target, side);
@@ -93,14 +93,14 @@ export function useProjectsWorking(): boolean {
 
 /** The rail's counts, live. */
 export function useRailCounts(): RailCounts {
-  const { items } = useNeedsYou();
+  const { items, answeredAgents } = useNeedsYou();
   const members = useTeamMembers();
   const { plans } = usePlans();
   return useMemo(() => {
     const counts = railCounts(items, new Set(members.keys()));
     // 2026-11-15: Projects shows its steps that need you (their items are counted under Agents too); the larger count, so a plan-routed item is never counted twice.
-    return { ...counts, projects: Math.max(counts.projects, projectsNeedYou(plans)) };
-  }, [items, members, plans]);
+    return { ...counts, projects: Math.max(counts.projects, projectsNeedYou(plansWithAnswers(plans, answeredAgents))) };
+  }, [items, members, plans, answeredAgents]);
 }
 
 /**

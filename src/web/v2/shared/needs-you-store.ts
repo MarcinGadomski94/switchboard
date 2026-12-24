@@ -92,6 +92,28 @@ export interface NeedsYouSnapshot {
   readonly leaving: ReadonlySet<string>;
   /** Item keys whose transient answered line is gone (for their current answer). */
   readonly settled: ReadonlySet<string>;
+  /** D210: agents whose last waiting item was just answered here, with the status they read as until the server says so. */
+  readonly answeredAgents: ReadonlyMap<string, AnsweredStatus>;
+}
+
+/** D210: an agent answered here goes back to work, or (a dismissal, a decision about it) rests. */
+export type AnsweredStatus = 'run' | 'idle';
+
+/** D210: how long after its answer was sent an agent still reads as answered: the server's own update arrives in that time. */
+export const ANSWERED_AGENT_MS = 10_000;
+
+/** What an agent does once `action` answered it. */
+function statusAfter(action: AnswerAction): AnsweredStatus {
+  return action.type === 'questions' || action.type === 'permission' || action.type === 'reply' || action.type === 'retry' || action.type === 'send-back' ? 'run' : 'idle';
+}
+
+/**
+ * D210: the sessions as they read once the answers given here count: one that waits (`need`) and has nothing left to
+ * answer stops waiting at once, not after the Undo window and the server's round trip. The same list when none does.
+ */
+export function withAnswers<S extends { readonly id: string; readonly status: string; readonly turnWait?: unknown }>(sessions: readonly S[], answered: NeedsYouSnapshot['answeredAgents']): readonly S[] {
+  if (!sessions.some((session) => session.status === 'need' && answered.has(session.id))) return sessions;
+  return sessions.map((session) => (session.status === 'need' && answered.has(session.id) ? { ...session, status: answered.get(session.id) as AnsweredStatus, turnWait: null } : session));
 }
 
 /** The store's interface (see {@link createNeedsYouStore}). */
@@ -113,7 +135,7 @@ export interface NeedsYouStore {
   readonly flush: () => Promise<void>;
 }
 
-const EMPTY: NeedsYouSnapshot = { items: [], loaded: false, error: null, answered: new Map(), pending: new Set(), errors: new Map(), leaving: new Set(), settled: new Set() };
+const EMPTY: NeedsYouSnapshot = { items: [], loaded: false, error: null, answered: new Map(), pending: new Set(), errors: new Map(), leaving: new Set(), settled: new Set(), answeredAgents: new Map() };
 
 /**
  * The usage alerts of a `GET /api/system` reading: an account out of usage, or
@@ -167,6 +189,13 @@ function oneAtATime(work: () => Promise<void>): () => Promise<void> {
   return run;
 }
 
+/** D210: as {@link withAnswers}, for the plans: a step whose agent was just answered runs again. */
+export function plansWithAnswers<P extends { readonly items: readonly { readonly state: string; readonly runSessionId: string | null }[] }>(plans: readonly P[], answered: NeedsYouSnapshot['answeredAgents']): readonly P[] {
+  const over = (item: P['items'][number]): boolean => (item.state === 'question' || item.state === 'needs-you') && item.runSessionId !== null && answered.get(item.runSessionId) === 'run';
+  if (!plans.some((plan) => plan.items.some(over))) return plans;
+  return plans.map((plan) => (plan.items.some(over) ? { ...plan, items: plan.items.map((item) => (over(item) ? { ...item, state: 'running' } : item)) } : plan));
+}
+
 /** Builds a store over `deps` (the page uses {@link needsYouStore}). */
 export function createNeedsYouStore(deps: NeedsYouDeps): NeedsYouStore {
   let snapshot: NeedsYouSnapshot = EMPTY;
@@ -194,6 +223,13 @@ export function createNeedsYouStore(deps: NeedsYouDeps): NeedsYouStore {
   /** Fading lines and gone lines: item key → the answer time they belong to. */
   const leaving = new Map<string, string>();
   const settled = new Map<string, string>();
+  /** D210: item key → its agent, answered here, and the timer that forgets it. */
+  const answeredItems = new Map<string, { readonly sessionId: string; readonly status: AnsweredStatus; timer: ReturnType<typeof setTimeout> | null }>();
+  const forgetAgent = (key: string): void => {
+    const timer = answeredItems.get(key)?.timer;
+    if (timer) clearTimeout(timer);
+    answeredItems.delete(key);
+  };
   let readers = 0;
 
   const dismissed = (): Set<string> => {
@@ -219,7 +255,9 @@ export function createNeedsYouStore(deps: NeedsYouDeps): NeedsYouStore {
     const usage = usageAlerts(system, deps.now(), firstSeen).filter((alert) => !gone.has(alert.key));
     const items = mergeNeedsYou({ inbox, team, notes, usage, computers }, hidden);
     const current = (marks: ReadonlyMap<string, string>): Set<string> => new Set([...marks].filter(([key, at]) => answered.get(key)?.at === at).map(([key]) => key));
-    snapshot = { items, loaded, error, answered: new Map(answered), pending: new Set(pending.keys()), errors: new Map(errors), leaving: current(leaving), settled: current(settled) };
+    const waiting = new Set(items.map((item) => item.agent?.sessionId));
+    const answeredAgents = new Map([...answeredItems.values()].filter((entry) => !waiting.has(entry.sessionId)).map((entry) => [entry.sessionId, entry.status]));
+    snapshot = { items, loaded, error, answered: new Map(answered), pending: new Set(pending.keys()), errors: new Map(errors), leaving: current(leaving), settled: current(settled), answeredAgents };
     for (const listener of listeners) listener();
   };
 
@@ -331,8 +369,16 @@ export function createNeedsYouStore(deps: NeedsYouDeps): NeedsYouStore {
     if (lineDue.has(key) && at) settle(key, at);
     try {
       await deps.send(entry.item, entry.action);
+      const agent = answeredItems.get(key);
+      if (agent) {
+        agent.timer = setTimeout(() => {
+          answeredItems.delete(key);
+          emit();
+        }, ANSWERED_AGENT_MS);
+      }
     } catch (caught) {
       hidden.delete(key);
+      forgetAgent(key);
       answered.delete(key);
       stopLine(key);
       leaving.delete(key);
@@ -377,6 +423,8 @@ export function createNeedsYouStore(deps: NeedsYouDeps): NeedsYouStore {
       answered.set(item.key, { key: item.key, summary: summaryOf(item, action), ...(detail ? { detail } : {}), at, where, kind: item.kind, title: item.title });
       while (answered.size > 200) answered.delete(answered.keys().next().value as string);
       startLine(item.key, at);
+      forgetAgent(item.key);
+      if (item.agent?.sessionId) answeredItems.set(item.key, { sessionId: item.agent.sessionId, status: statusAfter(action), timer: null });
       if (action.type === 'dismiss-local') {
         // Nothing to send: remembered on this browser.
         try {
@@ -399,6 +447,7 @@ export function createNeedsYouStore(deps: NeedsYouDeps): NeedsYouStore {
       clearTimeout(entry.timer);
       pending.delete(key);
       hidden.delete(key);
+      forgetAgent(key);
       answered.delete(key);
       stopLine(key);
       leaving.delete(key);
