@@ -21,7 +21,7 @@ import { type QuestionWorld, openWithHub, startQuestionWorld } from './question-
 let world: QuestionWorld;
 
 test.beforeAll(async () => {
-  world = await startQuestionWorld('artifacts-tab');
+  world = await startQuestionWorld('artifacts-tab', { keepArtifacts: true });
 });
 
 test.afterAll(async () => {

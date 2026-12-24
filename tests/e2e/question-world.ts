@@ -7,6 +7,7 @@ import { fakeGhBinEnv } from '../../tools/fake-gh/command.ts';
 import { makeTempDir, removeTempDir } from '../helpers/net.ts';
 import { type ServerProcess, startServer } from '../helpers/server-process.ts';
 import { seedFolderInDataDir } from '../helpers/folders.ts';
+import { openTempStore } from '../helpers/store.ts';
 
 /**
  * A real-path world for the notification specs (M3.4, D13): `node src/server/main.ts`
@@ -37,8 +38,9 @@ export interface QuestionWorld {
  * Starts the world (the server is stopped and the temp folder removed by `stop()`).
  * `options.env` adds variables to the server's env, which its fake-claude children
  * inherit (additive, D24: e.g. `FAKE_CLAUDE_REMOTE_CONTROL=unavailable`).
+ * `options.keepArtifacts` turns D211's question off: an agent's artifact is listed at once.
  */
-export async function startQuestionWorld(label: string, options: { readonly env?: Record<string, string> } = {}): Promise<QuestionWorld> {
+export async function startQuestionWorld(label: string, options: { readonly env?: Record<string, string>; readonly keepArtifacts?: boolean } = {}): Promise<QuestionWorld> {
   const tmp = await realpath(await makeTempDir(label));
   try {
     const workspace = path.join(tmp, 'work space');
@@ -68,6 +70,10 @@ export async function startQuestionWorld(label: string, options: { readonly env?
 
     // D14: the workspace is a saved folder (the default) in the server's database.
     await seedFolderInDataDir(path.join(tmp, 'data'), workspace);
+    if (options.keepArtifacts) {
+      const store = await openTempStore(path.join(tmp, 'data'));
+      await store.settings.set('artifacts.askFirst', false).finally(() => store.close());
+    }
     const serverEnv: Record<string, string> = {
       ...gitEnv,
       SWITCHBOARD_DATA_DIR: path.join(tmp, 'data'),

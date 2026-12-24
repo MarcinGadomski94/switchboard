@@ -87,6 +87,8 @@ describe('GET/PUT /api/settings (M8.2)', () => {
       'sessions.worktrees': true,
       'sessions.ultracode': false,
       'sessions.todoReminder': true,
+      // D211: an agent's new artifact waits for the developer's Keep.
+      'artifacts.askFirst': true,
       'sessions.checkpoints': true,
       'sessions.todoEnrich': true,
       'usage.warnAtPct': 90,

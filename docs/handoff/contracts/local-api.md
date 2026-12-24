@@ -375,6 +375,7 @@ Settings { …, "ui.sidebarHidden": false, "ui.rightPanelHidden": true }
 - **Settings** (`GET/PUT /api/settings`) gains the editable key `ui.toolsCollapsed`, boolean, default `false` (the sidebar's TOOLS section expanded). Like D41's keys: a value that is not a boolean → 422 `invalid`; `GET` always returns it (a stored value of the wrong type reads as `false`). Per install; not sent to paired machines. No new route or `/hub` event.
 
 ## Collapsible SESSIONS and CHATS (D106, 2026-10-14, additive)
+- **Asking before an artifact is saved (D211, additive):** Settings gains the editable boolean `artifacts.askFirst` (default `true`). While on, `POST /agent/v1/artifacts` answers a new artifact with `artifact.draft: true`; the Inbox has a system item (`systemKind: "artifact-keep"`) with the actions `artifact-keep` and `artifact-discard`. Drafts are in no developer list; `GET /agent/v1/artifacts` has them. After `artifact-discard` the agent's routes answer 409 `declined` for that id.
 - **Settings** (`GET/PUT /api/settings`) gains the editable keys `ui.sessionsCollapsed` and `ui.chatsCollapsed`, booleans, default `false` (the sidebar's SESSIONS / CHATS sections expanded), exactly like D101's `ui.toolsCollapsed`: a value that is not a boolean → 422 on that field; per install, not synced with paired machines.
 
 ## Solutions chosen by the agent (D38, 2026-09-29, additive)

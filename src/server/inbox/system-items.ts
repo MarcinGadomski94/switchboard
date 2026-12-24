@@ -137,6 +137,17 @@ export const REVIEW_ACTIONS: readonly InboxAction[] = [
   { id: REVIEW_MARK, label: 'Mark reviewed' },
 ];
 
+/**
+ * D211 (`docs/artifacts.md` → *Asking first*): kind of "<agent> wants to save an artifact", one per draft
+ * (`payload.artifactId`), brought up to date when the agent saves a new version of it: **Keep** and **Don't keep**.
+ */
+export const ARTIFACT_KEEP = 'artifact-keep';
+export const ARTIFACT_DISCARD = 'artifact-discard';
+export const ARTIFACT_KEEP_ACTIONS: readonly InboxAction[] = [
+  { id: ARTIFACT_KEEP, label: 'Keep' },
+  { id: ARTIFACT_DISCARD, label: 'Don’t keep' },
+];
+
 function isPayload(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -338,6 +349,7 @@ export class SystemItemService {
   #notWaiting: ((sessionId: string, at: string | null) => Promise<unknown>) | null = null;
   /** D166: Mark reviewed (`ReviewService.clear`). */
   #reviewed: ((sessionId: string) => Promise<unknown>) | null = null;
+  #artifactDecision: ((artifactId: string, keep: boolean) => Promise<void>) | null = null;
   #unsubscribe: (() => void) | null = null;
   #unsubscribeParent: (() => void) | null = null;
   #unsubscribeClosed: (() => void) | null = null;
@@ -1112,6 +1124,29 @@ export class SystemItemService {
     return created;
   }
 
+  /** D211: plugs in what Keep / Don't keep do (`ArtifactService.decide`). */
+  useArtifactDecision(decide: ((artifactId: string, keep: boolean) => Promise<void>) | null): void {
+    this.#artifactDecision = decide;
+  }
+
+  async #openArtifactItem(artifactId: string): Promise<SystemItemRecord | undefined> {
+    return (await this.#store.systemItems.list(['open'])).find((item) => item.kind === ARTIFACT_KEEP && isPayload(item.payload) && item.payload['artifactId'] === artifactId);
+  }
+
+  /** D211: asks whether to keep draft `artifactId`: one item per draft, its open one brought up to date. */
+  async artifactNotice(input: { readonly sessionId: string; readonly artifactId: string; readonly source: string; readonly title: string; readonly detail: string }): Promise<void> {
+    const open = await this.#openArtifactItem(input.artifactId);
+    if (open) await this.#store.systemItems.update(open.id, { title: input.title, detail: input.detail });
+    else await this.#store.systemItems.create({ kind: ARTIFACT_KEEP, source: input.source, status: 'need', title: input.title, detail: input.detail, branches: [], actions: [...ARTIFACT_KEEP_ACTIONS], sessionId: input.sessionId, payload: { artifactId: input.artifactId } });
+    await this.#publishInbox();
+  }
+
+  /** D211: closes draft `artifactId`'s item (it was deleted). */
+  async closeArtifactNotice(artifactId: string, outcome: string): Promise<void> {
+    const open = await this.#openArtifactItem(artifactId);
+    if (open && (await this.#closeQuietly(open.id, outcome))) await this.#publishInbox();
+  }
+
   /** D166: closes session `sessionId`'s open "Review" items with `outcome`; answers how many. */
   async closeReviewNotices(sessionId: string, outcome: string): Promise<number> {
     let closed = 0;
@@ -1403,6 +1438,12 @@ export class SystemItemService {
   async #perform(item: SystemItemRecord, action: string): Promise<void> {
     // D191: Review is a link (Settings › Advanced › Clean-up).
     if (item.kind === STRAY_WORKTREES && action === STRAY_REVIEW) throw new SystemItemError('refused', 'Review is a link: open Settings › Advanced › Clean-up');
+    // D211: an agent's draft artifact is kept, or deleted.
+    if (item.kind === ARTIFACT_KEEP) {
+      if (!this.#artifactDecision) throw new SystemItemError('unavailable', 'saving artifacts is not available');
+      await this.#artifactDecision(String(isPayload(item.payload) ? item.payload['artifactId'] : ''), action === ARTIFACT_KEEP);
+      return;
+    }
     // D166: Open changes is a link (the agent's Changes tab); Mark reviewed clears the agent's pending review.
     if (item.kind === REVIEW && action === REVIEW_OPEN_CHANGES) throw new SystemItemError('refused', 'Open changes is a link: open the agent’s Changes');
     if (item.kind === REVIEW && action === REVIEW_MARK) {

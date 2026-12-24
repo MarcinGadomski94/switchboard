@@ -738,7 +738,7 @@ export function charterInstruction(role: string, team: string, charter: TeamChar
   return [
     `You are now ${role} in team ${team}. Charter: owns: ${charterLine(charter.owns)}. Produces: ${charterLine(charter.produces)}.${how === '' ? '' : ` How it works: ${how}.`} Never does: ${charterLine(charter.neverDoes)}.`,
     `Ask the developer before: ${needs}.`,
-    'Work arrives as hand-offs in your todo list. Use team_members to see the team, team_handoff to give another member work, and team_report to post a short status line. Save deliverables with artifact_save.',
+    'Work arrives as hand-offs in your todo list. Use team_members to see the team, team_handoff to give another member work, and team_report to post a short status line. Save an artifact (artifact_save) only for a document the developer asked for or will clearly need later.',
   ].join(' ');
 }
 

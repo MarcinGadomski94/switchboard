@@ -47,6 +47,20 @@ The agent routes are `GET /agent/v1/artifacts`, `POST /agent/v1/artifacts` and
 `GET /agent/v1/artifacts/{id}[?version=n]`, behind the session's agent token
 (`docs/security.md` → *Agent todo tools*): the session is always the token's.
 
+### Asking first (D211)
+A **new** artifact of an agent is a **draft** (`artifacts_saved.draft`, migration **0070**) until the
+developer says **Keep** in Needs you (system item `artifact-keep`: title, kind, size and the first 400
+characters; one per draft, brought up to date when the agent saves a new version of it).
+
+- The agent is not held up: `artifact_save` answers with the id and says the artifact waits; the agent can
+  read it and save new versions of it. A draft is in no list, count or search.
+- **Don't keep** deletes it. The agent is not woken for that: it hears it if it uses the id again
+  (409 `declined`: do not save it again unless the developer asks).
+- **Not asked:** scheduled work (the newest message is a loop's firing, or a routine's run the developer has
+  not written to), a new version of a kept artifact, the developer's own Save as artifact, and everything
+  while **Settings → Ask before an agent saves an artifact** (`artifacts.askFirst`, on by default) is off.
+- A draft whose session was deleted shows as any artifact without a session (nothing is lost).
+
 ### The developer: Save as artifact
 - An agent's chat message has a **⋯** (on hover or focus; always on touch
   screens) → **Save as artifact**: a dialog with the title prefilled from the
@@ -67,7 +81,9 @@ mockups) with the switchboard artifact_save tool; update the same artifact
 instead of creating new ones." 1.13.0's default counts as an earlier default (D68's
 convention): a stored text equal to it reads as the new default; an edited text
 stays the developer's. The "short" bound of the tests moved from 560 to 740
-characters (the new default is 731).
+characters (the new default is 731). D211 turned the sentence round, since agents saved far more than was read:
+save one "only for a document the developer asks for or clearly needs later"; the text before it counts
+as an earlier default too.
 
 ## Kinds, versions and limits
 

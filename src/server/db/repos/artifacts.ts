@@ -17,6 +17,8 @@ export interface ArtifactRecord {
   readonly openedAt: string | null;
   /** D200 (0067): when an agent last read it, `null` = not yet. */
   readonly agentReadAt: string | null;
+  /** D211 (0070): an agent saved it and the developer has not said Keep yet: in no list. */
+  readonly draft: boolean;
   /** D209: when this install began to note the two dates (0067), for an artifact older than that; else `null`. */
   readonly accessSince: string | null;
   /** The latest version's number (= how many versions there are). */
@@ -65,7 +67,7 @@ const VERSION_SPEC: TableSpec<ArtifactVersionRecord> = {
 };
 
 /** The artifact columns plus its latest version's number and size. */
-const SELECT = `SELECT a.id, a.session_id, a.title, a.kind, a.language, a.created_by, a.created_at, a.updated_at, a.opened_at, a.agent_read_at,
+const SELECT = `SELECT a.id, a.session_id, a.title, a.kind, a.language, a.created_by, a.created_at, a.updated_at, a.opened_at, a.agent_read_at, a.draft,
   (SELECT applied_at FROM schema_migrations WHERE version = 67 AND applied_at > a.created_at) AS access_since,
   v.n AS versions, v.size AS size
   FROM artifacts_saved a JOIN artifact_versions v ON v.artifact_id = a.id AND v.n = (SELECT MAX(n) FROM artifact_versions WHERE artifact_id = a.id)`;
@@ -82,6 +84,7 @@ function fromRow(row: Row): ArtifactRecord {
     updatedAt: String(row['updated_at']),
     openedAt: row['opened_at'] === null ? null : String(row['opened_at']),
     agentReadAt: row['agent_read_at'] === null ? null : String(row['agent_read_at']),
+    draft: Number(row['draft']) === 1,
     accessSince: row['access_since'] === null ? null : String(row['access_since']),
     versions: Number(row['versions']),
     size: Number(row['size']),
@@ -106,12 +109,14 @@ export class ArtifactRepository {
     readonly kind: ArtifactKind;
     readonly language: string | null;
     readonly version: ArtifactVersionInput;
+    /** D211: saved, but waiting for the developer's Keep (default: kept). */
+    readonly draft?: boolean;
   }): Promise<ArtifactRecord> {
     transaction(this.#ctx.db, () => {
       const ts = this.#ctx.now();
       this.#versions
-        .statement('INSERT INTO artifacts_saved (id, session_id, title, kind, language, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-        .run(input.id, input.sessionId, input.title, input.kind, input.language, input.version.createdBy, ts, ts);
+        .statement('INSERT INTO artifacts_saved (id, session_id, title, kind, language, created_by, created_at, updated_at, draft) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(input.id, input.sessionId, input.title, input.kind, input.language, input.version.createdBy, ts, ts, input.draft ? 1 : 0);
       this.#insertVersion(input.id, 1, input.version, ts);
     });
     const created = await this.get(input.id);
@@ -144,12 +149,16 @@ export class ArtifactRepository {
     return row ? fromRow(row) : null;
   }
 
-  /** Artifacts (of one session when `sessionId` is given), the most recently saved first. */
-  async list(query: { readonly sessionId?: string } = {}): Promise<ArtifactRecord[]> {
+  /**
+   * Artifacts (of one session when `sessionId` is given), the most recently saved first. D211: drafts only with
+   * `drafts`, or once their session is gone (nobody can be asked about them any more).
+   */
+  async list(query: { readonly sessionId?: string; readonly drafts?: boolean } = {}): Promise<ArtifactRecord[]> {
+    const kept = query.drafts ? '1' : '(a.draft = 0 OR a.session_id IS NULL)';
     const rows =
       query.sessionId === undefined
-        ? this.#versions.statement(`${SELECT} ORDER BY a.updated_at DESC, a.rowid DESC`).all()
-        : this.#versions.statement(`${SELECT} WHERE a.session_id = ? ORDER BY a.updated_at DESC, a.rowid DESC`).all(query.sessionId);
+        ? this.#versions.statement(`${SELECT} WHERE ${kept} ORDER BY a.updated_at DESC, a.rowid DESC`).all()
+        : this.#versions.statement(`${SELECT} WHERE a.session_id = ? AND ${kept} ORDER BY a.updated_at DESC, a.rowid DESC`).all(query.sessionId);
     return rows.map(fromRow);
   }
 
@@ -177,6 +186,11 @@ export class ArtifactRepository {
   async markAccessed(id: string, by: ArtifactAuthor): Promise<void> {
     const column = by === 'agent' ? 'agent_read_at' : 'opened_at';
     this.#versions.statement(`UPDATE artifacts_saved SET ${column} = ? WHERE id = ?`).run(this.#ctx.now(), id);
+  }
+
+  /** D211: the developer keeps draft `id`. */
+  async keep(id: string): Promise<void> {
+    this.#versions.statement('UPDATE artifacts_saved SET draft = 0 WHERE id = ?').run(id);
   }
 
   /** Deletes an artifact and its versions (their files are the caller's). */

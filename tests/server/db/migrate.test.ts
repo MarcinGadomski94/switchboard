@@ -1206,8 +1206,8 @@ describe('0048 artifact pdf (D126)', () => {
     const store = await openStore(file);
     try {
       expect(store.migrations.applied).toEqual(shipped.filter((m) => m.version >= 48).map((m) => m.version));
-      // (0067 adds the two access dates, empty.)
-      expect(store.db.prepare('SELECT rowid, * FROM artifacts_saved ORDER BY id').all()).toEqual(rowsBefore.map((row) => ({ ...row, opened_at: null, agent_read_at: null })));
+      // (0067 adds the two access dates, empty; 0070 the draft mark, off.)
+      expect(store.db.prepare('SELECT rowid, * FROM artifacts_saved ORDER BY id').all()).toEqual(rowsBefore.map((row) => ({ ...row, opened_at: null, agent_read_at: null, draft: 0 })));
       expect(store.db.prepare("SELECT id, kind, ref, session_id, title, body, ts FROM search_items WHERE kind = 'artifact' ORDER BY ref").all()).toEqual(searchBefore);
       expect([(await store.artifacts.version('a000000001', 1))?.content, (await store.artifacts.version('a000000001', 2))?.content]).toEqual(['# Plan', '# Plan 2']);
       expect(store.db.prepare('PRAGMA foreign_key_list(artifact_versions)').all().map((row) => (row as { table: string }).table)).toEqual(['artifacts_saved']);

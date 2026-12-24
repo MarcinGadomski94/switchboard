@@ -169,7 +169,7 @@ export function chatInstruction(lookAt: readonly string[]): string {
     "Before you ask the user a question that refers to a proposal, table, list, plan or comparison, write that content out in a message first, then ask. Never refer to content 'above' that you have not actually written in this conversation.",
     "Todo list: when asked to add to it, use the switchboard todo tools with a title, short description, handover plan (or 'No plan: reason'), priority and estimate (minutes).",
     CHAT_SWITCHBOARD_TOOLS_LINE,
-    'Save deliverables the developer should see (plans, reports, docs, tables, diagrams, mockups) with the switchboard artifact_save tool, giving the text as content; update the same artifact (its id) instead of creating new ones. An image or PDF artifact needs path instead: a file in the folders you may read or one the developer attached (it is copied; nothing is written).',
+    'Save an artifact (a plan, report, doc, table, diagram or mockup) with the switchboard artifact_save tool only when the developer asks for one or will clearly need it later, giving the text as content; update the same artifact (its id) instead of creating new ones. An image or PDF artifact needs path instead: a file in the folders you may read or one the developer attached (it is copied; nothing is written).',
   ].join(' ');
 }
 

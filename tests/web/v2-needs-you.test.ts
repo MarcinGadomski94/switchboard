@@ -247,6 +247,12 @@ describe('D131 · the store: answering anywhere answers it everywhere, with Undo
     return { store, sent, storage, setList: (next: InboxItem[]) => (list = next) };
   }
 
+  it('D211: an artifact an agent wants to save asks Keep or Don’t keep', () => {
+    const item = fromInbox(inbox({ id: 'a1', kind: 'system', systemKind: 'artifact-keep', label: 'Save this artifact?', title: 'Release plan', detail: 'MD · 1.2 KB', actions: [{ id: 'artifact-keep', label: 'Keep' }, { id: 'artifact-discard', label: 'Don’t keep' }] }));
+    expect(item).toMatchObject({ kind: 'artifact', title: 'Release plan', text: 'MD · 1.2 KB' });
+    expect(cardButtons(item).map((button) => [button.label, button.variant])).toEqual([['Keep', 'primary'], ['Don’t keep', 'default']]);
+  });
+
   it('D210: the agent stops needing you with its last answer, before it is sent, until the server says so; Undo and a refusal bring it back', async () => {
     let refuse = false;
     let list: InboxItem[] = [QUESTION, PERMISSION];

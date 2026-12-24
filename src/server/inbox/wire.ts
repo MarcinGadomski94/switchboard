@@ -289,6 +289,8 @@ export const SYSTEM_ITEM_LABELS: Readonly<Record<string, string>> = {
   'mcp-sign-in': 'Sign in',
   // D166: an agent's finished turns that changed files, unread until reviewed.
   review: 'To review',
+  // D211: an agent's artifact waits for Keep.
+  'artifact-keep': 'Save this artifact?',
 };
 
 /**
@@ -329,7 +331,7 @@ export function systemItem(record: SystemItemRecord): InboxItem {
     label: `${SYSTEM_ITEM_LABELS[record.kind] ?? record.kind}${record.kind === 'turn-waiting' && isRecord(record.payload) && record.payload['detected'] === true ? ' · detected' : ''}`,
     // D124: a "Waiting for you" item says its kind (the push and Team read it).
     // D166: a "To review" item says its kind too (the UI's green card, the push).
-    ...(record.kind === 'turn-waiting' || record.kind === 'account-needs-you' || record.kind === 'account-hint' || record.kind === 'review' ? { systemKind: record.kind } : {}),
+    ...(record.kind === 'turn-waiting' || record.kind === 'account-needs-you' || record.kind === 'account-hint' || record.kind === 'review' || record.kind === 'artifact-keep' ? { systemKind: record.kind } : {}),
     ...(command !== null ? { command } : {}),
     // D184: the server an MCP sign-in item is about.
     ...(record.kind === 'mcp-sign-in' && isRecord(record.payload) && typeof record.payload['server'] === 'string' ? { mcpServer: record.payload['server'] } : {}),

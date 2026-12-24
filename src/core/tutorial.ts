@@ -232,6 +232,7 @@ const V2_5_34 = '2.5.34';
 const V2_5_35 = '2.5.35';
 const V2_5_37 = '2.5.37';
 const V2_5_39 = '2.5.39';
+const V2_5_42 = '2.5.42';
 
 /** Team (D100): the steps on the Team page say this when it is not on screen (D132: Team is always on, so they point to its sidebar icon). */
 const TEAM_OPEN = 'Open Team in the sidebar (the ⚑ icon) to see this. ';
@@ -2714,6 +2715,25 @@ export const WHATS_NEW: readonly WhatsNewFeature[] = [
         todo: ['Open an agent and find Memory above the message box.'],
         anchors: ['v2-agent-memory', 'v2-tab-agents'],
         missing: 'Open an agent: it is in the row above the message box.',
+      },
+    ],
+  },
+  // D211: an agent asks before it saves an artifact (docs/artifacts.md → Asking first).
+  {
+    id: 'artifact-ask',
+    decision: 'D211',
+    version: V2_5_42,
+    title: 'Agents ask before saving an artifact',
+    ui: 'v2',
+    steps: [
+      {
+        id: 'ask',
+        title: 'Keep it, or not',
+        what: 'When an agent wants to save an artifact, Needs you shows its title and how it starts, with Keep and Don’t keep. The agent carries on meanwhile, and the artifact is in no list until you keep it. Routines, loops and new versions of an artifact you kept do not ask. Agents are also told to save fewer of them. The switch is in Settings, with the other agent settings.',
+        todo: ['Ask an agent to save a short document as an artifact.', 'Open Needs you and choose Keep or Don’t keep.'],
+        anchors: ['v2-nav-home'],
+        v2Route: '/needs-you',
+        missing: 'Open Needs you: the question shows there once an agent wants to save an artifact.',
       },
     ],
   },

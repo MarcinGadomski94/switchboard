@@ -133,6 +133,7 @@ export function systemKindOf(item: Pick<InboxItem, 'kind' | 'systemKind' | 'labe
   if (item.kind !== 'system') return null;
   const ids = new Set((item.actions ?? []).map((action) => action.id));
   if (item.systemKind === 'turn-waiting' || item.label.startsWith('Waiting for you')) return 'ask';
+  if (item.systemKind === 'artifact-keep') return 'artifact';
   // D166: an agent's finished turns that changed files (the green card).
   if (item.systemKind === 'review' || ids.has('mark-reviewed')) return 'review';
   // D154: a failed move (Try again reopens the move dialog): a stop that waits for the developer.

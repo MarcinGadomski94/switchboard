@@ -84,6 +84,8 @@ beforeAll(async () => {
   await writeFile(path.join(tmp, 'secret.txt'), 'outside');
   await symlink(path.join(tmp, 'secret.txt'), path.join(work, 'link.txt'));
   store = await openTempStore(tmp, { now: () => new Date((clock += 60_000)) });
+  // D211: these tests are about saved artifacts, not about asking first (artifact-ask.test.ts).
+  await store.settings.set('artifacts.askFirst', false);
   token = generateToken();
   const bus = new HubBus();
   bus.subscribe((message) => {

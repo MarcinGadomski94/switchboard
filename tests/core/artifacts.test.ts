@@ -158,7 +158,7 @@ describe('D89 · the MCP tools', () => {
     expect(save.annotations).toEqual({ title: 'Save an artifact', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false });
     expect(save.inputSchema).toMatchObject({ required: ['title', 'kind'], additionalProperties: false });
     expect(Object.keys(save.inputSchema['properties'] as object)).toEqual(['title', 'kind', 'content', 'path', 'language', 'id']);
-    for (const words of ['deliverable', 'report', 'Not for ordinary file edits', 'new version', 'near-duplicates']) expect(save.description).toContain(words);
+    for (const words of ['Only when the developer asks', 'report', 'Not for ordinary file edits', 'new version', 'near-duplicates']) expect(save.description).toContain(words);
     for (const tool of ARTIFACT_TOOLS.slice(1)) expect(tool.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false, openWorldHint: false });
     for (const tool of ARTIFACT_TOOLS) {
       for (const [name, property] of Object.entries((tool.inputSchema['properties'] ?? {}) as Record<string, { description?: string }>)) expect(property.description, `${tool.name}.${name}`).toBeTruthy();

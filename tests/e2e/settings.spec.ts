@@ -251,6 +251,7 @@ test('Sessions & worktrees and the usage threshold persist in SQLite, also acros
     'Clean up merged worktrees automatically',
     'Also delete the branch on the remote',
     'Remind the agent to finish started todos',
+    'Ask before an agent saves an artifact',
     'Save a checkpoint before each turn',
     'Let the agent fill in captured todos',
     'Standing instruction for agents',
@@ -267,6 +268,7 @@ test('Sessions & worktrees and the usage threshold persist in SQLite, also acros
     'off',
     'from AGENTS.md',
     // D145: the clean-up and its remote option (the archive's period is a select, not a value).
+    'on',
     'on',
     'on',
     'on',

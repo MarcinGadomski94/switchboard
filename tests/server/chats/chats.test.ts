@@ -392,6 +392,8 @@ describe('D106 follow-up · a chat saves artifacts', () => {
   async function listening(env: Record<string, string>): Promise<{ w: SupervisorWorld; port: number }> {
     world = await makeSupervisorWorld({ parentEnv: { FAKE_CLAUDE_MCP_RUN: '1', ...env } });
     const w = world;
+    // D211: these tests read the artifact at once; asking first has its own (artifact-ask.test.ts).
+    await w.store.settings.set('artifacts.askFirst', false);
     token = generateToken();
     const bus = new HubBus();
     published = [];

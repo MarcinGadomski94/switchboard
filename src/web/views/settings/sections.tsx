@@ -101,7 +101,7 @@ export function SessionsSection({
   readonly autoCleanWords?: AutoCleanWords;
 }) {
   const [busy, setBusy] = useState(false);
-  const flip = (key: 'sessions.worktrees' | 'sessions.ultracode' | 'sessions.todoReminder' | 'sessions.checkpoints' | 'sessions.todoEnrich' | 'sessions.freshOffer'): void => {
+  const flip = (key: 'sessions.worktrees' | 'sessions.ultracode' | 'sessions.todoReminder' | 'sessions.checkpoints' | 'sessions.todoEnrich' | 'sessions.freshOffer' | 'artifacts.askFirst'): void => {
     setBusy(true);
     void save({ [key]: !settings[key] }).finally(() => setBusy(false));
   };
@@ -145,6 +145,10 @@ export function SessionsSection({
         description="When a turn ends with an item it started still in progress, send it one reminder to mark it done or say what's left"
       >
         <ToggleValue label="Remind the agent to finish started todos" value={settings['sessions.todoReminder']} disabled={busy} onToggle={() => flip('sessions.todoReminder')} />
+      </Row>
+      {/* D211: an agent's new artifact waits for Keep in Needs you. */}
+      <Row id="artifacts-ask" label="Ask before an agent saves an artifact" description="A new artifact waits in Needs you until you keep it; the agent carries on meanwhile. Routines, loops and new versions of an artifact you kept never ask">
+        <ToggleValue label="Ask before an agent saves an artifact" value={settings['artifacts.askFirst']} disabled={busy} onToggle={() => flip('artifacts.askFirst')} />
       </Row>
       {/* D80: a checkpoint of the session's git working trees before each turn (Undo a turn). */}
       <Row

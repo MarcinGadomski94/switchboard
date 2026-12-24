@@ -1148,7 +1148,8 @@ export class PlanService {
     const plan = await this.#plan(planId);
     const artifacts: PlanArtifactRef[] = [];
     for (const [sessionId, owner] of await this.#planSessions(plan)) {
-      for (const record of await this.#store.artifacts.list({ sessionId })) artifacts.push({ id: record.id, title: record.title, kind: record.kind, sessionId, owner });
+      // D211: its agents read a draft too; only the developer's lists wait for Keep.
+      for (const record of await this.#store.artifacts.list({ sessionId, drafts: true })) artifacts.push({ id: record.id, title: record.title, kind: record.kind, sessionId, owner });
     }
     return { interview: this.#headDevs.interviewOf(planId), artifacts };
   }

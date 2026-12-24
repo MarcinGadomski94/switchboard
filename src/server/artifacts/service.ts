@@ -12,18 +12,22 @@ import {
   ARTIFACT_VERSIONS_MAX,
   ARTIFACTS_PER_SESSION_MAX,
   artifactExtension,
+  artifactSizeLabel,
   checkArtifactLanguage,
   checkArtifactTitle,
   isArtifactKind,
   isPdfBytes,
+  kindTag,
   textContentProblem,
   utf8Size,
 } from '../../core/artifacts.ts';
 import { sniffType } from '../../core/attachments.ts';
+import type { EventPayload } from '../../core/event-payload.ts';
 import { ATTACHMENTS_DIR } from '../attachments/service.ts';
 import type { ArtifactRecord, ArtifactVersionInput, ArtifactVersionRecord } from '../db/repos/artifacts.ts';
 import type { SessionRecord } from '../db/repos/sessions.ts';
 import type { Store } from '../db/store.ts';
+import { ARTIFACT_DISCARD, ARTIFACT_KEEP, type SystemItemService } from '../inbox/system-items.ts';
 import { toArtifact } from '../sessions/wire.ts';
 import type { HubBus } from '../hub/bus.ts';
 
@@ -50,6 +54,9 @@ export class ArtifactError extends Error {
   }
 }
 
+/** D211: how much of a text artifact its Needs-you item shows (characters). */
+const DRAFT_PREVIEW_MAX = 400;
+
 /** Options of {@link ArtifactService}. */
 export interface ArtifactServiceOptions {
   readonly store: Store;
@@ -57,6 +64,8 @@ export interface ArtifactServiceOptions {
   readonly dataDir: string;
   /** Publishes the session's `sessionUpdated` (the header's Artifacts count). */
   readonly announce?: (sessionId: string) => Promise<void>;
+  /** D211: the Needs-you item that asks to keep an agent's artifact (absent: nothing is asked). */
+  readonly systemItems?: Pick<SystemItemService, 'artifactNotice' | 'closeArtifactNotice'>;
   /** A new artifact id (tests pin it). */
   readonly newId?: () => string;
   /** D89 ruling: the built UI's folder, whose `vendor/mermaid.min.js` draws Mermaid artifacts (absent: Mermaid shows as source). */
@@ -139,6 +148,7 @@ export class ArtifactService {
   readonly #root: string;
   readonly #dataDir: string;
   readonly #announce: ((sessionId: string) => Promise<void>) | null;
+  readonly #systemItems: ArtifactServiceOptions['systemItems'];
   readonly #newId: () => string;
   readonly #webRoot: string | null;
   #mermaid: Promise<string | null> | null = null;
@@ -149,6 +159,7 @@ export class ArtifactService {
     this.#dataDir = options.dataDir;
     this.#root = path.join(options.dataDir, ARTIFACTS_DIR);
     this.#announce = options.announce ?? null;
+    this.#systemItems = options.systemItems;
     this.#newId = options.newId ?? (() => randomBytes(5).toString('hex'));
     this.#webRoot = options.webRoot ?? null;
   }
@@ -174,14 +185,17 @@ export class ArtifactService {
   /** Artifact `artifactId` of session `sessionId`, else 404. */
   async #artifact(sessionId: string, artifactId: string): Promise<ArtifactRecord> {
     const record = ARTIFACT_ID.test(artifactId) ? await this.#store.artifacts.get(artifactId) : null;
+    if (!record && ARTIFACT_ID.test(artifactId) && (await this.#declined(sessionId, artifactId))) {
+      throw new ArtifactError(409, 'declined', `the developer chose not to keep artifact ${artifactId}: do not save it again unless they ask; give the content in the chat if they still need it`);
+    }
     if (!record || record.sessionId !== sessionId) throw new ArtifactError(404, 'not-found', `no artifact ${artifactId} in this session (artifact_list shows the ids)`);
     return record;
   }
 
-  /** The session's artifacts, newest first. */
-  async list(sessionId: string): Promise<Artifact[]> {
+  /** The session's artifacts, newest first; D211: with its drafts for the `agent`. */
+  async list(sessionId: string, by: ArtifactAuthor = 'developer'): Promise<Artifact[]> {
     await this.#session(sessionId);
-    return (await this.#store.artifacts.list({ sessionId })).map(toArtifact);
+    return (await this.#store.artifacts.list({ sessionId, drafts: by === 'agent' })).map(toArtifact);
   }
 
   /** One artifact, its versions and one version's text (the latest unless `version` names another). */
@@ -267,10 +281,43 @@ export class ArtifactService {
     const lang = kind === 'code' ? language.value : null;
     const saved = existing
       ? await this.#store.artifacts.addVersion(existing.id, { title: title.value, language: lang, version })
-      : await this.#store.artifacts.create({ id: artifactId, sessionId, title: title.value, kind, language: lang, version });
+      : await this.#store.artifacts.create({ id: artifactId, sessionId, title: title.value, kind, language: lang, version, draft: author === 'agent' && (await this.#asksFirst(sessionId)) });
     if (!saved) throw new ArtifactError(404, 'not-found', `no artifact ${artifactId} in this session`);
     await this.#changed(sessionId, saved.id, 'saved');
+    if (saved.draft) {
+      const size = `${kindTag(saved)} · ${artifactSizeLabel(saved.size)}`;
+      const start = version.content !== null && kind !== 'html' && kind !== 'svg' ? version.content.trim().slice(0, DRAFT_PREVIEW_MAX) : '';
+      const cut = start.length === DRAFT_PREVIEW_MAX ? '…' : '';
+      await this.#systemItems?.artifactNotice({ sessionId, artifactId: saved.id, source: session.title ?? session.name, title: saved.title, detail: start === '' ? size : `${size}\n\n${start}${cut}` });
+    }
     return { artifact: toArtifact(saved), version: saved.versions, created: existing === null };
+  }
+
+  /**
+   * D211: whether the developer is asked before an artifact of this session's agent counts: the setting is on and the
+   * agent is not doing scheduled work: a loop's firing, or a routine's run before the developer wrote to it.
+   */
+  async #asksFirst(sessionId: string): Promise<boolean> {
+    if (!this.#systemItems || (await this.#store.settings.get('artifacts.askFirst')) === false) return false;
+    const { events, schedules } = this.#store;
+    const last = await events.latestUserMessageId(sessionId);
+    const payload = last > 0 ? ((await events.get(last))?.payload as EventPayload | undefined) : null;
+    if (payload?.type === 'user' && payload.loop) return false;
+    return (await schedules.runBySession(sessionId)) === null || (await events.countUserMessages(sessionId)) > 1;
+  }
+
+  /** D211: the developer said Don't keep to this session's artifact `artifactId`. */
+  async #declined(sessionId: string, artifactId: string): Promise<boolean> {
+    return (await this.#store.systemItems.list(['closed'])).some((item) => item.kind === ARTIFACT_KEEP && item.sessionId === sessionId && item.closedAction === ARTIFACT_DISCARD && (item.payload as { artifactId?: unknown } | null)?.artifactId === artifactId);
+  }
+
+  /** D211: the developer's answer about a draft: it joins the lists, or goes. An artifact already gone needs nothing. */
+  async decide(artifactId: string, keep: boolean): Promise<void> {
+    const record = await this.#store.artifacts.get(artifactId);
+    if (!record?.draft) return;
+    if (!keep) return this.#delete(record, record.sessionId);
+    await this.#store.artifacts.keep(record.id);
+    await this.#changed(record.sessionId, record.id, 'saved');
   }
 
   async #freshId(): Promise<string> {
@@ -355,6 +402,7 @@ export class ArtifactService {
     await this.#session(sessionId);
     const record = await this.#artifact(sessionId, artifactId);
     await this.#delete(record, sessionId);
+    if (record.draft) await this.#systemItems?.closeArtifactNotice(record.id, 'deleted');
   }
 
   /**

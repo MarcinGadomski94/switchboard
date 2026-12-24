@@ -20,7 +20,7 @@ let world: QuestionWorld;
 const ids: Record<string, string> = {};
 
 test.beforeAll(async () => {
-  world = await startQuestionWorld('artifacts-page');
+  world = await startQuestionWorld('artifacts-page', { keepArtifacts: true });
 });
 
 test.afterAll(async () => {

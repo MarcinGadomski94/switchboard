@@ -59,6 +59,8 @@ export interface KnownSettings {
    * agent one reminder to finish it (`docs/todos.md` → *In progress (D75)*). Editable, default `true`.
    */
   readonly 'sessions.todoReminder': boolean;
+  /** D211: an agent's new artifact waits for the developer's Keep in Needs you, unless scheduled work saves it. Editable, default `true`. */
+  readonly 'artifacts.askFirst': boolean;
   /**
    * D80: before each turn of a supervised session, save a checkpoint of its git working trees
    * (hidden refs), so a turn can be reverted (`docs/undo.md`). Editable, default `true`.
@@ -195,7 +197,7 @@ export function isNewSessionMode(value: unknown): value is NewSessionMode {
  * one more: choices offered to the developer go in an AskUserQuestion card, not a list in the message.
  */
 export const DEFAULT_STANDING_INSTRUCTION =
-  "Before you ask the user a question that refers to a proposal, table, list, plan or comparison, write that content out in a message first, then ask. Never refer to content 'above' that you have not actually written in this conversation. Todo list: when asked to add to it, use the switchboard todo tools with a title, short description, handover plan (or 'No plan: reason'), priority and estimate (minutes); revise those as you learn more; always mark an item in progress when you start it and done when you finish it; check it when asked what's left. Save deliverables the developer should see (reports, plans, docs, diagrams, mockups) with the switchboard artifact_save tool; update the same artifact instead of creating new ones. For recurring or scheduled work use the switchboard loop_create tool, not CronCreate or /loop. End every turn without a question card with the switchboard turn_status tool. When you offer the developer choices, ask with AskUserQuestion (options to pick from), not as a list in your message.";
+  "Before you ask the user a question that refers to a proposal, table, list, plan or comparison, write that content out in a message first, then ask. Never refer to content 'above' that you have not actually written in this conversation. Todo list: when asked to add to it, use the switchboard todo tools with a title, short description, handover plan (or 'No plan: reason'), priority and estimate (minutes); revise those as you learn more; always mark an item in progress when you start it and done when you finish it; check it when asked what's left. Answer in the chat; use the switchboard artifact_save tool only for a document the developer asks for or clearly needs later, and update the same artifact instead of creating new ones. For recurring or scheduled work use the switchboard loop_create tool, not CronCreate or /loop. End every turn without a question card with the switchboard turn_status tool. When you offer the developer choices, ask with AskUserQuestion (options to pick from), not as a list in your message.";
 
 /**
  * D68: earlier defaults. A stored text equal to one of them (saved unchanged, or
@@ -219,6 +221,8 @@ export const PREVIOUS_DEFAULT_STANDING_INSTRUCTIONS: readonly string[] = [
   "Before you ask the user a question that refers to a proposal, table, list, plan or comparison, write that content out in a message first, then ask. Never refer to content 'above' that you have not actually written in this conversation. Todo list: when asked to add to it, use the switchboard todo tools with a title, short description, handover plan (or 'No plan: reason'), priority and estimate (minutes); revise those as you learn more; always mark an item in progress when you start it and done when you finish it; check it when asked what's left. Save deliverables the developer should see (reports, plans, docs, diagrams, mockups) with the switchboard artifact_save tool; update the same artifact instead of creating new ones. For recurring or scheduled work use the switchboard loop_create tool, not CronCreate or /loop.",
   // D124 (1.31.0 – 2.0.1): before D133's question cards.
   "Before you ask the user a question that refers to a proposal, table, list, plan or comparison, write that content out in a message first, then ask. Never refer to content 'above' that you have not actually written in this conversation. Todo list: when asked to add to it, use the switchboard todo tools with a title, short description, handover plan (or 'No plan: reason'), priority and estimate (minutes); revise those as you learn more; always mark an item in progress when you start it and done when you finish it; check it when asked what's left. Save deliverables the developer should see (reports, plans, docs, diagrams, mockups) with the switchboard artifact_save tool; update the same artifact instead of creating new ones. For recurring or scheduled work use the switchboard loop_create tool, not CronCreate or /loop. End every turn without a question card with the switchboard turn_status tool.",
+  // D133 (2.0.2 – 2.5.41): before D211's fewer artifacts.
+  "Before you ask the user a question that refers to a proposal, table, list, plan or comparison, write that content out in a message first, then ask. Never refer to content 'above' that you have not actually written in this conversation. Todo list: when asked to add to it, use the switchboard todo tools with a title, short description, handover plan (or 'No plan: reason'), priority and estimate (minutes); revise those as you learn more; always mark an item in progress when you start it and done when you finish it; check it when asked what's left. Save deliverables the developer should see (reports, plans, docs, diagrams, mockups) with the switchboard artifact_save tool; update the same artifact instead of creating new ones. For recurring or scheduled work use the switchboard loop_create tool, not CronCreate or /loop. End every turn without a question card with the switchboard turn_status tool. When you offer the developer choices, ask with AskUserQuestion (options to pick from), not as a list in your message.",
 ];
 
 /** D68: the stored instruction as it applies now (an earlier default is the current default). */
@@ -243,7 +247,7 @@ export function effectiveStandingInstruction(settings: Pick<KnownSettings, 'agen
 export type SettingKey = keyof KnownSettings;
 
 /** The keys `PUT /api/settings` accepts. */
-export const EDITABLE_SETTINGS = ['sessions.worktrees', 'sessions.ultracode', 'usage.warnAtPct', 'ui.sidebarHidden', 'ui.rightPanelHidden', 'ui.toolsCollapsed', 'ui.sessionsCollapsed', 'ui.chatsCollapsed', 'ui.theme', 'newSession.mode', 'agents.standingInstruction', 'agents.standingInstruction.enabled', 'sessions.todoReminder', 'sessions.checkpoints', 'sessions.todoEnrich', 'sessions.modelRules', 'sessions.freshOffer', 'sessions.freshOfferPct', 'insights.prices', 'ci.sendFailures', 'ci.pendingPollMinutes', 'ci.idlePollMinutes', 'ci.maxAttempts', 'ci.logTailLines', 'ci.mergeMethod', 'power.estimate', 'processes.idleStopMinutes', 'sessions.archiveDays', 'worktrees.autoClean', 'worktrees.autoCleanRemote', 'terminals.idleHours'] as const;
+export const EDITABLE_SETTINGS = ['sessions.worktrees', 'sessions.ultracode', 'usage.warnAtPct', 'ui.sidebarHidden', 'ui.rightPanelHidden', 'ui.toolsCollapsed', 'ui.sessionsCollapsed', 'ui.chatsCollapsed', 'ui.theme', 'newSession.mode', 'agents.standingInstruction', 'agents.standingInstruction.enabled', 'sessions.todoReminder', 'artifacts.askFirst', 'sessions.checkpoints', 'sessions.todoEnrich', 'sessions.modelRules', 'sessions.freshOffer', 'sessions.freshOfferPct', 'insights.prices', 'ci.sendFailures', 'ci.pendingPollMinutes', 'ci.idlePollMinutes', 'ci.maxAttempts', 'ci.logTailLines', 'ci.mergeMethod', 'power.estimate', 'processes.idleStopMinutes', 'sessions.archiveDays', 'worktrees.autoClean', 'worktrees.autoCleanRemote', 'terminals.idleHours'] as const;
 
 /** An editable setting key. */
 export type EditableSettingKey = (typeof EDITABLE_SETTINGS)[number];
@@ -267,6 +271,7 @@ export const SETTING_DEFAULTS: EditableSettings = {
   'agents.standingInstruction': DEFAULT_STANDING_INSTRUCTION,
   'agents.standingInstruction.enabled': true,
   'sessions.todoReminder': true,
+  'artifacts.askFirst': true,
   'sessions.checkpoints': true,
   'sessions.todoEnrich': true,
   'sessions.modelRules': [],
@@ -329,6 +334,7 @@ export function readKnownSettings(body: Readonly<Record<string, unknown>> | null
     'agents.standingInstruction': typeof value['agents.standingInstruction'] === 'string' ? currentStandingInstruction(value['agents.standingInstruction'] as string) : DEFAULT_STANDING_INSTRUCTION,
     'agents.standingInstruction.enabled': bool('agents.standingInstruction.enabled', SETTING_DEFAULTS['agents.standingInstruction.enabled']),
     'sessions.todoReminder': bool('sessions.todoReminder', SETTING_DEFAULTS['sessions.todoReminder']),
+    'artifacts.askFirst': bool('artifacts.askFirst', SETTING_DEFAULTS['artifacts.askFirst']),
     'sessions.checkpoints': bool('sessions.checkpoints', SETTING_DEFAULTS['sessions.checkpoints']),
     'sessions.todoEnrich': bool('sessions.todoEnrich', SETTING_DEFAULTS['sessions.todoEnrich']),
     'sessions.modelRules': readModelRules(value['sessions.modelRules']),

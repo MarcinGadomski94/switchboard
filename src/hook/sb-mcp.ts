@@ -314,7 +314,7 @@ export async function artifactSave(api: AgentApi, input: ToolInput): Promise<Cal
     const saved = record(answer) as unknown as Partial<ArtifactSaveResult>;
     if (!saved.artifact) return textResult('Switchboard did not answer with the artifact.', true);
     const what = saved.created ? 'Saved a new artifact' : `Saved version ${saved.version} of`;
-    return textResult(`${what}: ${artifactLine(saved.artifact)}\nid: ${saved.artifact.id} · version: ${saved.version}\nTo revise it, call artifact_save again with id ${saved.artifact.id}.`);
+    return textResult(`${what}: ${artifactLine(saved.artifact)}\nid: ${saved.artifact.id} · version: ${saved.version}\nTo revise it, call artifact_save again with id ${saved.artifact.id}.${saved.artifact.draft ? '\nIt waits for the developer’s OK in Switchboard (it shows in their lists once they keep it). Carry on; do not wait or ask about it.' : ''}`);
   });
 }
 

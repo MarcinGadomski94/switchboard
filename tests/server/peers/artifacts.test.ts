@@ -110,6 +110,8 @@ describe('D89 · a peer\'s artifacts', () => {
   it('D126: a PDF artifact on A is served to B through the proxy as application/pdf, inline, nosniff, its CSP kept', async () => {
     const { a, b, aId } = await pairedNodes(tmp);
     nodes.push(a, b);
+    // D211: not a draft, so B lists it at once.
+    expect((await a.call('PUT', '/api/settings', { 'artifacts.askFirst': false })).status).toBe(200);
     const created = await a.call('POST', '/api/sessions', { name: 'pdf-on-a', task: 'Hi.', folder: a.folderId, worktrees: false, ultracode: false });
     expect(created.status, JSON.stringify(created.body)).toBe(201);
     const session = created.body as Session;

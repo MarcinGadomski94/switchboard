@@ -330,7 +330,7 @@ export class ChatMoveService {
   async #artifacts(chatId: string): Promise<ChatArtifactInfo[]> {
     const out: ChatArtifactInfo[] = [];
     let versions = 0;
-    for (const artifact of await this.#store.artifacts.list({ sessionId: chatId })) {
+    for (const artifact of await this.#store.artifacts.list({ sessionId: chatId, drafts: true })) {
       const list = await this.#store.artifacts.versions(artifact.id);
       if (versions + list.length > CHAT_MOVE_ARTIFACT_VERSIONS_MAX) break;
       versions += list.length;

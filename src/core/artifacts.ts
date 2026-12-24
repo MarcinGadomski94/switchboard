@@ -401,9 +401,9 @@ export function artifactSizeLabel(bytes: number): string {
 }
 
 /** D89: one artifact as `artifact_list` prints it: `[id] Title · kind · v3 · 14.2 KB`. */
-export function artifactLine(artifact: Pick<Artifact, 'id' | 'title' | 'kind' | 'language' | 'versions' | 'size' | 'createdBy'>): string {
+export function artifactLine(artifact: Pick<Artifact, 'id' | 'title' | 'kind' | 'language' | 'versions' | 'size' | 'createdBy' | 'draft'>): string {
   const kind = artifact.kind === 'code' && artifact.language ? `code (${artifact.language})` : artifact.kind;
-  return `[${artifact.id}] ${artifact.title} · ${kind} · v${artifact.versions} · ${artifactSizeLabel(artifact.size)}${artifact.createdBy === 'developer' ? ' · saved by the developer' : ''}`;
+  return `[${artifact.id}] ${artifact.title} · ${kind} · v${artifact.versions} · ${artifactSizeLabel(artifact.size)}${artifact.createdBy === 'developer' ? ' · saved by the developer' : ''}${artifact.draft ? ' · waits for the developer’s OK' : ''}`;
 }
 
 /** D89: the `artifact_list` text. */
@@ -422,7 +422,7 @@ export const ARTIFACT_TOOLS: readonly TodoToolDefinition[] = [
   {
     name: 'artifact_save',
     description:
-      "Save a deliverable the developer should see as an artifact in Switchboard (a report, plan, doc, diagram, mockup or table), shown in the session's Artifacts tab. Not for ordinary file edits. To revise one, pass its id: that adds a new version of the same artifact; do not create near-duplicates. Give content (the text), or path (a file in the session's working folders, copied now; required for image and pdf). A PDF is saved as it is (kind pdf with its path): do not convert it to HTML or Markdown first. Returns the artifact id and version.",
+      "Save a document as an artifact in Switchboard (a report, plan, doc, diagram, mockup or table), shown in the session's Artifacts tab. Only when the developer asks for one or will clearly need it later: answer in the chat otherwise, and never save status notes, summaries or notes for other agents. A new one may wait for the developer's OK: carry on meanwhile, do not wait or ask. Not for ordinary file edits. To revise one, pass its id: that adds a new version of the same artifact; do not create near-duplicates. Give content (the text), or path (a file in the session's working folders, copied now; required for image and pdf). A PDF is saved as it is (kind pdf with its path): do not convert it to HTML or Markdown first. Returns the artifact id and version.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -463,4 +463,4 @@ export const ARTIFACT_TOOLS: readonly TodoToolDefinition[] = [
 
 /** D89: the sentence the `switchboard` MCP server's instructions add about artifacts. */
 export const ARTIFACT_INSTRUCTIONS =
-  'Save deliverables the developer should see (reports, plans, docs, diagrams, mockups, tables) with artifact_save; to revise one, save again with its id (a new version) instead of creating a new artifact.';
+  'Save an artifact with artifact_save only when the developer asks for one or will clearly need the document later (a report, plan, doc, diagram, mockup or table); otherwise answer in the chat. To revise one, save again with its id (a new version) instead of creating a new artifact.';

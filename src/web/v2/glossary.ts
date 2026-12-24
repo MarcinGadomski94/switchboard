@@ -248,7 +248,7 @@ export function computerProblem(state: MachineState | null | undefined): string 
  * The kinds of a "needs you" item (the prototype's `KIND`): what the card asks.
  * `alert` covers usage / paid-extra alerts and anything only to acknowledge.
  */
-export const NEEDS_KINDS = ['question', 'multi', 'approval', 'ready', 'review', 'pick', 'note', 'note-edit', 'note-removal', 'access', 'jd', 'routine', 'ask', 'stopped', 'alert'] as const;
+export const NEEDS_KINDS = ['question', 'multi', 'approval', 'ready', 'review', 'pick', 'note', 'note-edit', 'note-removal', 'access', 'jd', 'routine', 'ask', 'artifact', 'stopped', 'alert'] as const;
 /** A needs-you kind. */
 export type NeedsKind = (typeof NEEDS_KINDS)[number];
 
@@ -269,6 +269,8 @@ export const NEEDS_KIND_LOOK: Readonly<Record<NeedsKind, { readonly label: strin
   jd: { label: 'Job description', icon: 'crew', status: 'needs' },
   routine: { label: 'Routine failed', icon: 'routine', status: 'stopped' },
   ask: { label: 'Ask', icon: 'chat', status: 'needs' },
+  // D211: an agent wants to save an artifact (Keep / Don't keep).
+  artifact: { label: 'Save this artifact?', icon: 'results', status: 'needs' },
   stopped: { label: 'Stopped', icon: 'octagon', status: 'stopped' },
   alert: { label: 'Alert', icon: 'alert', status: 'needs' },
 };
@@ -295,6 +297,7 @@ export const NEEDS_FILTER_OF: Readonly<Record<NeedsKind, Exclude<NeedsFilter, 'a
   question: 'question',
   multi: 'question',
   approval: 'approval',
+  artifact: 'approval',
   ready: 'ready',
   review: 'review',
   ask: 'ask',

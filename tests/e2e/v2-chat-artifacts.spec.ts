@@ -8,7 +8,7 @@ import { V2_SERVER_ENV } from './v2-world.ts';
  * `node src/server/main.ts` with fake-claude as the CLI and its `switchboard` MCP server
  * really running (`FAKE_CLAUDE_MCP_RUN=1`). A chat (plan mode) whose agent calls
  * `artifact_save` with content gets the artifact: in v2 it shows in the chat's Results tab
- * (with its count) and on the Results page. With `FAKE_CLAUDE_PLAN_ASK_MCP=1` the fake asks
+ * (with its count) and on the Results page, once the developer keeps it in Needs you (D211). With `FAKE_CLAUDE_PLAN_ASK_MCP=1` the fake asks
  * first, as plan mode might: Switchboard allows its own tool, so the result is the same.
  */
 test.describe.configure({ mode: 'serial' });
@@ -45,6 +45,13 @@ test("a chat's artifact_save (content) shows in the chat's Results and on the Re
   expect(started.status).toBe(201);
   const chat = started.body as { id: string; kind: string };
   expect(chat.kind).toBe('chat');
+  // D211: it waits in Needs you, in no list, until Keep.
+  await openWithHub(page, `${world.baseUrl}/needs-you`);
+  const card = page.getByTestId('v2-needs-list').getByTestId('v2-answer-card').filter({ hasText: 'Billing split plan' });
+  await expect(card).toBeVisible({ timeout: 20_000 });
+  expect((await call(page, 'GET', `/api/sessions/${chat.id}/artifacts`)).body).toEqual([]);
+  await card.getByRole('button', { name: 'Keep', exact: true }).click();
+  await expect(card).toHaveCount(0);
   await expect
     .poll(async () => ((await call(page, 'GET', `/api/sessions/${chat.id}/artifacts`)).body as Array<{ title: string }>).map((artifact) => artifact.title), { timeout: 20_000 })
     .toEqual(['Billing split plan']);

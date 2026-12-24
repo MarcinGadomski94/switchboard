@@ -238,7 +238,7 @@ export async function registerArtifactRoutes(app: FastifyInstance, context: ApiC
 
   app.get('/agent/v1/artifacts', async (request, reply) => {
     try {
-      return await artifacts.list(agentSession(request));
+      return await artifacts.list(agentSession(request), 'agent');
     } catch (error) {
       return sendArtifactError(reply, error);
     }
