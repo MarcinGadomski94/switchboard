@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.5.42 (2026-12-25)
+
+### Artifacts
+- **Agents ask before they save an artifact:** a new artifact waits in Needs you with its title and how it starts, with Keep and Don't keep. The agent carries on meanwhile, and the artifact is in none of your lists until you keep it. Scheduled tasks, loops and new versions of an artifact you kept do not ask. Agents are also told to save only what you ask for or will clearly need later. Turn the question off in Settings: "Ask before an agent saves an artifact" (D211).
+- **Honest access dates:** an artifact with no date said "never", though the dates have only been noted since 2.5.37. It now says since when, such as "not since 20 Dec", and agents' earlier reads are filled in from the saved history (D209).
+
+### Needs you
+- **The sidebar follows your answer at once:** an agent stops showing "needs you" as soon as you answer its last question. Undo, or an answer that could not be sent, brings it back (D210).
+
 ## 2.5.41 (2026-12-23)
 
 ### Speed
