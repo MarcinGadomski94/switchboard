@@ -505,6 +505,18 @@ describe('D100-T2 · over the routes (in-memory keychain)', () => {
     expect(await sync(probe(hash(fromA), hash(fromB)))).not.toEqual({ same: true });
   });
 
+  it('D212 · records over 1 MiB are taken from a paired machine', async () => {
+    const a = await setup(4962);
+    const b = await setup(4963);
+    const m = await member(a, await session(a, 'marketing-session'), 'Marketing');
+    const fromA = (await ui(a, 'POST', '/api/team/sync', {})).json() as { snapshot: { activity: unknown[] } };
+    // What a crew in use for months sends; the padding's records are dropped as malformed, the member is merged.
+    const big = { ...fromA, snapshot: { ...fromA.snapshot, activity: [...fromA.snapshot.activity, { padding: 'x'.repeat(3 * 1024 * 1024) }] } };
+    const answer = await ui(b, 'POST', '/api/team/sync', big, { [PEER_REQUEST_HEADER]: 'a' });
+    expect(answer.statusCode, answer.body.slice(0, 200)).toBe(200);
+    expect((answer.json() as { snapshot: { members: Array<{ id: string }> } }).snapshot.members.map((x) => x.id)).toEqual([m.id]);
+  });
+
   it('paired machines: the record syncs without the value ("set up on <A> only", Set up here too); after a move it needs setup on the target', async () => {
     const a = await setup(4962);
     const b = await setup(4963);

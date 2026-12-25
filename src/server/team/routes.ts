@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { TEAM_SYNC_SAME } from '../../core/team-sync.ts';
-import { AGENT_SESSION_HEADER } from '../../core/todos.ts';
+import { AGENT_SESSION_HEADER, TODO_BODY_MAX } from '../../core/todos.ts';
 import { isPeerRequest } from '../api/machines.ts';
 import { peerCall } from './peer-call.ts';
 import { TeamError, type TeamService } from './service.ts';
@@ -113,7 +113,8 @@ export async function registerTeamRoutes(app: FastifyInstance, team: TeamService
   app.post('/api/team/charters/offer/dismiss', (request, reply) => run(request, reply, () => team.dismissCharterOffer()));
 
   // The exchange of a paired machine (its records in, this machine's out).
-  app.post('/api/team/sync', (request, reply) =>
+  // D212: every record of the crews, well over Fastify's 1 MiB in time; the peer listener's own limit for this route.
+  app.post('/api/team/sync', { bodyLimit: TODO_BODY_MAX }, (request, reply) =>
     run(request, reply, async () => {
       // D203: nothing new on either side: the whole records stay home.
       if (isPeerRequest(request) && (await team.unchanged(request.body))) return TEAM_SYNC_SAME;

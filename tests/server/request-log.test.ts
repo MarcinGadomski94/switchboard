@@ -42,6 +42,18 @@ describe('QuietRequestLogs (docs/service.md → The service log)', () => {
     expect(lines.some((line) => line.msg === 'kaboom' && line.level === 50)).toBe(true);
   });
 
+  it('D212 · a refused request (4xx) names its route, without the query', async () => {
+    const { app, lines } = await appWith(new QuietRequestLogs());
+    try {
+      const refused = await app.inject({ method: 'POST', url: '/api/takeover/source/stop?q=private', headers: { 'content-type': 'application/json' }, payload: `"${'x'.repeat(2 * 1024 * 1024)}"` });
+      expect(refused.statusCode).toBe(413);
+    } finally {
+      await app.close();
+    }
+    expect(lines).toMatchObject([{ level: 30, msg: 'Request body is too large', route: 'POST /api/takeover/source/stop' }]);
+    expect(JSON.stringify(lines)).not.toContain('private');
+  });
+
   it('Fastify\'s default (SWITCHBOARD_REQUEST_LOGS=on) logs every request', async () => {
     const { app, lines } = await appWith(undefined);
     try {
