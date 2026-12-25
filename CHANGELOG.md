@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.5.43 (2026-12-25)
+
+### Crews
+- **Crews stay in step again between paired computers:** once a crew's records had grown past 1 MB, the other computer refused them ("Request body is too large" in the log), so hand-offs and crew changes stopped arriving, without a word in the app. They are exchanged again, and catch up by themselves after the update. Update every paired computer (D212).
+
+### Service log
+- A refused request's line now says which request it was (D212).
+
 ## 2.5.42 (2026-12-25)
 
 ### Artifacts
