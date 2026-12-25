@@ -120,12 +120,12 @@ Safe = nothing found nowhere else (`straySafe`); risky ones need `force` (the di
 `inspect(worktreeId)` returns the same numbers without removing anything.
 
 ## Pull requests and "removable"
-`checkPullRequests()` runs `gh pr view <branch> --json number,state,url,headRefOid` (`SWITCHBOARD_GH_BIN`) in each live worktree (in the repo when the folder is gone; D47: a stacked worktree's parent PR too, *Stacked task branches (D47)*):
+`checkPullRequests()` runs `gh pr view <branch> --json number,state,url,headRefOid` (`SWITCHBOARD_GH_BIN`) in each live worktree (in the repo when the folder is gone or no longer a worktree, D213; D47: a stacked worktree's parent PR too, *Stacked task branches (D47)*):
 - a PR: `pr_number`, `pr_url`, `pr_state` **verbatim** (`OPEN`, `CLOSED`, `MERGED`) and `pr_checked_at` are stored; PR artifacts with the same URL get the lower-cased state as their meta (`open`, `merged`: the prototype's Artifacts column);
 - gh's `no pull requests found`: only `pr_checked_at` changes (earlier PR data is never erased);
 - any other gh failure (not signed in, offline, unexpected output): the row is left as it was and the result carries the error.
 
-`removable` = the PR is `MERGED` **and** removal would be allowed right now (no uncommitted changes, nothing unpushed, the PR head counted as pushed), or the folder is already gone. It is re-evaluated on every check, so a leftover file keeps it off until it is gone. When it turns on, the manager emits `worktreeRemovable` with the contract's `Worktree` payload, once per transition: M2.3 forwards it on `/hub`, M3.3 turns it into the "PR merged" Inbox item whose "Remove worktree" action calls `remove`. `CLOSED` is never removable (whether abandoned work can go is the developer's call).
+`removable` = the PR is `MERGED` **and** removal would be allowed right now (no uncommitted changes, nothing unpushed, the PR head counted as pushed), or the folder is already gone (an empty leftover folder counts as gone, D213). It is re-evaluated on every check, so a leftover file keeps it off until it is gone. When it turns on, the manager emits `worktreeRemovable` with the contract's `Worktree` payload, once per transition: M2.3 forwards it on `/hub`, M3.3 turns it into the "PR merged" Inbox item whose "Remove worktree" action calls `remove`. `CLOSED` is never removable (whether abandoned work can go is the developer's call).
 
 The real service (`src/server/main.ts`, not in demo mode) polls: first check 15 s after start, then every 5 minutes (`startPolling`), one run at a time (a manual `checkPullRequests()` during a run shares it), stopped before the database closes. Only registered worktrees are checked, so an install without worktrees never runs gh.
 

@@ -209,6 +209,21 @@ describe('WorktreeManager · remove (gap #3)', () => {
     expect((await m.remove(record.id)).removedAt).not.toBeNull();
     expect((await w.gitCalls()).filter((c) => c.argv[1] === 'remove')).toEqual([]);
   });
+
+  it('D213 · a worktree removed down to its empty folder: its PR is read in the repo, and it counts as gone; leftover files keep it', async () => {
+    const { w, m } = await setup();
+    const [record] = await m.createForSession('husk', ['web-front'], w.folder);
+    if (!record) throw new Error('no worktree');
+    await w.git(w.web, 'worktree', 'remove', '--force', record.path);
+    await mkdir(record.path);
+    await writeFile(path.join(record.path, 'locked.log'), 'kept by a program\n');
+    await w.setPullRequests({ 'session/husk': { number: 4, state: 'MERGED', url: 'https://git.acme.example/acme/web-front/pull/4' } });
+    expect((await m.checkPullRequests())[0]).toMatchObject({ prState: 'MERGED', removable: false });
+    expect((await w.ghCalls()).at(-1)?.cwd).toBe(w.web);
+    await rm(path.join(record.path, 'locked.log'));
+    expect((await m.checkPullRequests())[0]).toMatchObject({ prState: 'MERGED', removable: true, error: null });
+    expect((await m.remove(record.id)).removedAt).not.toBeNull();
+  });
 });
 
 describe('WorktreeManager · pull requests (gh pr view)', () => {

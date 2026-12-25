@@ -305,6 +305,20 @@ describe('D109 · the PR watcher', () => {
     expect((await r.w.ghCalls()).length).toBe(calls);
   });
 
+  it('D213 · a worktree removed down to its empty folder: the PR is read in the repo, so its merge is seen and the reading ends', async () => {
+    const r = await make();
+    await r.watcher.check(r.worktreeId);
+    const { path: folder } = (await r.w.store.worktrees.get(r.worktreeId))!;
+    await r.w.git(r.w.web, 'worktree', 'remove', '--force', folder);
+    await mkdir(folder);
+    await r.pr({ state: 'MERGED' });
+    await r.watcher.check(r.worktreeId);
+    expect((await r.w.ghCalls()).at(-1)?.cwd).toBe(r.w.web);
+    expect(await r.w.store.prWatch.get(r.worktreeId)).toMatchObject({ prState: 'MERGED', nextAt: null });
+    expect(await r.w.store.worktrees.get(r.worktreeId)).toMatchObject({ prState: 'MERGED', removable: true });
+    expect(r.w.errors).toEqual([]);
+  });
+
   it('idle PRs are read every ci.idlePollMinutes; a PR found at a turn\'s end (the agent opened it) is watched', async () => {
     const r = await make();
     await r.w.store.settings.set('ci.idlePollMinutes', 15);

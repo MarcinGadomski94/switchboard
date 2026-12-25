@@ -58,7 +58,7 @@ import { CheckpointGit } from '../checkpoints/git.ts';
 import { type ReviewPending, readSessionReview } from '../../core/review.ts';
 import { toWorktree } from './wire.ts';
 import { mapLimit } from '../map-limit.ts';
-import { checkoutOf, isMainCheckout } from '../solutions/checkout.ts';
+import { checkoutOf, isMainCheckout, isWorkingTreeTop, isWorktreeGone } from '../solutions/checkout.ts';
 import { recordCreatedBranch } from '../cleanup/created-branches.ts';
 
 /** Why the worktree manager refused a call. `code` maps to an HTTP status in the routes. */
@@ -1233,7 +1233,9 @@ export class WorktreeManager implements DiffProvider {
   }
 
   async #inspect(record: WorktreeRecord, pushedOids: readonly string[]): Promise<WorktreeState> {
-    if (!(await isDirectory(record.path))) return { exists: false, uncommitted: 0, unpushed: 0 };
+    if (await isWorktreeGone(record.path)) return { exists: false, uncommitted: 0, unpushed: 0 };
+    // Leftover files without the worktree's .git: git would answer for a repository above the folder, if any.
+    if (!(await isWorkingTreeTop(record.path))) throw new WorktreeError('git-failed', `${record.path} is no longer a git worktree, but it still has files in it`);
     const status = await this.#runGit(record.path, ['status', '--porcelain=v1', '--untracked-files=all']);
     if (!succeeded(status)) throw new WorktreeError('git-failed', `git status failed in ${record.path}: ${failureText(status)}`);
     const uncommitted = status.stdout.split('\n').filter((line) => line.trim() !== '').length;
@@ -1326,7 +1328,7 @@ export class WorktreeManager implements DiffProvider {
   }
 
   async #viewPullRequest(record: WorktreeRecord, selector: string): Promise<{ info: PullRequestInfo | null; none: boolean; error: string | null }> {
-    const cwd = (await isDirectory(record.path)) ? record.path : record.repoPath;
+    const cwd = (await isWorkingTreeTop(record.path)) ? record.path : record.repoPath;
     const result = await this.#runGh(cwd, ['pr', 'view', selector, '--json', PR_VIEW_FIELDS], record.sessionId);
     if (succeeded(result)) {
       const info = parsePullRequest(result.stdout);
@@ -1380,7 +1382,7 @@ export class WorktreeManager implements DiffProvider {
   async #checkParent(record: WorktreeRecord): Promise<void> {
     const parent = record.parentBranch;
     if (parent === null) return;
-    const cwd = (await isDirectory(record.path)) ? record.path : record.repoPath;
+    const cwd = (await isWorkingTreeTop(record.path)) ? record.path : record.repoPath;
     const status = await this.#parentStatus(cwd, parent, record.sessionId);
     if (status.kind !== 'pr') {
       if (status.kind === 'unknown') this.#onError(new Error(`parent ${parent} of ${record.branch}: ${status.error}`));

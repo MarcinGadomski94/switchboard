@@ -1,4 +1,3 @@
-import { stat } from 'node:fs/promises';
 import {
   type CiStopReason,
   type PrReading,
@@ -16,6 +15,7 @@ import type { WorktreeRecord } from '../db/repos/worktrees.ts';
 import type { Store } from '../db/store.ts';
 import type { HubBus } from '../hub/bus.ts';
 import { ciSettingsOf } from '../settings/settings.ts';
+import { isWorkingTreeTop } from '../solutions/checkout.ts';
 import type { CiGhPort, GhMergeMethod, PrViewResult } from './gh.ts';
 import { ciMergeOwnedElsewhere } from './hooks.ts';
 
@@ -85,14 +85,6 @@ function envMs(env: Readonly<Record<string, string | undefined>>, name: string):
 
 /** A worktree without a known PR is asked at most this often at a turn's end (the agent may have opened one). */
 const DISCOVER_EVERY_MS = 2 * 60_000;
-
-async function isDirectory(dir: string): Promise<boolean> {
-  try {
-    return (await stat(dir)).isDirectory();
-  } catch {
-    return false;
-  }
-}
 
 /** Why a PR is not ready to merge, for a refused Merge PR. */
 function notReadyReason(pr: PrReading): string {
@@ -306,7 +298,7 @@ export class PrWatcher {
     if (this.#closed) return;
     const worktree = await this.#store.worktrees.get(worktreeId);
     if (!worktree || worktree.removedAt !== null) return;
-    const cwd = (await isDirectory(worktree.path)) ? worktree.path : worktree.repoPath;
+    const cwd = (await isWorkingTreeTop(worktree.path)) ? worktree.path : worktree.repoPath;
     const settings = await ciSettingsOf(this.#store.settings);
     const viewed = await this.#gh.viewPr(cwd, worktree.branch, worktree.sessionId);
     const result: PrViewResult = viewed.kind === 'pr' ? { kind: 'pr', pr: await this.#classify(cwd, viewed.pr, worktree.sessionId) } : viewed;
@@ -462,7 +454,7 @@ export class PrWatcher {
   async merge(worktreeId: string): Promise<string | null> {
     const worktree = await this.#store.worktrees.get(worktreeId);
     if (!worktree || worktree.removedAt !== null) return 'the worktree is no longer registered';
-    const cwd = (await isDirectory(worktree.path)) ? worktree.path : worktree.repoPath;
+    const cwd = (await isWorkingTreeTop(worktree.path)) ? worktree.path : worktree.repoPath;
     const current = await this.#gh.viewPr(cwd, worktree.branch, worktree.sessionId);
     if (current.kind === 'none') return `${worktree.branch} has no pull request any more`;
     if (current.kind === 'error') return current.message;

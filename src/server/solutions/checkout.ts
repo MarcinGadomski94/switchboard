@@ -51,6 +51,19 @@ export async function isWorkingTreeTop(dir: string): Promise<boolean> {
 }
 
 /**
+ * D213: nothing is left of a worktree at `dir`: no folder, or an empty one. Windows keeps
+ * the empty folder when a program still has it open while git removes the worktree.
+ */
+export async function isWorktreeGone(dir: string): Promise<boolean> {
+  try {
+    return (await readdir(dir)).length === 0;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    return code === 'ENOENT' || code === 'ENOTDIR';
+  }
+}
+
+/**
  * The git working tree a solution folder stands for when Switchboard only
  * **watches** it (turn checkpoints, the Diff tab; `docs/worktrees.md`
  * → *Which repositories*): the folder itself when it is a main checkout **or a
