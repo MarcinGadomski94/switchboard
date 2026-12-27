@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.5.45 (2026-12-27)
+
+### Projects
+- **Restart works for a project that runs on a paired computer:** Restart on a stopped step, and Restart for all stopped steps, were refused with "is not part of the peer API". Update the computer that runs the project (D215).
+
 ## 2.5.44 (2026-12-27)
 
 ### Paired computers
