@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.5.44 (2026-12-27)
+
+### Paired computers
+- **Reconnect now works right after sleep or a network change:** the attempt could reuse a connection that had died without a word, wait 15 seconds on it and fail, although the network was fine. It now opens a new one. Update every paired computer (D214).
+
+### Worktrees
+- **A merged pull request is noticed when its worktree left an empty folder behind:** Switchboard kept asking GitHub from that folder and logged "not a git repository" again and again. It now asks from the repository, and the leftover is offered for clean-up; a folder with files in it never is (D213).
+
 ## 2.5.43 (2026-12-25)
 
 ### Crews
