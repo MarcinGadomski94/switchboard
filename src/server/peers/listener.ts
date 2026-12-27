@@ -87,6 +87,13 @@ declare module 'fastify' {
 /** Largest peer request body (1 MiB). D57: an attachment upload takes {@link ATTACHMENT_UPLOAD_BODY_MAX}. */
 export const PEER_BODY_LIMIT = 1024 * 1024;
 
+/**
+ * D214: an idle connection of a paired computer is closed after this long (Fastify: 72 s). Well under
+ * {@link PEER_STALL_MS}: after a network switch or sleep the caller must not reuse one that died silently,
+ * or its next attempt waits out the whole time limit.
+ */
+export const PEER_KEEP_ALIVE_MS = 5_000;
+
 /** What `/peer/v1/api/*` answers: the local route's answer (D57: an attachment's bytes, with its serving headers). */
 export interface PeerApiAnswer {
   readonly status: number;
@@ -129,7 +136,7 @@ function isPairRoute(request: FastifyRequest): boolean {
 export function buildPeerApp(options: { readonly host: string; readonly port: number; readonly handlers: PeerHandlers }): FastifyInstance {
   const { handlers } = options;
   const expectedHost = `${options.host}:${options.port}`;
-  const app = Fastify({ logger: false, trustProxy: false, bodyLimit: PEER_BODY_LIMIT, forceCloseConnections: true });
+  const app = Fastify({ logger: false, trustProxy: false, bodyLimit: PEER_BODY_LIMIT, forceCloseConnections: true, keepAliveTimeout: PEER_KEEP_ALIVE_MS });
   app.decorateRequest('peerMachine', undefined);
   app.addHook('onRequest', async (request, reply) => {
     if ((request.headers.host ?? '').trim().toLowerCase() !== expectedHost) return deny(reply, 403, 'forbidden-host');
