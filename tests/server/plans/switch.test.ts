@@ -1,4 +1,4 @@
-import { access, writeFile } from 'node:fs/promises';
+import { access, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js';
@@ -130,6 +130,14 @@ describe('D132 · Plans is always on', () => {
     // D131 (lane X): a paired computer's project reads its epic's Jira text through the proxy.
     expect(isLocalOnly('GET', '/api/plans/p1/jira/context')).toBe(false);
     expect(peerApiAllowed('GET', '/api/plans/p1/jira/context?item=i1&part=description')).toBe(true);
+  });
+
+  it('D215 · a paired computer may do to a project here what its page can: every call of the page about one project', async () => {
+    const source = await readFile(new URL('../../../src/web/plans/api.ts', import.meta.url), 'utf8');
+    const calls = [...source.matchAll(/'(GET|POST|PUT|DELETE)',\s*`(\/api\/plans\/\$\{[^`]*)`/g)].map((call) => [call[1] as string, (call[2] as string).replace(/\$\{[^}]*\}/g, 'x1')] as const);
+    expect(calls).toContainEqual(['POST', '/api/plans/x1/items/x1/restart']);
+    expect(calls).toContainEqual(['POST', '/api/plans/x1/restart-stopped']);
+    expect(calls.filter(([method, url]) => !peerApiAllowed(method, url))).toEqual([]);
   });
 
   it('an install whose 1.x switch was off: Plans is on after the start and the stored switch is gone', async () => {
