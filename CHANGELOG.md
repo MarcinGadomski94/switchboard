@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.5.46 (2026-12-28)
+
+### Projects
+- **Choose a project's folder on its page:** the new folder button in the project's header takes any folder in Agents, or makes a new one inside it, before the project starts or while it runs. The head dev and the agents running now move there, except any you moved yourself, and every later agent of the project starts there (D216).
+- A folder chosen in the Start dialog now takes the head dev along too, and the dialog starts from the project's folder when it has one (D216).
+- For a project on a paired computer, update both computers.
+
 ## 2.5.45 (2026-12-27)
 
 ### Projects
