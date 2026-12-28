@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RUN_PARENT_ROOT, type RunFolderOwner, folderPathLabel, folderPathText, folderPickerOptions, movedRunFolders, planRunFolderDefault, runFolderMoveBlock, runFolderMovedText, runFolderRunningText, runParentBody, runParentDefault, runParentOptions, runParentProblem } from '../../src/core/plan-run-folder.ts';
+import { RUN_PARENT_ROOT, type RunFolderOwner, folderPathLabel, folderPathText, folderPickerOptions, movedRunFolders, planRunFolderDefault, planStartFolder, runFolderMoveBlock, runFolderMovedText, runFolderRunningText, runParentBody, runParentDefault, runParentOptions, runParentProblem } from '../../src/core/plan-run-folder.ts';
 import { SIDEBAR_FOLDER_NAME_MAX, type SidebarFolder, type SidebarLayout, cutSidebarFolderName, moveFolder, placeRunInFolder, runParentFolder, runSubfolder } from '../../src/core/sidebar-layout.ts';
 import { type FolderRecord, type SidebarRecords, liveFolderFor } from '../../src/core/sidebar-records.ts';
 
@@ -244,5 +244,16 @@ describe('D151 · moving a project\'s runs folder', () => {
     // A re-order changes no path.
     expect(movedRunFolders(other, moved('jira', 0), owners)).toEqual([]);
     expect(runFolderMovedText('Other › Acme epic')).toBe('Runs folder moved to Other › Acme epic');
+  });
+});
+
+describe('D216 · planStartFolder: what Start fills in', () => {
+  const base = { sourceSessionId: 's-loose', title: 'Acme checkout', sidebarFolder: null, machine: null };
+  it('the project\'s own folder with no name; the title when it has none or the folder is gone; a paired computer\'s unknown folder is kept', () => {
+    expect(planStartFolder(LAYOUT, base)).toEqual({ name: 'Acme checkout', parent: null });
+    expect(planStartFolder(LAYOUT, { ...base, sidebarFolder: { id: 'acme', name: 'Acme' } })).toEqual({ name: '', parent: 'acme' });
+    const gone = { ...base, sidebarFolder: { id: 'gone', name: 'Gone' } };
+    expect(planStartFolder(LAYOUT, gone)).toEqual({ name: 'Acme checkout', parent: null });
+    expect(planStartFolder(LAYOUT, { ...gone, machine: { id: 'm', name: 'Other', state: 'online' } })).toEqual({ name: '', parent: null });
   });
 });

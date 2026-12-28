@@ -64,6 +64,8 @@ export interface HeadDevHost {
   activity(planId: string, text: string): Promise<void>;
   /** Appends `text` to the plan's notes (as `by`). */
   appendNotes(planId: string, text: string, by: string): Promise<void>;
+  /** D216: moves the plan's head dev into the plan's folder (chosen while the head dev was starting). */
+  place(planId: string): Promise<void>;
   /** The plan's external context for an ask (a Jira plan's epic), `''` when none. */
   askContext(planId: string): Promise<string>;
 }
@@ -301,6 +303,7 @@ export class PlanHeadDevs {
       return;
     }
     db.headDevs.update(planId, { sessionId: started.sessionId, startedAt: this.#host.clock.now().toISOString(), problem: null, rules: headDevRulesHash(plan.id, plan.title) });
+    if ((await db.plans.get(planId))?.sidebarFolder?.id !== plan.sidebarFolder?.id) await this.#host.place(planId).catch((error: unknown) => this.#host.onError(error));
     await this.#host.activity(planId, again ? 'Head dev started again (the last one was gone)' : row.catchUp ? 'Head dev started: it interviews you once about what the remaining steps need' : 'Head dev started');
     await this.#host.publish(planId);
   }

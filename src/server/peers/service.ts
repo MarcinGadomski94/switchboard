@@ -312,7 +312,7 @@ export const PEER_API_ALLOW: ReadonlyArray<readonly [method: string, path: RegEx
   // D121: an item's Reopen too, like retry and Mark done. D199: where its tests run (`tests`). D215: Restart of a stopped step, or of all of them (D139).
   ['GET', /^\/api\/plans(?:\/[^/]+)?$/],
   ['POST', /^\/api\/plans$/],
-  ['PUT', /^\/api\/plans\/[^/]+(?:\/(?:mode|holds|tests|items\/[^/]+))?$/],
+  ['PUT', /^\/api\/plans\/[^/]+(?:\/(?:mode|holds|tests|folder|items\/[^/]+))?$/],
   ['DELETE', /^\/api\/plans\/[^/]+(?:\/items\/[^/]+|\/edges\/[^/]+\/[^/]+)?$/],
   ['POST', /^\/api\/plans\/[^/]+\/(?:items|edges|start|pause|resume|cancel|head-dev|restart-stopped)$/],
   ['POST', /^\/api\/plans\/[^/]+\/items\/[^/]+\/(?:retry|restart|done|reopen|merge|open-pr|send-back)$/],

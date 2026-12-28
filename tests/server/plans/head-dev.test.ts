@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { InboxItem } from '../../../src/core/api.ts';
 import type { JsonRecord } from '../../../src/core/stream-json.ts';
 import type { Plan } from '../../../src/core/plans.ts';
+import type { SidebarLayout } from '../../../src/core/sidebar-layout.ts';
 import type { ToolDecision } from '../../../src/core/stdin.ts';
 import type { AgentApi } from '../../../src/hook/sb-mcp.ts';
 import { planCreate, planGetArtifact, planGetItem, planMessageStep, planSetNotes, planStatus, planUpdateItem } from '../../../src/hook/sb-plan-tools.ts';
@@ -724,5 +725,41 @@ describe('D199 · the head dev hears the tests switch', () => {
     expect((await call(r, 'PUT', `/api/plans/${planId}`, { headDevRouting: false })).status).toBe(200);
     expect((await call(r, 'PUT', `/api/plans/${planId}/tests`, { tests: 'local' })).status).toBe(200);
     expect(r.sent.some((entry) => entry.sessionId === headDev && entry.text.includes('Tests switched to local'))).toBe(false);
+  });
+});
+
+describe('D216 · the head dev in the project\'s folder', () => {
+  const folderOf = async (r: Rig, sessionId: string): Promise<string | null> => ((await call(r, 'GET', '/api/sidebar')).body as SidebarLayout).folders.find((f) => f.sessionIds.includes(sessionId))?.name ?? null;
+
+  it('moves there when the folder is chosen on the project, and with one chosen at Start', async () => {
+    const r = await setup();
+    const { planId, headDev, run1, run2 } = await runningPlan(r);
+    expect((await call(r, 'PUT', `/api/plans/${planId}/folder`, { sidebarFolder: 'Acme agents' })).status).toBe(200);
+    expect(await Promise.all([headDev, run1, run2, r.sourceId].map((id) => folderOf(r, id)))).toEqual(['Acme agents', 'Acme agents', 'Acme agents', null]);
+
+    const draft = (await call(r, 'POST', '/api/plans', { sourceSessionId: r.sourceId, title: 'Second' })).body as Plan;
+    await call(r, 'POST', `/api/plans/${draft.id}/items`, { key: 'PROJ-9', todo: { title: 'More', estimateMinutes: 10 } });
+    await r.plans.headDevsIdle();
+    const second = (await plan(r, draft.id)).headDev?.sessionId as string;
+    expect(await folderOf(r, second)).toBeNull();
+    expect((await call(r, 'POST', `/api/plans/${draft.id}/start`, { mergeMode: 'none', sidebarFolder: 'Second folder' })).status).toBe(200);
+    expect(await folderOf(r, second)).toBe('Second folder');
+  });
+
+  it('a folder chosen while the head dev is starting: it goes there once it is up', async () => {
+    const r = await setup();
+    const begin = r.env.startHeadDev as NonNullable<PlanEnvironment['startHeadDev']>;
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    r.env.startHeadDev = async (input) => {
+      await gate;
+      return begin(input);
+    };
+    const draft = (await call(r, 'POST', '/api/plans', { sourceSessionId: r.sourceId, title: 'Slow' })).body as Plan;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect((await call(r, 'PUT', `/api/plans/${draft.id}/folder`, { sidebarFolder: 'Slow folder' })).status).toBe(200);
+    release();
+    await r.plans.headDevsIdle();
+    expect(await folderOf(r, (await plan(r, draft.id)).headDev?.sessionId as string)).toBe('Slow folder');
   });
 });

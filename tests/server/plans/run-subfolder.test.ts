@@ -462,3 +462,63 @@ describe('D151 · moving a project\'s runs folder', () => {
     expect((await plan(created.id)).activity?.map((line) => line.text)).toEqual(['Runs folder moved to Acme epic', 'Runs folder moved to Other › Releases › Acme epic']);
   }, 60_000);
 });
+
+describe('D216 · the project\'s folder, chosen on the project', () => {
+  const setFolder = (id: string, body: Record<string, unknown>) => call('PUT', `/api/plans/${id}/folder`, body);
+
+  it('before Start: an existing folder is kept by a Start that names none, and the runs land in it', async () => {
+    const r = await setup();
+    const releases = await folderId('Releases', null);
+    await placeSource(r, releases);
+    const team = await folderId('Team', await folderId('Clients', null));
+    const created = await makePlan(r);
+    const chosen = await setFolder(created.id, { sidebarParent: team });
+    expect(chosen.statusCode, chosen.body).toBe(200);
+    expect((chosen.json() as Plan).sidebarFolder).toEqual({ id: team, name: 'Team' });
+    expect((chosen.json() as Plan).activity?.[0]).toMatchObject({ kind: 'runs-folder', text: 'Agents’ folder set to Clients / Team' });
+    expect((await start(created.id, { sidebarFolder: '' })).sidebarFolder).toEqual({ id: team, name: 'Team' });
+    const first = (await settledItem(created.id, 'PROJ-1', 'running')).runSessionId as string;
+    await holds(team, [first]);
+    await holds(releases, [r.source.id]);
+  }, 60_000);
+
+  it('while it runs: a new subfolder takes the running step\'s agent and the next one; one moved by hand stays; none = the source\'s folder', async () => {
+    const r = await setup();
+    const releases = await folderId('Releases', null);
+    await placeSource(r, releases);
+    const other = await folderId('Other', null);
+    const created = await makePlan(r);
+    await start(created.id, {});
+    const first = (await settledItem(created.id, 'PROJ-1', 'running')).runSessionId as string;
+    await holds(releases, [r.source.id, first]);
+
+    const answer = await setFolder(created.id, { sidebarFolder: 'Acme agents', sidebarParent: null });
+    expect(answer.statusCode, answer.body).toBe(200);
+    const made = (await layout()).folders.find((f) => f.name === 'Acme agents');
+    expect(made?.parentId ?? null).toBeNull();
+    await holds(made?.id as string, [first]);
+    await holds(releases, [r.source.id]);
+    await agentFinishes(r, created.id, 'PROJ-1');
+    const second = (await settledItem(created.id, 'PROJ-2', 'running')).runSessionId as string;
+    await holds(made?.id as string, [first, second]);
+
+    expect((await call('POST', '/api/sidebar/place', { sessionId: first, place: 'folder', folderId: other })).statusCode).toBe(200);
+    expect(((await setFolder(created.id, {})).json() as Plan).sidebarFolder).toBeNull();
+    await holds(other, [first]);
+    await holds(releases, [r.source.id, second]);
+    expect(r.s.errors).toEqual([]);
+  }, 90_000);
+
+  it('refuses an unknown folder (422) and a cancelled project (409)', async () => {
+    const r = await setup();
+    const created = await makePlan(r);
+    const unknown = await setFolder(created.id, { sidebarParent: 'nope' });
+    expect(unknown.statusCode, unknown.body).toBe(422);
+    expect(unknown.json()).toMatchObject({ errors: [{ field: 'sidebarParent' }] });
+    expect((await plan(created.id)).sidebarFolder).toBeNull();
+    await start(created.id, {});
+    await call('POST', `/api/plans/${created.id}/cancel`);
+    expect((await setFolder(created.id, { sidebarFolder: 'Late' })).statusCode).toBe(409);
+    expect((await layout()).folders).toEqual([]);
+  }, 60_000);
+});

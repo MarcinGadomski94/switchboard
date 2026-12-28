@@ -16,6 +16,17 @@ export function planRunFolderDefault(layout: SidebarLayout, sourceSessionId: str
   return cutSidebarFolderName(planTitle);
 }
 
+/**
+ * D216: what a Start dialog fills in: the project's own folder when it has one (chosen on its page
+ * before Start), else the prefill above. `parent` `null` = not picked. A paired computer's folder may
+ * not be in this layout: the name stays empty then, so Start keeps the project's folder.
+ */
+export function planStartFolder(layout: SidebarLayout, plan: Pick<Plan, 'sourceSessionId' | 'title' | 'sidebarFolder' | 'machine'>): { readonly name: string; readonly parent: string | null } {
+  const own = plan.sidebarFolder ? layout.folders.find((folder) => folder.id === plan.sidebarFolder?.id) : undefined;
+  if (own || (plan.sidebarFolder && plan.machine)) return { name: '', parent: own?.id ?? null };
+  return { name: planRunFolderDefault(layout, plan.sourceSessionId, plan.title), parent: null };
+}
+
 /** D150: the parent picker's value for the sidebar's top level (also what `sidebarParent` takes besides `null`). */
 export const RUN_PARENT_ROOT = 'root';
 

@@ -112,6 +112,8 @@ export const plansApi = {
   resume: (id: string) => call<Plan>('POST', `/api/plans/${enc(id)}/resume`),
   cancel: (id: string) => call<Plan>('POST', `/api/plans/${enc(id)}/cancel`),
   setTests: (id: string, tests: PlanTests) => call<Plan>('PUT', `/api/plans/${enc(id)}/tests`, { tests }),
+  /** D216: the project's folder in Agents (neither field = none: next to the project's agent). */
+  setFolder: (id: string, folder: { readonly sidebarFolder?: string; readonly sidebarParent?: string | null }) => call<Plan>('PUT', `/api/plans/${enc(id)}/folder`, folder),
   setMode: (id: string, mergeMode: PlanMergeMode, options: StartOptions = {}) => call<Plan>('PUT', `/api/plans/${enc(id)}/mode`, { mergeMode, ...options }),
   setHolds: (id: string, holds: Readonly<Record<string, boolean>>) => call<Plan>('PUT', `/api/plans/${enc(id)}/holds`, { holds }),
 };

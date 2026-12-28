@@ -229,6 +229,14 @@ export async function registerPlanRoutes(app: FastifyInstance, plans: PlanServic
     }
   });
 
+  app.put<{ Params: { id: string } }>('/api/plans/:id/folder', async (request, reply) => {
+    try {
+      return await plans.setFolder(request.params.id, request.body);
+    } catch (error) {
+      return sendPlanError(reply, error);
+    }
+  });
+
   app.put<{ Params: { id: string } }>('/api/plans/:id/holds', async (request, reply) => {
     try {
       return await plans.setHolds(request.params.id, request.body);

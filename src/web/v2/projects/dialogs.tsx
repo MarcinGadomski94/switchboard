@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import type { SessionTodo } from '../../../core/api.ts';
-import { planRunFolderDefault, runParentBody, runParentDefault, runParentOptions, runParentProblem } from '../../../core/plan-run-folder.ts';
+import { RUN_PARENT_ROOT, planStartFolder, runParentBody, runParentDefault, runParentOptions, runParentProblem } from '../../../core/plan-run-folder.ts';
 import type { SidebarLayout } from '../../../core/sidebar-layout.ts';
 import { TODO_DESCRIPTION_MAX } from '../../../core/todos.ts';
 import type { Plan, PlanItem, PlanMergeMode } from '../../../core/plans.ts';
 import type { JiraRelinkDiff, JiraSyncMode, PlanJiraState } from '../../../core/plans-jira.ts';
 import { api } from '../../api/client.ts';
+import { useMachines } from '../../api/useMachines.ts';
 import { plansApi, refusalCode, refusalText } from '../../plans/api.ts';
 import { jiraApi } from '../../plans/jira/api.ts';
 import { Button, Checkbox, Dialog, Field, Icon, Select, Sheet, StatusBadge, TextArea, useToast } from '../components/index.ts';
@@ -59,13 +60,15 @@ export function StartDialog({ plan, initialMode, onClose, onStarted }: { readonl
       .then((read) => {
         if (!alive) return;
         setLayout(read);
-        setFolder((current) => current ?? planRunFolderDefault(read, plan.sourceSessionId, plan.title));
+        const own = planStartFolder(read, plan);
+        setFolder((current) => current ?? own.name);
+        setParent((current) => current ?? own.parent);
       })
-      .catch(() => alive && setFolder((current) => current ?? plan.title.slice(0, 60)));
+      .catch(() => alive && setFolder((current) => current ?? (plan.sidebarFolder ? '' : plan.title.slice(0, 60))));
     return () => {
       alive = false;
     };
-  }, [plan.sourceSessionId, plan.title]);
+  }, [plan.id]);
   const check = canStart(plan, mode, ack, refused);
   const folderError = checkSubfolder(folder ?? '');
   const picker = layout !== null && plan.machine === null;
@@ -175,6 +178,96 @@ export function ProjectAccountDialog({ plan, onClose, onChanged }: { readonly pl
       </Dialog>
       {chooser.dialog}
     </>
+  );
+}
+
+/** D216: the picker's value for no folder: next to the project's own agent. */
+const NO_FOLDER = '';
+
+/** D216: the project's folder in Agents: an existing one, or a new one inside it; its head dev and its steps' agents go there. */
+export function ProjectFolderDialog({ plan, onClose, onChanged }: { readonly plan: Plan; readonly onClose: () => void; readonly onChanged: (plan: Plan) => void }) {
+  const [layout, setLayout] = useState<SidebarLayout | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [name, setName] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  // A paired computer's folders are the ones here only while the two share their layout.
+  const shared = useMachines().some((machine) => machine.id === plan.machine?.id && machine.sidebarSync?.enabled === true);
+  const picker = plan.machine === null || shared;
+  useEffect(() => {
+    let alive = true;
+    api
+      .sidebarLayout()
+      .then((read) => alive && setLayout(read))
+      .catch((e: unknown) => alive && setError(refusalText(e)));
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const now = layout?.folders.some((folder) => folder.id === plan.sidebarFolder?.id) ? (plan.sidebarFolder?.id ?? NO_FOLDER) : NO_FOLDER;
+  const value = picked ?? now;
+  const nameError = checkSubfolder(name);
+  const problem =
+    layout === null || !picker
+      ? null
+      : value === RUN_PARENT_ROOT && name.trim() === ''
+        ? PROJECT_WORDS.folderTopNeedsName
+        : name.trim() !== '' || value !== NO_FOLDER
+          ? runParentProblem(layout, { sourceSessionId: plan.sourceSessionId, parent: value === NO_FOLDER ? runParentDefault(layout, plan.sourceSessionId) : value, name })
+          : null;
+  const save = async (): Promise<void> => {
+    setBusy(true);
+    setError(null);
+    try {
+      onChanged(await plansApi.setFolder(plan.id, { sidebarFolder: name.trim(), ...(picker && value !== NO_FOLDER ? runParentBody(value) : {}) }));
+    } catch (e) {
+      setError(refusalText(e));
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={PROJECT_WORDS.folderTitle}
+      icon="folder"
+      testId="v2-project-folder-dialog"
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" disabled={layout === null || busy || nameError !== null || problem !== null || (name.trim() === '' && (!picker || value === now))} onClick={() => void save()} data-testid="v2-project-folder-save">
+            {PROJECT_WORDS.folderSave}
+          </Button>
+        </>
+      }
+    >
+      <p className="v2-muted v2-p-dialog-p">{PROJECT_WORDS.folderText}</p>
+      {layout !== null && picker ? (
+        <Select
+          label={PROJECT_WORDS.folderPick}
+          value={value}
+          options={[{ value: NO_FOLDER, label: PROJECT_WORDS.folderNone }, ...runParentOptions(layout, PROJECT_WORDS.sidebarParentTop)]}
+          onChange={(event) => setPicked(event.currentTarget.value)}
+          error={name.trim() === '' && value === RUN_PARENT_ROOT ? null : problem}
+          data-testid="v2-project-folder-pick"
+        />
+      ) : null}
+      <Field
+        label={picker ? PROJECT_WORDS.folderNew : PROJECT_WORDS.folderNewRemote}
+        value={name}
+        maxLength={80}
+        placeholder="Optional"
+        onChange={(event) => setName(event.currentTarget.value)}
+        hint={value === RUN_PARENT_ROOT && name.trim() === '' ? PROJECT_WORDS.folderTopNeedsName : picker ? PROJECT_WORDS.folderNewHint : PROJECT_WORDS.folderNewRemoteHint}
+        error={nameError}
+        data-testid="v2-project-folder-name"
+      />
+      {error ? (
+        <p className="v2-field-error" role="alert" data-testid="v2-project-folder-error">
+          {error}
+        </p>
+      ) : null}
+    </Dialog>
   );
 }
 

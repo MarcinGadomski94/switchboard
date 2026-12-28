@@ -7,7 +7,7 @@ import { openSessions } from '../../core/session-close.ts';
 import { api } from '../api/client.ts';
 import { useSessionListOf } from '../api/session-list.ts';
 import { plansApi, refusalCode, refusalText } from './api.ts';
-import { planRunFolderDefault, runParentBody, runParentDefault, runParentOptions, runParentProblem } from '../../core/plan-run-folder.ts';
+import { planStartFolder, runParentBody, runParentDefault, runParentOptions, runParentProblem } from '../../core/plan-run-folder.ts';
 import { SIDEBAR_FOLDER_NAME_MAX } from '../../core/sidebar-layout.ts';
 import { useSidebarLayout } from '../shell/SidebarSessions.tsx';
 import { alwaysOnNote, isProtectedTargetName, mergeModeOptions, shortLabel } from './model.ts';
@@ -94,11 +94,12 @@ export function MergeModeDialog({ plan, purpose, onDone, onClose }: { readonly p
   const [refusedTarget, setRefusedTarget] = useState(false);
   // D130: the runs' sidebar subfolder (Start only), prefilled with the plan's title (or the source's D119 "Plan · …" folder); empty = none.
   const { layout } = useSidebarLayout();
-  const suggestedFolder = useMemo(() => planRunFolderDefault(layout, plan.sourceSessionId, plan.title), [layout, plan.sourceSessionId, plan.title]);
+  const suggestedFolder = useMemo(() => planStartFolder(layout, plan), [layout, plan]);
   const [folderName, setFolderName] = useState<string | null>(null);
-  const sidebarFolder = folderName ?? suggestedFolder;
+  const sidebarFolder = folderName ?? suggestedFolder.name;
   // D150: the folder the subfolder goes into (this machine's sidebar; hidden for a paired machine's plan). `null` = not picked: the session's folder.
-  const [parentPick, setParentPick] = useState<string | null>(null);
+  const [parentPicked, setParentPick] = useState<string | null>(null);
+  const parentPick = parentPicked ?? suggestedFolder.parent;
   const parentPicker = purpose === 'start' && plan.machine === null;
   const parentValue = parentPick ?? runParentDefault(layout, plan.sourceSessionId);
   const parentError = parentPicker ? runParentProblem(layout, { sourceSessionId: plan.sourceSessionId, parent: parentValue, name: sidebarFolder }) : null;

@@ -10,7 +10,7 @@ import { useLayout } from '../../shell/useLayout.ts';
 import { Button, Checkbox, Chip, ComputerTag, EmptyState, Icon, MenuButton, type MenuItem, Segmented, Select, Skeleton, useToast } from '../components/index.ts';
 import { ACCOUNT_CHOICE_WORDS, MODE_LABELS, PROJECT_WORDS, STEP_LABELS } from '../glossary.ts';
 import { V2Link, useV2Router } from '../nav.tsx';
-import { CancelProjectDialog, DeleteProjectDialog, EditStepDialog, JiraSyncDialog, ModeAckDialog, ProjectAccountDialog, RereadDialog, SendBackDialog, StartDialog, StepDetailSheet } from './dialogs.tsx';
+import { CancelProjectDialog, DeleteProjectDialog, EditStepDialog, JiraSyncDialog, ModeAckDialog, ProjectAccountDialog, ProjectFolderDialog, RereadDialog, SendBackDialog, StartDialog, StepDetailSheet } from './dialogs.tsx';
 import { JiraSection, ProposalsBlock } from './JiraSection.tsx';
 import { useProjectPins } from '../shared/project-pins.ts';
 import { timeAgo } from '../shared/time.ts';
@@ -84,6 +84,7 @@ type Overlay =
   | { readonly kind: 'sendback'; readonly item: PlanItem }
   | { readonly kind: 'edit'; readonly item: PlanItem }
   | { readonly kind: 'details'; readonly itemId: string }
+  | { readonly kind: 'folder' }
   | { readonly kind: 'account' };
 
 function ProjectBody({ plan, jira, proposals, todos, put, reload }: { readonly plan: Plan; readonly jira: PlanJiraState | null; readonly proposals: ReturnType<typeof useProject>['proposals']; readonly todos: ReturnType<typeof useProject>['todos']; readonly put: (plan: Plan) => void; readonly reload: () => Promise<void> }) {
@@ -353,6 +354,12 @@ function ProjectBody({ plan, jira, proposals, todos, put, reload }: { readonly p
               </span>
             </>
           ) : null}
+          {/* D216: the folder in Agents its head dev and its steps' agents go to. */}
+          <span data-tour="v2-project-folder" style={{ display: 'inline-flex' }}>
+            <Button icon="folder" disabled={finished || blocked !== null} onClick={() => setOverlay({ kind: 'folder' })} data-testid="v2-project-folder">
+              {PROJECT_WORDS.folderButton(plan.sidebarFolder?.name ?? null)}
+            </Button>
+          </span>
           {plan.state === 'draft' ? (
             <Button variant="primary" icon="play" disabled={plan.items.length === 0 || blocked !== null} onClick={() => setOverlay({ kind: 'start' })} data-testid="v2-project-start">
               {PROJECT_WORDS.start}
@@ -531,6 +538,17 @@ function ProjectBody({ plan, jira, proposals, todos, put, reload }: { readonly p
           onChanged={(next) => {
             put(next);
             close();
+          }}
+        />
+      ) : null}
+      {overlay?.kind === 'folder' ? (
+        <ProjectFolderDialog
+          plan={plan}
+          onClose={close}
+          onChanged={(next) => {
+            put(next);
+            close();
+            toast({ text: PROJECT_WORDS.folderSet(next.sidebarFolder?.name ?? null) });
           }}
         />
       ) : null}

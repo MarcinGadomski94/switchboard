@@ -233,6 +233,7 @@ const V2_5_35 = '2.5.35';
 const V2_5_37 = '2.5.37';
 const V2_5_39 = '2.5.39';
 const V2_5_42 = '2.5.42';
+const V2_5_46 = '2.5.46';
 
 /** Team (D100): the steps on the Team page say this when it is not on screen (D132: Team is always on, so they point to its sidebar icon). */
 const TEAM_OPEN = 'Open Team in the sidebar (the ⚑ icon) to see this. ';
@@ -2734,6 +2735,25 @@ export const WHATS_NEW: readonly WhatsNewFeature[] = [
         anchors: ['v2-nav-home'],
         v2Route: '/needs-you',
         missing: 'Open Needs you: the question shows there once an agent wants to save an artifact.',
+      },
+    ],
+  },
+  // D216: a project's folder in Agents, chosen on its page (docs/plans.md → The project's folder).
+  {
+    id: 'project-folder',
+    decision: 'D216',
+    version: V2_5_46,
+    title: 'Choose a project’s folder',
+    ui: 'v2',
+    steps: [
+      {
+        id: 'folder',
+        title: 'One folder for all its agents',
+        what: 'A project’s page has a folder button. Pick any folder in Agents, or name a new one inside it. The head dev moves there with the steps’ agents that run now, and every later agent of the project starts there. You can change it before the project starts and while it runs.',
+        todo: ['Open a project and choose its folder.'],
+        anchors: ['v2-project-folder'],
+        v2Route: '/projects',
+        missing: 'Open a project: the button is in its header.',
       },
     ],
   },

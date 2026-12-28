@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { SIDEBAR_FOLDER_NAME_MAX, runParentFolder, runSubfolder } from '../../core/sidebar-layout.ts';
-import { type RunFolderMoved, type RunFolderOwner, runFolderMovedText, runFolderOwners } from '../../core/plan-run-folder.ts';
+import { SIDEBAR_FOLDER_NAME_MAX, folderOfSession, placeSession, runParentFolder, runSubfolder } from '../../core/sidebar-layout.ts';
+import { type RunFolderMoved, type RunFolderOwner, folderPathLabel, runFolderMovedText, runFolderOwners } from '../../core/plan-run-folder.ts';
 import type { RecordChanges } from '../../core/sidebar-records.ts';
 import { effectiveSessionStatus, turnWaits } from '../../core/derive/turn-status.ts';
 import type { SessionStatus } from '../../core/model.ts';
@@ -615,6 +615,7 @@ export class PlanService {
       appendNotes: async (planId, text, by) => {
         await this.setNotes(planId, { notes: text, append: true }, by);
       },
+      place: async (planId) => this.#moveAgents(await this.#plan(planId), null),
       askContext: (planId) => this.askContext(planId),
     });
   }
@@ -2216,13 +2217,74 @@ export class PlanService {
         if (!prepared.ok) throw new PlanError(409, 'no-target', prepared.message);
       }
     }
+    const folderChosen = folderName !== null || parent !== undefined;
     const sidebarFolder = folderName !== null ? await this.#runsSubfolder(plan.sourceSessionId, folderName, parent) : parent !== undefined ? await this.#runsParent(plan.sourceSessionId, parent) : null;
-    await this.#repo().update(planId, { mergeMode: mode, allowProtectedTarget: ack, state: 'running', startedAt: plan.startedAt ?? this.#nowIso(), ...(sidebarFolder ? { sidebarFolder } : {}), ...(accounts !== null ? { accounts } : {}) });
+    await this.#repo().update(planId, { mergeMode: mode, allowProtectedTarget: ack, state: 'running', startedAt: plan.startedAt ?? this.#nowIso(), ...(folderChosen ? { sidebarFolder } : {}), ...(accounts !== null ? { accounts } : {}) });
+    // D216: the head dev, started before the folder was chosen, goes there too.
+    if (sidebarFolder) await this.#moveAgents({ ...plan, sidebarFolder }, null);
     await this.#publish(planId);
     // D138: the plan's own session moves to its account before the first step starts on it.
     if (accounts !== null && JSON.stringify(accounts) !== JSON.stringify(plan.accounts)) await this.#accountsChanged(planId);
     this.kick();
     return this.get(planId);
+  }
+
+  /**
+   * D216 · `PUT /api/plans/{id}/folder` `{ sidebarFolder?, sidebarParent? }`: the plan's folder in the
+   * sidebar, any time before it is over: a folder (`sidebarParent` alone), a new or existing one named
+   * `sidebarFolder` inside it, or none (neither: next to the plan's session). The head dev moves there,
+   * and so do the steps' agents still in the plan's former place; later ones start there.
+   */
+  async setFolder(planId: string, body: unknown): Promise<Plan> {
+    const plan = await this.#plan(planId);
+    if (plan.state === 'done' || plan.state === 'cancelled') throw new PlanError(409, 'finished', `the plan is ${plan.state}`);
+    const input = isRecord(body) ? body : {};
+    const name = checkSidebarFolderName(input['sidebarFolder']);
+    const parent = checkSidebarParent(input['sidebarParent']);
+    const before = await this.#store.sidebar.read();
+    const former = before.folders.find((folder) => folder.id === plan.sidebarFolder?.id)?.id ?? folderOfSession(before, plan.sourceSessionId);
+    let sidebarFolder: PlanSidebarFolderRef | null = null;
+    if (name !== null) sidebarFolder = await this.#runsSubfolder(plan.sourceSessionId, name, parent);
+    else if (parent !== undefined) {
+      // The source's own folder is a choice here, not "next to the source".
+      const own = before.folders.find((folder) => folder.id === parent);
+      sidebarFolder = own ? { id: own.id, name: own.name } : await this.#runsParent(plan.sourceSessionId, parent);
+    }
+    if (sidebarFolder?.id === plan.sidebarFolder?.id) return this.get(planId);
+    await this.#repo().update(planId, { sidebarFolder });
+    await this.#moveAgents({ ...plan, sidebarFolder }, { former });
+    const text = sidebarFolder ? `Agents’ folder set to ${folderPathLabel(await this.#store.sidebar.read(), sidebarFolder.id)}` : 'Agents’ folder cleared: they go next to the project’s agent';
+    await this.#repo().addActivity(planId, { kind: 'runs-folder', text }, PLAN_ACTIVITY_MAX);
+    await this.#publish(planId);
+    return this.get(planId);
+  }
+
+  /**
+   * D216: puts the plan's head dev, and with `steps` its steps' open agents that still sit in the
+   * `former` folder (`null` = the top level; one the developer moved stays), into the plan's folder
+   * (none = the source session's), at its end.
+   */
+  async #moveAgents(plan: PlanRecord, steps: { readonly former: string | null } | null): Promise<void> {
+    const headDev = this.#db?.headDevs.get(plan.id)?.sessionId ?? null;
+    const runs = steps === null ? [] : (await this.#repo().items(plan.id)).flatMap((item) => (item.runSessionId === null ? [] : [item.runSessionId]));
+    const open: string[] = [];
+    for (const id of new Set([...(headDev === null ? [] : [headDev]), ...runs])) {
+      const session = await this.#store.sessions.get(id);
+      if (session && session.closedAt === null && id !== plan.sourceSessionId) open.push(id);
+    }
+    const write = await this.#store.sidebar.change((layout) => {
+      const folderId = plan.sidebarFolder?.id ?? folderOfSession(layout, plan.sourceSessionId);
+      let next = layout;
+      for (const id of open) {
+        const at = folderOfSession(next, id);
+        if (at === folderId || (id !== headDev && at !== steps?.former)) continue;
+        next = placeSession(next, folderId === null ? { sessionId: id, place: 'loose' } : { sessionId: id, place: 'folder', folderId }) ?? next;
+      }
+      return next === layout ? null : next;
+    });
+    if (!write) return;
+    this.#bus.publish('sidebarLayoutChanged', write.layout);
+    this.#sidebarSynced(write.changes);
   }
 
   /**

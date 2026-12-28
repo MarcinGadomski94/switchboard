@@ -259,7 +259,18 @@ Developer request 2026-10-23: "I see plan spawns sessions under a fx. Acme folde
   - **Moved folder:** the runs follow the folder's id, wherever the developer moved it. D151: only while the project is not running (below).
   - **Deleted folder:** D71's rule: a run placed into a deleted folder lands in the nearest live folder above it (the folder's parent, …); none left (it was a top-level folder) → next to the source, as without a subfolder. The folder is not made again on the plan's machine.
 - **Paired machines (D48 / D71).** The plan runs on the machine that owns its source session; a Start forwarded from another machine (`/api/plans/r~<machine>~<id>/start`) carries `sidebarFolder` to it, and that machine makes the subfolder in **its own** layout and places its runs there by its own ids, exactly as `RunPlaces` places its runs. The machine looking at it places those runs in **its** layout by their remote ids (as it already does for every remote run): the run's link names the folder, so when this layout has that folder id (the layout is shared, D71) the run goes there, the same place on both machines; when it never had it (sharing off), the folder so named is found or made next to the source's remote id here (the same find-or-reuse rule), so both sidebars show the subfolder. With sharing off the other machine's subfolder appears with its first run, not at Start. This keeps D119's rule that each machine's sidebar shows the plan's sessions together, and RunPlaces' rule that each machine places runs in its own layout.
-- **A running plan:** `plan_set_mode` and Change the merge mode do **not** change the subfolder, and there is no "Move future runs to subfolder…" (skipped: it needs its own route, validation and UI on the plan page; the runs can be dragged meanwhile).
+- **A running plan:** `plan_set_mode` and Change the merge mode do **not** change the subfolder, and the project page does (D216, below).
+
+### The project's folder (D216)
+
+Developer request 2026-12-28: choose a folder, or make a new one, "on the level of the plan", so the head dev goes there and the agents the plan starts follow.
+
+- **On the v2 project page**, in any state until the project is over: the header's folder button (`v2-project-folder`) opens a dialog with every folder of the layout, *Top level*, *No folder*, and a name for a new folder inside the chosen one (an existing one of that name is reused). A paired computer's project offers the picker only while the layout is shared with that computer (the ids are the same then); otherwise only a name.
+- **`PUT /api/plans/{id}/folder`** `{ sidebarFolder?, sidebarParent? }`: the same fields and refusals as Start; neither = none. A chosen folder is stored as it is, the source's own included. 409 `finished` once the project is over. On `PEER_API_ALLOW`, devices allowed. It writes an activity line (`runs-folder`).
+- **Who moves:** the head dev always; the steps' open agents that still sit in the project's former place (its former folder, or its source's); one the developer moved elsewhere stays. The source session never moves. Later agents start in the folder as at Start (D130).
+- **Start** takes the head dev along too, and its dialog (both themes) starts from the project's folder when it has one. A head dev still starting when the folder is chosen goes there once it is up.
+- D151 is unchanged: moving the *folder itself* still needs the project paused; choosing *another* folder does not.
+- Tests: `tests/server/plans/run-subfolder.test.ts` and `tests/server/plans/head-dev.test.ts` (*D216*), `tests/core/plan-run-folder.test.ts`, `tests/e2e/v2-project-folder.spec.ts`.
 
 ### Moving the runs' folder (D151)
 
