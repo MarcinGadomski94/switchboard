@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.5.48 (2026-12-28)
+
+### Projects
+- **See what the step watch is doing:** a running project shows a Step watch card at the top: which steps are watched, how each is doing (working, quiet, over its estimate or stopped), when the head dev was asked to check it and when it is asked next, and the newest things the head dev did (D218).
+- A head dev's message to a step now shows how it starts in the project's Activity (D218).
+- For a project on a paired computer, update both computers.
+
 ## 2.5.47 (2026-12-28)
 
 ### Projects
