@@ -7,6 +7,7 @@ import {
   INTERVIEW_REQUIRED_MESSAGE,
   type PlanHeadDevEntry,
   type PlanHeadDevView,
+  type PlanStepWatch,
   type PlanInterview,
   type HeadDevStepCheck,
   HEAD_DEV_STEP_CHECK_MS,
@@ -642,6 +643,23 @@ export class PlanHeadDevs {
     }
   }
 
+  /** D217: the earliest time running step `itemId` is checked (again). */
+  #nextCheckAt(itemId: string, startedAt: string): number {
+    return Math.max(Date.parse(startedAt), this.#checked.get(itemId) ?? this.#activatedAt) + this.#stepCheckMs;
+  }
+
+  /** D218: what the watch looks at in plan `plan`, for its page. */
+  async #watchOf(plan: PlanRecord): Promise<PlanStepWatch> {
+    const steps: Array<PlanStepWatch['steps'][number]> = [];
+    for (const item of (await this.#host.db()?.plans.items(plan.id)) ?? []) {
+      if (item.state !== 'running' || item.startedAt === null) continue;
+      const session = item.runSessionId ? await this.#host.store.sessions.get(item.runSessionId) : null;
+      const checked = this.#checked.get(item.id);
+      steps.push({ itemId: item.id, lastActivityAt: session?.lastActivityAt ?? null, checkedAt: checked === undefined ? null : new Date(checked).toISOString(), nextAt: new Date(this.#nextCheckAt(item.id, item.startedAt)).toISOString() });
+    }
+    return { everyMinutes: Math.round(this.#stepCheckMs / 60_000), steps };
+  }
+
   /**
    * D217 · the watch over long-running steps: a step that has run for {@link HEAD_DEV_STEP_CHECK_MS}
    * and stopped, went quiet or runs past its estimate is put to its plan's head dev, all such steps
@@ -659,7 +677,7 @@ export class PlanHeadDevs {
       for (const item of await db.plans.items(plan.id)) {
         if (item.state !== 'running' || item.startedAt === null) continue;
         running.add(item.id);
-        if (now - Math.max(Date.parse(item.startedAt), this.#checked.get(item.id) ?? this.#activatedAt) >= this.#stepCheckMs) due.add(item.id);
+        if (now >= this.#nextCheckAt(item.id, item.startedAt)) due.add(item.id);
       }
       const row = db.headDevs.get(plan.id);
       if (due.size === 0 || !row?.routing || row.sessionId === null) continue;
@@ -678,7 +696,7 @@ export class PlanHeadDevs {
       if (steps.length === 0 || this.#closed) continue;
       for (const step of steps) this.#checked.set(step.item.id, now);
       await this.#host.env.send(row.sessionId, headDevStepCheckMessage({ planId: plan.id, planTitle: plan.title, steps }));
-      await this.#host.activity(plan.id, `Head dev asked to check ${steps.map((step) => step.item.key ?? step.item.title).join(', ')}`);
+      await this.#host.activity(plan.id, `Switchboard asked the head dev to check ${steps.map((step) => step.item.key ?? step.item.title).join(', ')}`);
       await this.#host.publish(plan.id);
     }
     for (const id of this.#checked.keys()) if (!running.has(id)) this.#checked.delete(id);
@@ -731,6 +749,7 @@ export class PlanHeadDevs {
         held: asks.filter((ask) => ask.state === 'held').length,
         interviewed: row.interview !== null && row.interview.length > 0,
         problem: row.problem,
+        ...(plan.state === 'running' || plan.state === 'paused' ? { watch: await this.#watchOf(plan) } : {}),
       },
       log: asks.map((ask) => ({
         id: ask.id,

@@ -776,7 +776,11 @@ describe('D217 · the step watch', () => {
     expect(checks(r)[0]?.text).toContain('PROJ-1');
     expect(checks(r)[0]?.text).toContain('PROJ-2');
     const view = await plan(r, planId);
-    expect(view.activity?.some((line) => line.kind === 'head-dev' && line.text === 'Head dev asked to check PROJ-1, PROJ-2')).toBe(true);
+    // D218: the page's status of the watch.
+    const watched = view.headDev?.watch?.steps ?? [];
+    expect(watched.map((step) => step.itemId)).toEqual(view.items.map((item) => item.id));
+    expect(Date.parse(watched[0]?.nextAt ?? '') - Date.parse(watched[0]?.checkedAt ?? '')).toBe(400);
+    expect(view.activity?.some((line) => line.kind === 'head-dev' && line.text === 'Switchboard asked the head dev to check PROJ-1, PROJ-2')).toBe(true);
 
     // Its agent's last message is readable while it runs.
     await r.store.events.append({ sessionId: run1, kind: 'text', label: 'x', payload: { type: 'assistant', text: 'All merged, waiting for the build.' } });

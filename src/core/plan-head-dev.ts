@@ -330,7 +330,7 @@ export function headDevStepEventMessage(input: { readonly planId: string; readon
 /** D217: a running step is looked at this long after it started, and again this long after each check (30 minutes). */
 export const HEAD_DEV_STEP_CHECK_MS = 30 * 60_000;
 /** D217: how long a step without an estimate runs before it counts as long. */
-const STEP_CHECK_NO_ESTIMATE_MINUTES = 60;
+export const STEP_CHECK_NO_ESTIMATE_MINUTES = 60;
 
 /** D217: why the head dev should look at a running step. */
 export type HeadDevStepCheckReason = 'stopped' | 'quiet' | 'overdue';
@@ -433,6 +433,23 @@ export interface PlanHeadDevView {
   readonly interviewed: boolean;
   /** Why the head dev could not be started (the last try), `null` = no problem. */
   readonly problem: string | null;
+  /** D218: the step watch (D217) of a running or paused plan; absent otherwise and from an older computer. */
+  readonly watch?: PlanStepWatch;
+}
+
+/** D218 · what the step watch looks at now: every started step that is not done. */
+export interface PlanStepWatch {
+  /** The minutes a step may be quiet, and between two checks. */
+  readonly everyMinutes: number;
+  readonly steps: ReadonlyArray<{
+    readonly itemId: string;
+    /** The last thing that happened in its session. */
+    readonly lastActivityAt: string | null;
+    /** When the head dev was last asked to check it (since Switchboard started). */
+    readonly checkedAt: string | null;
+    /** No check of it before this time. */
+    readonly nextAt: string;
+  }>;
 }
 
 /** D195 · one ask the head dev got, for the plan page's "Questions answered" log (`Plan.headDevLog`, newest first). */

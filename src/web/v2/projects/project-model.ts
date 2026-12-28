@@ -1,4 +1,6 @@
 import { type Plan, type PlanItem, type PlanMergeMode, PLAN_BACKGROUND_REASON, PLAN_PICK_REPOS_REASON, PLAN_REOPENED_PREFIX, PLAN_STOPPED_ACCOUNT, PLAN_STOPPED_NO_MESSAGE, splitPlansByDone } from '../../../core/plans.ts';
+import { STEP_CHECK_NO_ESTIMATE_MINUTES, headDevStepCheckReason } from '../../../core/plan-head-dev.ts';
+import { clock, timeAgo } from '../shared/time.ts';
 import { durationShort, earlyStartWarning, isProtectedTargetName, shortLabel, timeline } from '../../plans/model.ts';
 import { MODE_LABELS, PROJECT_WORDS, STEP_LABELS, type V2Status } from '../glossary.ts';
 import type { BoardColumn } from '../shared/board-model.ts';
@@ -541,4 +543,73 @@ export function headDevLogRows(plan: Pick<Plan, 'headDevLog'>): HeadDevLogRow[] 
 /** D195: how many asks the head dev answered (its own or relayed from you). */
 export function headDevAnsweredCount(plan: Pick<Plan, 'headDevLog'>): number {
   return (plan.headDevLog ?? []).filter((entry) => entry.state === 'answered').length;
+}
+
+// ── the step watch (D218) ───────────────────────────────────────────────
+
+/** D218: one watched step. */
+export interface StepWatchRow {
+  readonly itemId: string;
+  readonly step: string;
+  /** `ok` = moving, `look` = stopped, quiet or over its estimate, `yours` = it waits for you (not watched). */
+  readonly tone: 'ok' | 'look' | 'yours';
+  readonly text: string;
+}
+
+/** D218: the watch at the top of the project page. */
+export interface StepWatchView {
+  readonly headline: string;
+  /** The watch works now (its switch is on and the head dev is there). */
+  readonly on: boolean;
+  readonly hint: string;
+  readonly rows: readonly StepWatchRow[];
+  /** The newest things the head dev did, newest first. */
+  readonly actions: ReadonlyArray<{ readonly at: string; readonly text: string }>;
+}
+
+/** D218: how many of the head dev's actions the watch shows (the rest is in Activity). */
+const WATCH_ACTIONS_MAX = 5;
+
+/** D218: what the step watch looks at in `plan` and what the head dev did; `null` = none (not started, over, an older computer). */
+export function stepWatch(plan: Pick<Plan, 'state' | 'headDev' | 'headDevLog' | 'items' | 'activity'>, now: number): StepWatchView | null {
+  const head = plan.headDev;
+  if (!head?.watch || (plan.state !== 'running' && plan.state !== 'paused')) return null;
+  const afterMs = head.watch.everyMinutes * 60_000;
+  const minutes = (since: number): number => Math.max(0, Math.floor((now - since) / 60_000));
+  const on = head.routing && head.status !== 'gone' && head.status !== 'starting';
+  const rows = head.watch.steps.flatMap((seen): StepWatchRow[] => {
+    const item = plan.items.find((candidate) => candidate.id === seen.itemId);
+    if (!item || item.startedAt === null) return [];
+    const row = { itemId: item.id, step: stepName(item) };
+    if ((item.state !== 'running' && item.state !== 'stopped') || item.stoppedBy === 'account') return [{ ...row, tone: 'yours', text: PROJECT_WORDS.watchYours }];
+    const started = Date.parse(item.startedAt);
+    const active = Math.max(started, seen.lastActivityAt === null ? 0 : Date.parse(seen.lastActivityAt));
+    const estimate = item.estimateMinutes ?? STEP_CHECK_NO_ESTIMATE_MINUTES;
+    const stopped = Date.parse(item.stoppedSince ?? item.startedAt);
+    const reason = headDevStepCheckReason({ item, lastActivityAt: seen.lastActivityAt, now, afterMs });
+    const what =
+      item.state === 'stopped' ? PROJECT_WORDS.watchStopped(minutes(stopped))
+      : reason === 'quiet' ? PROJECT_WORDS.watchQuiet(minutes(active))
+      : reason === 'overdue' ? PROJECT_WORDS.watchOverdue(minutes(started), estimate)
+      : PROJECT_WORDS.watchMoving(timeAgo(seen.lastActivityAt, now), minutes(started), estimate);
+    // When the head dev is asked if nothing changes until then.
+    const next = Math.max(Date.parse(seen.nextAt), item.state === 'stopped' ? stopped + afterMs : Math.min(active + afterMs, started + estimate * 60_000));
+    const parts = [what];
+    if (seen.checkedAt !== null) parts.push(PROJECT_WORDS.watchAsked(clock(seen.checkedAt)));
+    if (on) parts.push(next > now ? PROJECT_WORDS.watchNext(clock(new Date(next).toISOString())) : PROJECT_WORDS.watchDue);
+    return [{ ...row, tone: item.state === 'stopped' || reason !== null ? 'look' : 'ok', text: parts.join(' · ') }];
+  });
+  const watched = rows.filter((row) => row.tone !== 'yours');
+  const bad = watched.filter((row) => row.tone === 'look').length;
+  const actions = [
+    ...(plan.activity ?? []).filter((line) => line.kind === 'head-dev').map((line) => ({ at: line.at, text: line.text })),
+    ...(plan.headDevLog ?? []).filter((entry) => entry.state === 'answered').map((entry) => ({ at: entry.answeredAt ?? entry.at, text: PROJECT_WORDS.watchAnswered(entry.stepLabel, entry.byDeveloper) })),
+  ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  return {
+    headline: !head.routing ? PROJECT_WORDS.watchOff : !on ? PROJECT_WORDS.watchNoHeadDev : watched.length === 0 ? PROJECT_WORDS.watchNone : bad === 0 ? PROJECT_WORDS.watchAllWell(watched.length) : PROJECT_WORDS.watchTrouble(watched.length, bad),
+    on,
+    hint: PROJECT_WORDS.watchHint(head.watch.everyMinutes),
+    rows,
+    actions: actions.slice(0, WATCH_ACTIONS_MAX),
+  };
 }

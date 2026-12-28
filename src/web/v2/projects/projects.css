@@ -862,6 +862,29 @@
   font-size: 14px;
 }
 
+.sb2 .v2-p-activity.v2-p-watch {
+  margin: 0 0 20px;
+}
+
+.sb2 .v2-p-watch-hint {
+  margin: 4px 0 0;
+  font-size: 13.5px;
+}
+
+.sb2 .v2-p-watch-look {
+  color: var(--v2-amber);
+}
+
+.sb2 .v2-p-activity .v2-p-watch-did {
+  margin-top: 14px;
+}
+
+.sb2 .v2-p-watch-text {
+  flex: 1 1 240px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 /* ── tablet and phone ─────────────────────────────────────────────── */
 @media (max-width: 767px) {
   .sb2 .v2-p-ph .v2-btn {

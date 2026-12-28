@@ -1212,7 +1212,7 @@ export class PlanService {
     if (run.closedAt !== null) throw new PlanError(409, 'closed', `${label}'s run session is closed`);
     const who = (await this.agentName(sessionId, planId)) ?? 'an agent';
     await this.#env.send(run.id, `Message from ${who} of the plan "${plan.title}" [${plan.id}] about your step ${label}:\n\n${message}`);
-    await this.#repo().addActivity(planId, { kind: who === 'the head dev' ? 'head-dev' : 'agent-edit', text: `${who === 'the head dev' ? 'Head dev' : who} messaged ${label}` }, PLAN_ACTIVITY_MAX);
+    await this.#repo().addActivity(planId, { kind: who === 'the head dev' ? 'head-dev' : 'agent-edit', text: `${who === 'the head dev' ? 'Head dev' : who} messaged ${label}: ${stoppedExcerpt(message)}` }, PLAN_ACTIVITY_MAX);
     await this.#publish(planId);
     return { step: label, sessionId: run.id };
   }

@@ -18,6 +18,7 @@ import { useOpenAgent } from '../shared/open-agent.ts';
 import { headDevAnsweredCount, headDevCard, headDevLogRows } from './project-model.ts';
 import { PHONE_PROJECT_VIEWS, PROJECT_VIEWS, type ProjectView, agentsCombine, jiraTag, modeOptions, needsProtectedAck, projectCounts, projectNotesHref, protectedAckText, readPhoneProjectView, readProjectView, remoteBlock, restartableSteps, timeLeft, timeLeftDetail, timeLeftTitle } from './project-model.ts';
 import { useProject } from './useProject.ts';
+import { StepWatch } from './StepWatch.tsx';
 import { useStepActions } from './useStepActions.ts';
 import { GraphView } from './GraphView.tsx';
 import { BoardView, StepsView, TimelineView } from './views.tsx';
@@ -438,6 +439,8 @@ function ProjectBody({ plan, jira, proposals, todos, put, reload }: { readonly p
           </div>
         ) : null}
       </section>
+
+      <StepWatch plan={plan} put={put} />
 
       <ProposalsBlock plan={plan} proposals={proposals} onChanged={() => void reload()} />
 

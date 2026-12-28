@@ -71,7 +71,7 @@ function samplePlan(routing: boolean): Plan {
     external: null,
     held: null,
     pausedReason: null,
-    items: [item(1, { askedHeadDev: true }), item(2)],
+    items: [item(1, { askedHeadDev: true }), item(2, { startedAt: ago(60) })],
     edges: [],
     criticalPath: { itemIds: [], minutes: 0 },
     progress: { done: 0, total: 2, percent: 0 },
@@ -81,7 +81,11 @@ function samplePlan(routing: boolean): Plan {
     startedAt: ago(30),
     finishedAt: null,
     machine: null,
-    headDev: { sessionId: 'hd-session', routing, status: 'asking-you', held: 1, interviewed: true, problem: null },
+    headDev: { sessionId: 'hd-session', routing, status: 'asking-you', held: 1, interviewed: true, problem: null, watch: { everyMinutes: 30, steps: [{ itemId: 'i1', lastActivityAt: ago(2), checkedAt: null, nextAt: ago(-10) }, { itemId: 'i2', lastActivityAt: ago(41), checkedAt: ago(11), nextAt: ago(-19) }] } },
+    activity: [
+      { at: ago(8), kind: 'head-dev', text: 'Head dev messaged ACME-2: The build you wait for finished 30 minutes ago. Check it and mark your todo done.' },
+      { at: ago(11), kind: 'head-dev', text: 'Switchboard asked the head dev to check ACME-2' },
+    ],
     headDevLog: [
       { id: 'q2', itemId: 'i1', stepLabel: 'ACME-1', kind: 'question', question: 'Which payment gateway?', state: 'held', answer: null, source: null, byDeveloper: false, at: ago(2), answeredAt: null, fallbackReason: null },
       { id: 'q1', itemId: 'i2', stepLabel: 'ACME-2', kind: 'question', question: 'Which database?', state: 'answered', answer: 'Postgres 16', source: 'the interview', byDeveloper: false, at: ago(10), answeredAt: ago(9), fallbackReason: null },
@@ -129,6 +133,17 @@ test('the Head dev card, its log and the switch', async ({ page }) => {
   await expect(page.getByTestId('v2-project-head-dev-status')).toContainText('1 question waiting on it');
   await expect(page.getByTestId('v2-project-head-dev-open')).toBeVisible();
   await expect(page.getByTestId('v2-project-head-dev-restart')).toHaveCount(0);
+
+  // D218: the step watch at the top.
+  const watch = page.getByTestId('v2-project-watch');
+  await expect(page.getByTestId('v2-project-watch-headline')).toHaveText('Watching 2 steps: 1 not moving as expected.');
+  await expect(watch.getByTestId('v2-project-watch-step').nth(1)).toContainText('Quiet for 41 min · head dev asked');
+  await expect(watch.getByTestId('v2-project-watch-action').first()).toContainText('Head dev messaged ACME-2: The build');
+  await page.screenshot({ path: 'test-results/v2-project-watch-1440.png' });
+  await page.setViewportSize({ width: 360, height: 1000 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await watch.screenshot({ path: 'test-results/v2-project-watch-360.png' });
+  await page.setViewportSize({ width: 1440, height: 1000 });
 
   const log = page.getByTestId('v2-project-head-dev-log');
   await expect(log).toContainText('Questions answered (1)');

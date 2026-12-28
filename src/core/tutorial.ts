@@ -235,6 +235,7 @@ const V2_5_39 = '2.5.39';
 const V2_5_42 = '2.5.42';
 const V2_5_46 = '2.5.46';
 const V2_5_47 = '2.5.47';
+const V2_5_48 = '2.5.48';
 
 /** Team (D100): the steps on the Team page say this when it is not on screen (D132: Team is always on, so they point to its sidebar icon). */
 const TEAM_OPEN = 'Open Team in the sidebar (the ⚑ icon) to see this. ';
@@ -2774,6 +2775,25 @@ export const WHATS_NEW: readonly WhatsNewFeature[] = [
         anchors: ['v2-project-head-dev'],
         v2Route: '/projects',
         missing: 'Open a running project: the Head dev card is under its steps.',
+      },
+    ],
+  },
+  // D218: the step watch's status at the top of the project (docs/plans.md → The step watch).
+  {
+    id: 'watch-status',
+    decision: 'D218',
+    version: V2_5_48,
+    title: 'See what is being watched',
+    ui: 'v2',
+    steps: [
+      {
+        id: 'status',
+        title: 'The step watch, at the top of the project',
+        what: 'A running project shows which steps are watched, how each is doing (moving, quiet, over its estimate or stopped), when the head dev was asked to check it and when it is asked next. Below that is what the head dev did last: its checks, its messages to the steps and its answers.',
+        todo: ['Open a running project and read its Step watch.'],
+        anchors: ['v2-project-watch'],
+        v2Route: '/projects',
+        missing: 'Open a running project: the Step watch is above its steps.',
       },
     ],
   },
