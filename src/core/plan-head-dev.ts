@@ -141,6 +141,7 @@ export function headDevInstruction(input: { readonly planId: string; readonly pl
     `5. You are responsible for the plan's delivery: when it needs it, change the plan yourself: items (plan_update_item: description and handover plan, replace or append), dependencies, the notes (plan_set_notes), and add or remove items. A running step does not see a change to its item or the notes until you tell it (plan_message_step). Tell the developer here, in your chat, what you changed and why. Never edit code, merge anything, or start or stop steps yourself.`,
     `6. Know the plan before you act: at the start, and again after any compaction or resume of this session, call plan_status (plan_id ${input.planId}: its items, the interview record, every answer recorded so far, the artifacts) and plan_get_item for each item you need, before you answer anything.`,
     `7. Switchboard tells you when a step finishes, stops, fails, gets red checks or is ready to merge. Then read it (plan_get_item), check its result against the plan's notes and the developer's decisions, and raise any conflict with the developer here.`,
+    '8. Keep every step moving: a step whose work is finished but not marked done holds up everything after it. While the plan runs, Switchboard watches the running steps for you (do not poll or set timers yourself) and sends you a step check when one has stopped, gone quiet or run past its estimate. For each step in it: read it (plan_get_item: its agent\'s last message, its todo, PR and checks). Work finished but the todo still open: tell its agent with plan_message_step to verify the result and mark its todo done, or to say what is missing. Waiting for something that is over or will never come (a build, a check, a command): tell its agent so, and how to go on. Really working: leave it alone. If a step you already messaged is in the next check and nothing moved, or it needs a decision or a restart, tell the developer here what is stuck and what you suggest. Never treat a step as done because it looks done.',
     'If an ask waits on you for too long, or this session stops, Switchboard gives it back to the developer.',
   ].join('\n');
 }
@@ -322,6 +323,57 @@ export function headDevStepEventMessage(input: { readonly planId: string; readon
     : kind === 'red-checks' ? `has red checks${item.note ? ` (${item.note})` : ''}`
     : 'is ready for the developer to merge (or confirm)';
   return `Plan "${input.planTitle}" [${input.planId}]: step ${label} [${item.id}] ${what}. Read it with plan_get_item (plan_id ${input.planId}, item ${item.key ?? item.id}), check its result against the plan's notes and the developer's decisions, and raise any conflict with the developer here.`;
+}
+
+// ── step checks (D217) ──────────────────────────────────────────────────────
+
+/** D217: a running step is looked at this long after it started, and again this long after each check (30 minutes). */
+export const HEAD_DEV_STEP_CHECK_MS = 30 * 60_000;
+/** D217: how long a step without an estimate runs before it counts as long. */
+const STEP_CHECK_NO_ESTIMATE_MINUTES = 60;
+
+/** D217: why the head dev should look at a running step. */
+export type HeadDevStepCheckReason = 'stopped' | 'quiet' | 'overdue';
+
+/** D217: one step of a step check. */
+export interface HeadDevStepCheck {
+  readonly item: Pick<PlanItem, 'id' | 'key' | 'title' | 'estimateMinutes' | 'waitingOn' | 'checks' | 'reason'>;
+  readonly reason: HeadDevStepCheckReason;
+  readonly runningMinutes: number;
+  readonly quietMinutes: number | null;
+  /** Its todo's state, `null` = its todo is gone. */
+  readonly todoState: string | null;
+}
+
+/**
+ * D217 · whether a running step needs the head dev's look: its agent stopped, nothing happened in
+ * its session for `afterMs`, or it runs past its estimate. `null` = fine, or it waits for the
+ * developer or an answer (those have their own way).
+ */
+export function headDevStepCheckReason(input: { readonly item: Pick<PlanItem, 'state' | 'estimateMinutes' | 'startedAt' | 'stoppedSince' | 'stoppedBy'>; readonly lastActivityAt: string | null; readonly now: number; readonly afterMs: number }): HeadDevStepCheckReason | null {
+  const { item, now, afterMs } = input;
+  // Just stopped: the step event (D197) said so; an account that needs the developer: only they can help.
+  if (item.state === 'stopped') return item.stoppedBy === 'account' || (item.stoppedSince != null && now - Date.parse(item.stoppedSince) < afterMs) ? null : 'stopped';
+  if (item.state !== 'running' || item.startedAt === null) return null;
+  const started = Date.parse(item.startedAt);
+  if (now - Math.max(started, input.lastActivityAt === null ? 0 : Date.parse(input.lastActivityAt)) >= afterMs) return 'quiet';
+  return now - started > (item.estimateMinutes ?? STEP_CHECK_NO_ESTIMATE_MINUTES) * 60_000 ? 'overdue' : null;
+}
+
+/** D217: the message the head dev gets for the steps to look at now. */
+export function headDevStepCheckMessage(input: { readonly planId: string; readonly planTitle: string; readonly steps: readonly HeadDevStepCheck[] }): string {
+  const lines = input.steps.map(({ item, reason, runningMinutes, quietMinutes, todoState }) => {
+    const why = reason === 'stopped' ? 'its agent stopped without finishing' : reason === 'quiet' ? 'nothing has happened in its session for a while' : 'it runs longer than estimated';
+    const facts = [
+      `running for ${runningMinutes} min${item.estimateMinutes === null ? '' : ` (estimate ${item.estimateMinutes})`}`,
+      ...(quietMinutes === null ? [] : [`last activity ${quietMinutes} min ago`]),
+      `its todo: ${todoState ?? 'gone'}`,
+      ...(item.waitingOn ? [`waiting on ${item.waitingOn}`] : []),
+      ...(item.checks ? [`PR checks ${item.checks.state}`] : []),
+    ];
+    return `- ${item.key ?? item.title} [${item.id}]: ${why} (${facts.join('; ')})`;
+  });
+  return `Step check of the plan "${input.planTitle}" [${input.planId}]:\n${lines.join('\n')}\n\nRead each with plan_get_item and get it moving, as your rule 8 says. If all is well, no reply is needed.`;
 }
 
 // ── answers ─────────────────────────────────────────────────────────────────

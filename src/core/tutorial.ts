@@ -234,6 +234,7 @@ const V2_5_37 = '2.5.37';
 const V2_5_39 = '2.5.39';
 const V2_5_42 = '2.5.42';
 const V2_5_46 = '2.5.46';
+const V2_5_47 = '2.5.47';
 
 /** Team (D100): the steps on the Team page say this when it is not on screen (D132: Team is always on, so they point to its sidebar icon). */
 const TEAM_OPEN = 'Open Team in the sidebar (the ⚑ icon) to see this. ';
@@ -2754,6 +2755,25 @@ export const WHATS_NEW: readonly WhatsNewFeature[] = [
         anchors: ['v2-project-folder'],
         v2Route: '/projects',
         missing: 'Open a project: the button is in its header.',
+      },
+    ],
+  },
+  // D217: the head dev watches the long-running steps (docs/plans.md → The step watch).
+  {
+    id: 'step-watch',
+    decision: 'D217',
+    version: V2_5_47,
+    title: 'Head devs keep steps moving',
+    ui: 'v2',
+    steps: [
+      {
+        id: 'watch',
+        title: 'No step stays stuck in progress',
+        what: 'While a project runs, its head dev is asked to check any step that stopped, went quiet for half an hour or runs past its estimate, and again every half hour until it moves. It gets the step’s agent to finish and mark its task done, or tells you in its chat what is stuck. The project’s Activity lists each check. Nothing to switch on: it works while questions go to the head dev.',
+        todo: ['Open a running project and find its Head dev card.'],
+        anchors: ['v2-project-head-dev'],
+        v2Route: '/projects',
+        missing: 'Open a running project: the Head dev card is under its steps.',
       },
     ],
   },

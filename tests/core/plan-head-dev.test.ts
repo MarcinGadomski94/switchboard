@@ -11,6 +11,8 @@ import {
   headDevAskMessage,
   headDevFallsBack,
   headDevInstruction,
+  headDevStepCheckMessage,
+  headDevStepCheckReason,
   headDevLiveness,
   headDevReplyText,
   headDevRoute,
@@ -201,5 +203,32 @@ describe('D197 · step events for the head dev', () => {
     expect(text).toContain('plan_message_step');
     expect(text).toContain('after any compaction or resume');
     expect(text).not.toContain('Do not change the plan');
+  });
+});
+
+describe('D217 · the step watch', () => {
+  const M = 60_000;
+  const now = Date.parse('2026-12-28T12:00:00.000Z');
+  const ago = (minutes: number): string => new Date(now - minutes * M).toISOString();
+  const reason = (item: Partial<Parameters<typeof headDevStepCheckReason>[0]['item']>, quiet: number | null = 1) =>
+    headDevStepCheckReason({ item: { state: 'running', estimateMinutes: 60, startedAt: ago(45), stoppedSince: null, ...item }, lastActivityAt: quiet === null ? null : ago(quiet), now, afterMs: 30 * M });
+
+  it('a stopped, quiet or overdue step; not one that works within its estimate or waits for the developer', () => {
+    expect(reason({})).toBeNull();
+    expect(reason({}, 30)).toBe('quiet');
+    expect(reason({}, null)).toBe('quiet');
+    expect(reason({ startedAt: ago(61) })).toBe('overdue');
+    expect(reason({ estimateMinutes: null, startedAt: ago(59) })).toBeNull();
+    expect(reason({ estimateMinutes: null, startedAt: ago(61) })).toBe('overdue');
+    expect(reason({ state: 'stopped', stoppedSince: ago(5) }, 5)).toBeNull();
+    expect(reason({ state: 'stopped', stoppedSince: ago(31) }, 31)).toBe('stopped');
+    expect(reason({ state: 'stopped', stoppedBy: 'account' }, 90)).toBeNull();
+    for (const state of ['question', 'needs-you', 'ready-to-merge', 'to-confirm', 'blocked', 'done'] as const) expect(reason({ state, startedAt: ago(300) }, 200)).toBeNull();
+  });
+
+  it('the message gives each step\'s facts, and the instruction says what to do with it', () => {
+    const text = headDevStepCheckMessage({ planId: 'p1', planTitle: 'Acme', steps: [{ item: { id: 'i1', key: 'PROJ-1', title: 'Cart', estimateMinutes: 20, waitingOn: 'checks', checks: null, reason: null }, reason: 'quiet', runningMinutes: 95, quietMinutes: 40, todoState: 'done' }] });
+    expect(text).toContain('PROJ-1 [i1]: nothing has happened in its session for a while (running for 95 min (estimate 20); last activity 40 min ago; its todo: done; waiting on checks)');
+    expect(headDevInstruction({ planId: 'p1', planTitle: 'Acme' })).toContain('mark its todo done');
   });
 });

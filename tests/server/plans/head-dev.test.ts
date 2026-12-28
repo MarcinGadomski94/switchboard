@@ -102,6 +102,7 @@ afterEach(async () => {
 
 interface SetupOptions {
   readonly timeoutMs?: number;
+  readonly stepCheckMs?: number;
   /** A data folder prepared beforehand (a plans.db from before D195) and its store. */
   readonly dir?: string;
   readonly store?: Store;
@@ -161,7 +162,7 @@ async function setup(options: SetupOptions = {}): Promise<Rig> {
   const systemItems = new SystemItemService({ store, bus });
   const questions = new QuestionPipeline({ store, bus });
   const env = makeEnv(store, systemItems, sent, headDevStarts, () => answerThrough(questions));
-  const plans = new PlanService({ dataDir: dir, store, bus, todos, git: new QuietGit(), merger: NO_MERGE, env, pollMs: 3_600_000, ...(options.timeoutMs !== undefined ? { headDevTimeoutMs: options.timeoutMs } : {}), onError: (error) => errors.push(error) });
+  const plans = new PlanService({ dataDir: dir, store, bus, todos, git: new QuietGit(), merger: NO_MERGE, env, pollMs: 3_600_000, ...(options.timeoutMs !== undefined ? { headDevTimeoutMs: options.timeoutMs } : {}), ...(options.stepCheckMs !== undefined ? { headDevStepCheckMs: options.stepCheckMs } : {}), onError: (error) => errors.push(error) });
   const token = generateToken();
   const config = { ...loadConfig({ env: { SWITCHBOARD_DATA_DIR: dir }, platform: 'linux', home: dir, cwd: dir }), port: PORT };
   const app = await buildApp({ config, token, store, webRoot: dir, bus, todos, plans, questions, systemItems, agentTools: false });
@@ -761,5 +762,48 @@ describe('D216 · the head dev in the project\'s folder', () => {
     release();
     await r.plans.headDevsIdle();
     expect(await folderOf(r, (await plan(r, draft.id)).headDev?.sessionId as string)).toBe('Slow folder');
+  });
+});
+
+describe('D217 · the step watch', () => {
+  const checks = (r: Rig): Rig['sent'] => r.sent.filter((entry) => entry.text.startsWith('Step check of the plan'));
+
+  it('a quiet step is put to the head dev, again while nothing moves; not while the head dev works, nor once the step is done', async () => {
+    const r = await setup({ timeoutMs: 200, stepCheckMs: 400 });
+    const { planId, headDev, run1 } = await runningPlan(r);
+    await until(async () => checks(r).length >= 2, 'two step checks');
+    expect(checks(r)[0]?.sessionId).toBe(headDev);
+    expect(checks(r)[0]?.text).toContain('PROJ-1');
+    expect(checks(r)[0]?.text).toContain('PROJ-2');
+    const view = await plan(r, planId);
+    expect(view.activity?.some((line) => line.kind === 'head-dev' && line.text === 'Head dev asked to check PROJ-1, PROJ-2')).toBe(true);
+
+    // Its agent's last message is readable while it runs.
+    await r.store.events.append({ sessionId: run1, kind: 'text', label: 'x', payload: { type: 'assistant', text: 'All merged, waiting for the build.' } });
+    const detail = await planGetItem(helperApi(r, headDev), { plan_id: planId, item: 'PROJ-1' });
+    expect((detail.content[0] as { text: string }).text).toContain('All merged, waiting for the build.');
+
+    await r.store.sessions.update(headDev, { status: 'run' });
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    const before = checks(r).length;
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    expect(checks(r)).toHaveLength(before);
+
+    await call(r, 'POST', `/api/plans/${planId}/items/${view.items[0]?.id}/done`);
+    expect((await plan(r, planId)).items[0]?.state).toBe('done');
+    await r.store.sessions.update(headDev, { status: 'idle' });
+    await until(async () => checks(r).length > before, 'a check once the head dev is free');
+    expect(checks(r).at(-1)?.text).not.toContain('- PROJ-1 ');
+    expect(checks(r).at(-1)?.text).toContain('- PROJ-2 ');
+    expect(r.errors).toEqual([]);
+  });
+
+  it('none while questions do not go to the head dev', async () => {
+    const r = await setup({ timeoutMs: 200, stepCheckMs: 400 });
+    const { planId } = await runningPlan(r);
+    expect((await call(r, 'PUT', `/api/plans/${planId}`, { headDevRouting: false })).status).toBe(200);
+    const before = checks(r).length;
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    expect(checks(r)).toHaveLength(before);
   });
 });

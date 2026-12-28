@@ -8,6 +8,8 @@ import {
   type PlanHeadDevEntry,
   type PlanHeadDevView,
   type PlanInterview,
+  type HeadDevStepCheck,
+  HEAD_DEV_STEP_CHECK_MS,
   batchAnswers,
   headDevAnswerNote,
   headDevAskMessage,
@@ -19,6 +21,8 @@ import {
   headDevRoute,
   headDevSeedMessage,
   headDevStatus,
+  headDevStepCheckMessage,
+  headDevStepCheckReason,
   headDevStepEventMessage,
   headDevStepEvents,
   headDevTitle,
@@ -55,11 +59,15 @@ export interface HeadDevHost {
   readonly clock: SchedulerClock;
   readonly timeoutMs?: number;
   readonly sweepMs?: number;
+  /** D217: how long a step runs before its first check, and between checks (default {@link HEAD_DEV_STEP_CHECK_MS}). */
+  readonly stepCheckMs?: number;
   readonly onError: (error: unknown) => void;
   /** `plans.db` while open. */
   db(): PlansDb | null;
   /** Publishes `planChanged` for the plan. */
   publish(planId: string): Promise<void>;
+  /** D217: the plan's items as its page shows them. */
+  items(plan: PlanRecord): Promise<readonly PlanItem[]>;
   /** Adds a line to the plan's activity (kind `head-dev`). */
   activity(planId: string, text: string): Promise<void>;
   /** Appends `text` to the plan's notes (as `by`). */
@@ -108,6 +116,10 @@ export class PlanHeadDevs {
   readonly #host: HeadDevHost;
   readonly #timeoutMs: number;
   readonly #sweepMs: number;
+  readonly #stepCheckMs: number;
+  /** D217: when each running step was last checked (in memory: after a restart the wait starts again, so steps can start up first). */
+  readonly #checked = new Map<string, number>();
+  #activatedAt = 0;
   /** Question batches held for a head dev now (the Inbox leaves them out). */
   readonly #held = new Set<string>();
   /** Asks the head dev is answering right now (the sweep leaves them alone). */
@@ -123,6 +135,7 @@ export class PlanHeadDevs {
   constructor(host: HeadDevHost) {
     this.#host = host;
     this.#timeoutMs = host.timeoutMs ?? HEAD_DEV_ANSWER_TIMEOUT_MS;
+    this.#stepCheckMs = host.stepCheckMs ?? HEAD_DEV_STEP_CHECK_MS;
     this.#sweepMs = host.sweepMs ?? Math.min(HEAD_DEV_SWEEP_MS, Math.max(50, Math.floor(this.#timeoutMs / 2)));
   }
 
@@ -149,6 +162,7 @@ export class PlanHeadDevs {
     const db = this.#db();
     this.#held.clear();
     for (const ask of db.headDevs.held()) if (ask.kind === 'question') this.#held.add(ask.ref);
+    this.#activatedAt = this.#host.clock.now().getTime();
     this.#unsubscribe ??= this.#host.bus.subscribe((message) => this.#onMessage(message));
     this.#arm();
     this.#sweepSoon();
@@ -576,7 +590,7 @@ export class PlanHeadDevs {
 
   /** Looks at every held ask once (timeouts, a head dev that stopped, an ask answered elsewhere). */
   sweep(): void {
-    const next = this.#sweeping.then(() => this.#sweepOnce());
+    const next = this.#sweeping.then(() => this.#sweepOnce()).then(() => this.#checkSteps());
     this.#sweeping = next.catch((error: unknown) => this.#host.onError(error));
   }
 
@@ -626,6 +640,48 @@ export class PlanHeadDevs {
       });
       if (why) await this.#fallback(ask, why);
     }
+  }
+
+  /**
+   * D217 · the watch over long-running steps: a step that has run for {@link HEAD_DEV_STEP_CHECK_MS}
+   * and stopped, went quiet or runs past its estimate is put to its plan's head dev, all such steps
+   * of the plan in one message, again after each further interval until it moves on. While the head
+   * dev works or waits for the developer it gets none (they would pile up): it is asked once it is free.
+   */
+  async #checkSteps(): Promise<void> {
+    const db = this.#host.db();
+    if (!db || this.#closed) return;
+    const now = this.#host.clock.now().getTime();
+    const running = new Set<string>();
+    for (const plan of await db.plans.list()) {
+      if (plan.state !== 'running' && plan.state !== 'paused') continue;
+      const due = new Set<string>();
+      for (const item of await db.plans.items(plan.id)) {
+        if (item.state !== 'running' || item.startedAt === null) continue;
+        running.add(item.id);
+        if (now - Math.max(Date.parse(item.startedAt), this.#checked.get(item.id) ?? this.#activatedAt) >= this.#stepCheckMs) due.add(item.id);
+      }
+      const row = db.headDevs.get(plan.id);
+      if (due.size === 0 || !row?.routing || row.sessionId === null) continue;
+      const head = await this.#host.store.sessions.get(row.sessionId);
+      if (!head || head.closedAt !== null || head.status === 'run' || head.status === 'need' || head.status === 'fail') continue;
+      const steps: HeadDevStepCheck[] = [];
+      for (const item of await this.#host.items(plan)) {
+        if (!due.has(item.id)) continue;
+        const session = item.runSessionId ? await this.#host.store.sessions.get(item.runSessionId) : null;
+        const lastActivityAt = session?.lastActivityAt ?? null;
+        const reason = headDevStepCheckReason({ item, lastActivityAt, now, afterMs: this.#stepCheckMs });
+        if (reason === null) continue;
+        const minutesSince = (at: string): number => Math.max(0, Math.round((now - Date.parse(at)) / 60_000));
+        steps.push({ item, reason, runningMinutes: minutesSince(item.startedAt as string), quietMinutes: lastActivityAt === null ? null : minutesSince(lastActivityAt), todoState: (await this.#host.store.todos.get(item.todoId))?.state ?? null });
+      }
+      if (steps.length === 0 || this.#closed) continue;
+      for (const step of steps) this.#checked.set(step.item.id, now);
+      await this.#host.env.send(row.sessionId, headDevStepCheckMessage({ planId: plan.id, planTitle: plan.title, steps }));
+      await this.#host.activity(plan.id, `Head dev asked to check ${steps.map((step) => step.item.key ?? step.item.title).join(', ')}`);
+      await this.#host.publish(plan.id);
+    }
+    for (const id of this.#checked.keys()) if (!running.has(id)) this.#checked.delete(id);
   }
 
   async #close(ask: HeadDevAskRecord, reason: string): Promise<void> {

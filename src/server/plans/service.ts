@@ -421,6 +421,8 @@ export interface PlanServiceOptions {
   readonly stoppedGraceMs?: number;
   /** D195: how long a held ask waits for the head dev to act (default {@link HEAD_DEV_ANSWER_TIMEOUT_MS}). */
   readonly headDevTimeoutMs?: number;
+  /** D217: how long a step runs before the head dev is asked to check it, and between checks (tests). */
+  readonly headDevStepCheckMs?: number;
   readonly onError?: (error: unknown) => void;
 }
 
@@ -606,9 +608,11 @@ export class PlanService {
       env: this.#env,
       clock: this.#clock,
       ...(options.headDevTimeoutMs !== undefined ? { timeoutMs: options.headDevTimeoutMs } : {}),
+      ...(options.headDevStepCheckMs !== undefined ? { stepCheckMs: options.headDevStepCheckMs } : {}),
       onError: this.#onError,
       db: () => this.#db,
       publish: (planId) => this.#publish(planId),
+      items: async (plan) => (await this.#view(plan)).items,
       activity: async (planId, text) => {
         await this.#repo().addActivity(planId, { kind: 'head-dev', text }, PLAN_ACTIVITY_MAX);
       },
@@ -1175,9 +1179,8 @@ export class PlanService {
     const keyOf = new Map(view.items.map((candidate) => [candidate.id, candidate.key ?? candidate.id]));
     const session = item.runSessionId ? await this.#store.sessions.get(item.runSessionId) : null;
     const worktrees = session ? (await this.#store.worktrees.list({ sessionId: session.id })).map((record) => `${record.repo}: ${record.path}`) : [];
-    // Its run is over (done, failed, D120 stopped, waiting for the developer, or its session closed): its agent's last word.
-    const ended = item.storedState === 'done' || item.storedState === 'failed' || item.state === 'stopped' || item.state === 'needs-you' || session?.closedAt != null;
-    const lastMessage = ended && item.runSessionId ? await this.#lastAgentMessage(item.runSessionId) : null;
+    // D217: while it runs too, so the head dev sees how far it is.
+    const lastMessage = item.runSessionId ? await this.#lastAgentMessage(item.runSessionId) : null;
     return {
       text: planItemDetailText({
         planId: view.id,
