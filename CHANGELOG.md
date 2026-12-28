@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.5.47 (2026-12-28)
+
+### Projects
+- **Head devs keep steps moving:** while a project runs, its head dev is asked to check any step whose agent stopped, that went quiet for 30 minutes, or that runs past its estimate, and again every 30 minutes until it moves. It gets the step's agent to finish and mark its task done, or tells you in its chat what is stuck. Each check is in the project's Activity. On by default; head devs already running get the new rule at the update (D217).
+- A head dev can read the last message of a step's agent while the step still runs (D217).
+
 ## 2.5.46 (2026-12-28)
 
 ### Projects
